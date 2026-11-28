@@ -132,6 +132,8 @@ pub fn keymap() -> Vec<Shortcut> {
     const TI: Option<&str> = Some("TextInput");
     const N: Option<&str> = Some("NotificationCenter");
     vec![
+        // 对标产品的默认：命令面板 ⌘⇧P；⌘K 保留作别名
+        sc("cmd-shift-p", None, Overlays, "shortcut.command_palette", overlays::TogglePalette),
         sc("cmd-k", None, Overlays, "shortcut.command_palette", overlays::TogglePalette),
         sc("cmd-f", None, Overlays, "shortcut.search_in_the_current_terminal", overlays::FindInTerminal),
         sc("cmd-shift-f", None, Sidebar, "shortcut.focus_sidebar_search", sidebar::FocusSearch),
@@ -178,6 +180,8 @@ pub fn keymap() -> Vec<Shortcut> {
         sc("cmd-w", None, Workspace, "shortcut.close_the_current_tab", w::CloseTab),
         sc("cmd-d", None, Workspace, "shortcut.split_left_right", w::SplitRight),
         sc("cmd-shift-d", None, Workspace, "shortcut.split_top_bottom", w::SplitDown),
+        // 对标产品的默认：窗格最大化 ⌘⇧↩；⌥⌘↩ 保留作别名
+        sc("cmd-shift-enter", None, Workspace, "shortcut.maximize_restore_the_current_pane", w::ToggleMaximize),
         sc("alt-cmd-enter", None, Workspace, "shortcut.maximize_restore_the_current_pane", w::ToggleMaximize),
         sc("cmd-]", None, Workspace, "shortcut.next_tab", w::NextTab),
         sc("cmd-[", None, Workspace, "shortcut.previous_tab", w::PrevTab),
@@ -294,6 +298,18 @@ mod tests {
         assert_eq!(action_of("cmd-}"), Some("workspace::NextTab"));
         assert_eq!(action_of("cmd-{"), Some("workspace::PrevTab"));
         assert_eq!(action_of("cmd-+"), Some("terminal::FontIncrease"));
+    }
+
+    /// 对齐体验标杆的默认键位：窗格最大化 ⌘⇧↩，命令面板 ⌘⇧P（来源与版本见私有文档 #336）。
+    /// 原来的 ⌥⌘↩ / ⌘K 保留作别名，老习惯不断。错了在界面上就是「⌘⇧↩ 没反应、⌘⇧P 没有命令面板」。
+    #[test]
+    fn matches_benchmark_defaults_for_maximize_and_palette() {
+        let km = keymap();
+        let action_of = |k: &str| km.iter().find(|s| s.keys == k).map(|s| s.action.name());
+        assert_eq!(action_of("cmd-shift-enter"), Some("workspace::ToggleMaximize"));
+        assert_eq!(action_of("cmd-shift-p"), Some("overlays::TogglePalette"));
+        assert_eq!(action_of("alt-cmd-enter"), Some("workspace::ToggleMaximize"));
+        assert_eq!(action_of("cmd-k"), Some("overlays::TogglePalette"));
     }
 
     #[test]

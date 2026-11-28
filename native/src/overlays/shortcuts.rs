@@ -240,7 +240,8 @@ mod tests {
         let pane = rows("shortcut.group.pane");
         assert!(pane.iter().any(|r| r.range && r.keys == ["⌥⌘1", "⌥⌘9"]));
         assert!(pane.iter().any(|r| r.keys == ["⌘D"]), "左右分屏归 pane 轴");
-        assert!(pane.iter().any(|r| r.keys == ["⌥⌘↩"]));
+        // 最大化有对标的 ⌘⇧↩ 和老键 ⌥⌘↩ 两个别名，同一行并列展示
+        assert!(pane.iter().any(|r| r.keys.contains(&"⌥⌘↩".to_string()) && r.keys.contains(&"⌘⇧↩".to_string())));
         let search = rows("shortcut.group.search");
         for k in ["⌘K", "⌘F", "⌘⇧F", "⌘I", "⌘R", "⌘,"] {
             assert!(search.iter().any(|r| r.keys.contains(&k.to_string())), "{k} 在搜索 / 命令组");
