@@ -127,6 +127,10 @@ mod scanning {
     impl Read for ScanReader {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let n = self.file.read(buf)?;
+            if crate::terminal::pty_trace::enabled() {
+                let f = crate::terminal::pty_trace::clear_flags(&buf[..n]);
+                crate::terminal::pty_trace::log(&format!("out {n} {}", f.label()));
+            }
             if let Some(last) = self.scanner.feed(&buf[..n]).pop() {
                 if let Ok(mut c) = self.cwd.lock() {
                     *c = last;

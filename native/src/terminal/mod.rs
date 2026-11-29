@@ -53,6 +53,7 @@ pub mod links;
 pub mod osc;
 pub mod palette;
 pub mod pty;
+pub mod pty_trace;
 pub mod screen;
 pub mod scrollbar;
 pub mod segment;
@@ -764,6 +765,9 @@ impl TerminalView {
     /// 唯一改网格尺寸 + 通知 PTY 的地方。判定和记账是同一个动作（`ledger.claim`），发送失败退账
     fn apply_size(&mut self, s: Size) {
         if s != self.size {
+            if pty_trace::enabled() {
+                pty_trace::log(&format!("resize {}x{}->{}x{}", self.size.cols, self.size.rows, s.cols, s.rows));
+            }
             self.term.lock().resize(TermSize { cols: s.cols as usize, rows: s.rows as usize });
             self.size = s;
         }
