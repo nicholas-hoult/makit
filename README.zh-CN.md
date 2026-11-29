@@ -15,7 +15,7 @@
   <a href="#许可"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg"></a>
   <img alt="平台：macOS 与 Windows 预览版" src="https://img.shields.io/badge/platform-macOS%20%26%20Windows%20preview-lightgrey.svg">
   <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-orange.svg">
-  <img alt="Status: 0.1" src="https://img.shields.io/badge/version-0.1-green.svg">
+  [![Release](https://img.shields.io/github/v/release/nicholas-hoult/makit)](https://github.com/nicholas-hoult/makit/releases/latest)
 </p>
 
 <p align="center">
