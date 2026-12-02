@@ -25,7 +25,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - run: cargo test --locked --manifest-path core/Cargo.toml
+      # 这 5 条依赖 macOS 的 `ps -E` 读环境变量 / 软链 /tmp，Linux 上前置条件不成立（不是代码错）；本机 macOS 照常跑：
+      #   env_of_pid_tests::reads_env_of_the_requested_pid、kill_matrix_tests（2 条）、
+      #   real_pty_close_tests::closing_real_pty_kills_detached_node_grandchild、recovery::session_recovery_tests::encode_canonicalizes_before_encoding
+      - run: >
+          cargo test --locked --manifest-path core/Cargo.toml --
+          --skip reads_env_of_the_requested_pid
+          --skip kill_tree_covers_all_child_shapes
+          --skip close_path_kills_every_child_shape
+          --skip closing_real_pty_kills_detached_node_grandchild
+          --skip encode_canonicalizes_before_encoding
 
   native:
     name: native（cargo test）
