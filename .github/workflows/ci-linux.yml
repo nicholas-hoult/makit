@@ -1,0 +1,44 @@
+# 由基座 #19 加入：Linux 上跑 core / native 的 cargo test（现有 ci.yml 只在 Windows 上做且 continue-on-error）。
+# 公开仓库的 Actions 分钟免费。不动 ci.yml / release.yml。
+name: CI Linux
+
+on:
+  push:
+    branches: [main, ci-setup]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: core（cargo test）
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: cargo test --locked --manifest-path core/Cargo.toml
+
+  native:
+    name: native（cargo test）
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: 系统库
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev cmake clang
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo test --locked --manifest-path native/Cargo.toml
