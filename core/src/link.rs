@@ -1411,6 +1411,31 @@ mod tests {
     use super::*;
     use crate::transcript::ToolResult;
 
+    // #D-2301 (2026-12-03 incident): after `/exit` the tab keeps only its login shell. `resume` used to treat that tab as
+    // "already running" and reply `reused_tab` without starting anything, leaving 11 sessions `ended`. A tab whose shell
+    // is left alone must get the resume command typed into it; only a tool that is still running is really reused.
+    #[test]
+    fn resume_plan_types_the_command_into_a_shell_left_behind_after_exit() {
+        assert_eq!(resume_plan(Some(false), true), ResumePlan::TypeCommand);
+    }
+
+    #[test]
+    fn resume_plan_reuses_a_tab_whose_tool_is_still_running() {
+        assert_eq!(resume_plan(Some(false), false), ResumePlan::ReuseLive);
+    }
+
+    #[test]
+    fn resume_plan_revives_an_exited_or_missing_terminal() {
+        assert_eq!(resume_plan(Some(true), false), ResumePlan::Revive);
+        assert_eq!(resume_plan(Some(true), true), ResumePlan::Revive);
+        assert_eq!(resume_plan(None, false), ResumePlan::Revive);
+    }
+
+    #[test]
+    fn restarted_in_tab_reports_its_own_action() {
+        assert_eq!(ResumeAction::RestartedInTab.tag(), "restarted_in_tab");
+    }
+
     // Why it is tested on its own: this is the contract another program relies on. A wrong `state` shows a session as
     // "idle" while it waits for approval (the phone never tells you), a wrong `from` after a rewritten file makes the
     // other side show a conversation with a hole in it, and a request that crashes the handler takes the whole link down.
