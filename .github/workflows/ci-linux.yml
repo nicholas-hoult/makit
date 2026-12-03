@@ -1,0 +1,53 @@
+# 由基座 #19 加入：Linux 上跑 core / native 的 cargo test（现有 ci.yml 只在 Windows 上做且 continue-on-error）。
+# 公开仓库的 Actions 分钟免费。不动 ci.yml / release.yml。
+name: CI Linux
+
+on:
+  push:
+    branches: [main, fix-resume-shell]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: core（cargo test）
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      # 这 5 条依赖 macOS 的 `ps -E` 读环境变量 / 软链 /tmp，Linux 上前置条件不成立（不是代码错）；本机 macOS 照常跑：
+      #   env_of_pid_tests::reads_env_of_the_requested_pid、kill_matrix_tests（2 条）、
+      #   real_pty_close_tests::closing_real_pty_kills_detached_node_grandchild、recovery::session_recovery_tests::encode_canonicalizes_before_encoding
+      - run: >
+          cargo test --locked --manifest-path core/Cargo.toml --
+          --skip reads_env_of_the_requested_pid
+          --skip kill_tree_covers_all_child_shapes
+          --skip close_path_kills_every_child_shape
+          --skip closing_real_pty_kills_detached_node_grandchild
+          --skip encode_canonicalizes_before_encoding
+
+  native:
+    name: native（cargo test）
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: 系统库
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev cmake clang
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo test --locked --manifest-path native/Cargo.toml
