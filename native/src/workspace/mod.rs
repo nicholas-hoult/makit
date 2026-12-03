@@ -382,6 +382,26 @@ impl WorkspaceView {
 
     /// Bring a tab back (#287): a stopped tab, or one whose process exited by itself. Its terminal is rebuilt on the
     /// next frame from the tab's own init command, the same way a tab starts after a restart
+    /// What a `resume` should do with this tab (#338); see `makit_core::link::resume_plan`.
+    pub fn tab_resume_plan(&self, tid: &str, cx: &App) -> makit_core::link::ResumePlan {
+        let (exited, idle) = match self.terminals.get(tid) {
+            Some(t) => {
+                let v = t.view.read(cx);
+                (Some(v.exited), v.shell_idle())
+            }
+            None => (None, false),
+        };
+        makit_core::link::resume_plan(exited, idle)
+    }
+
+    /// Types `text` into the tab's shell, as if typed by hand (#338). Does nothing without a live terminal.
+    pub fn type_into_tab(&mut self, tid: &str, text: &str, cx: &mut Context<Self>) {
+        if let Some(t) = self.terminals.get(tid) {
+            let bytes = text.as_bytes().to_vec();
+            t.view.update(cx, |v, _| v.write_remote(bytes));
+        }
+    }
+
     pub fn resume_tab(&mut self, tid: &str, cx: &mut Context<Self>) {
         let exited = self.terminals.get(tid).map(|t| t.view.read(cx).exited);
         if !crate::state::binding::needs_revival(exited) {

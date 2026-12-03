@@ -343,6 +343,16 @@ pub fn kill_pty_by_pid(pid: u32, pty_id: &str) {
     kill_by_env_marker(&[pty_id]);
 }
 
+/// Whether `pid` still has a child process (`pgrep -P`). A shell whose tool exited has none; one still running a
+/// tool has at least one. Fails closed: when `pgrep` itself cannot run, report `true` so nothing gets typed into a
+/// shell that may be busy.
+pub fn has_child_process(pid: u32) -> bool {
+    match Command::new("pgrep").arg("-P").arg(pid.to_string()).output() {
+        Ok(out) => out.status.success() && !out.stdout.is_empty(),
+        Err(_) => true,
+    }
+}
+
 /// Kill the process tree: killpg hits the main process group + `pgrep -P` recursively kills descendants one by one.
 /// It covers the four shapes plain / nohup / setsid_child / nested; the two that reparent to 1 are out of reach and
 /// are left to `kill_by_env_marker` (the matrix test of #142 pins down this dividing line).

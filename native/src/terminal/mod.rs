@@ -558,6 +558,11 @@ impl TerminalView {
         self.pty.as_ref().map(|p| p.pid)
     }
 
+    /// The shell is alive and has no child process left, so whatever ran in this tab (a tool) has exited (#338).
+    pub fn shell_idle(&self) -> bool {
+        self.child_pid().is_some_and(|pid| !makit_core::process::has_child_process(pid))
+    }
+
     /// OSC 7 跟踪的当前目录
     pub fn cwd(&self) -> String {
         self.cwd.lock().map(|c| c.clone()).unwrap_or_default()

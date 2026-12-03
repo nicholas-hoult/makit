@@ -164,6 +164,29 @@ pub enum ResumeAction {
     ReusedTab,
     /// No tab to reuse; opened a brand-new one (only reachable when `allow_new_tab` was `true`).
     OpenedNewTab,
+    /// The tab's tool had exited and only its shell was left (#338); the resume command was typed into that shell.
+    RestartedInTab,
+}
+
+/// What `resume` does with a session's existing tab (#338). `terminal_exited` is `None` when the tab has no live
+/// terminal entry at all; `shell_idle` is whether that terminal's shell has no child process left, i.e. the tool
+/// that was running in it has exited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumePlan {
+    /// Nothing is running in the tab (no entry, or its process exited): rebuild its terminal as before.
+    Revive,
+    /// The tab is alive and only its shell is left: type the resume command into that shell.
+    TypeCommand,
+    /// The tool is still running in the tab: reuse it as it is.
+    ReuseLive,
+}
+
+pub fn resume_plan(terminal_exited: Option<bool>, shell_idle: bool) -> ResumePlan {
+    match terminal_exited {
+        Some(false) if shell_idle => ResumePlan::TypeCommand,
+        Some(false) => ResumePlan::ReuseLive,
+        Some(true) | None => ResumePlan::Revive,
+    }
 }
 
 impl ResumeAction {
@@ -172,6 +195,7 @@ impl ResumeAction {
         match self {
             ResumeAction::ReusedTab => "reused_tab",
             ResumeAction::OpenedNewTab => "opened_new_tab",
+            ResumeAction::RestartedInTab => "restarted_in_tab",
         }
     }
 }
@@ -1411,7 +1435,7 @@ mod tests {
     use super::*;
     use crate::transcript::ToolResult;
 
-    // #D-2301 (2026-12-03 incident): after `/exit` the tab keeps only its login shell. `resume` used to treat that tab as
+    // #338 (2026-12-03 incident): after `/exit` the tab keeps only its login shell. `resume` used to treat that tab as
     // "already running" and reply `reused_tab` without starting anything, leaving 11 sessions `ended`. A tab whose shell
     // is left alone must get the resume command typed into it; only a tool that is still running is really reused.
     #[test]

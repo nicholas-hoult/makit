@@ -425,7 +425,7 @@ pub fn capacity_block(cx: &mut App) -> Option<makit_core::link::OpenError> {
 /// `permission_mode`（#D-2168）只有 `OpenNew` 分支真的新开一个标签时才用得上：`Revive` 分支复用的是已有标签，
 /// 启动命令早就定了，没有新命令可拼，静默忽略——这是架构上的限制，不是漏做
 pub fn resume_session(session_id: &str, allow_new_tab: bool, permission_mode: Option<&str>, cx: &mut App) -> Result<(String, makit_core::link::ResumeAction), makit_core::link::OpenError> {
-    use makit_core::link::{OpenError, ResumeAction};
+    use makit_core::link::{OpenError, ResumeAction, ResumePlan};
     let state = AppState::global(cx);
     let Some(s) = state.read(cx).session(session_id).cloned() else {
         return Err(OpenError::from("session not found"));
@@ -434,8 +434,20 @@ pub fn resume_session(session_id: &str, allow_new_tab: bool, permission_mode: Op
         LinkResumeDecision::Revive { tab_id } => {
             let Some(h) = host(cx) else { return Err(OpenError::from("makit window is not ready")) };
             let ws = h.read(cx).workspace.clone();
-            ws.update(cx, |w, cx| w.resume_tab(&tab_id, cx));
-            Ok((tab_id, ResumeAction::ReusedTab))
+            // #338: a tab whose tool exited leaves only its shell behind. Reporting that as `reused_tab` without
+            // starting anything is what left 11 sessions `ended` (2026-12-03), so type the resume command into it.
+            match ws.read(cx).tab_resume_plan(&tab_id, cx) {
+                ResumePlan::ReuseLive => Ok((tab_id, ResumeAction::ReusedTab)),
+                ResumePlan::TypeCommand => {
+                    let text = format!("{}\r", resume_command(&s));
+                    ws.update(cx, |w, cx| w.type_into_tab(&tab_id, &text, cx));
+                    Ok((tab_id, ResumeAction::RestartedInTab))
+                }
+                ResumePlan::Revive => {
+                    ws.update(cx, |w, cx| w.resume_tab(&tab_id, cx));
+                    Ok((tab_id, ResumeAction::ReusedTab))
+                }
+            }
         }
         LinkResumeDecision::OpenNew if !allow_new_tab => Err(OpenError::no_tab("no tab for this session and allow_new_tab is false")),
         LinkResumeDecision::OpenNew => {
