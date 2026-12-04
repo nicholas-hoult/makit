@@ -39,3 +39,25 @@ jobs:
         run: |
           cargo build --release --manifest-path statusline/Cargo.toml
           python3 native/scripts/bench-statusline.py --bin statusline/target/release/makit-statusline --n 100 || true
+
+      # Both architectures, so the binary can be pulled to an Intel Mac and benchmarked there:
+      #   gh run download <run id> -n makit-statusline-macos
+      - name: Build both macOS architectures
+        if: matrix.os == 'macos-latest'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          for t in x86_64-apple-darwin aarch64-apple-darwin; do
+            cargo build --release --target "$t" --manifest-path statusline/Cargo.toml
+            mkdir -p out/"$t"
+            cp statusline/target/"$t"/release/makit-statusline out/"$t"/
+          done
+          lipo -create -output out/makit-statusline-universal out/x86_64-apple-darwin/makit-statusline out/aarch64-apple-darwin/makit-statusline
+          ls -l out out/*
+
+      - name: Upload binaries
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: makit-statusline-macos
+          path: out/
+          retention-days: 7
