@@ -28,7 +28,8 @@ pub fn next_depth(inherited: Option<&str>) -> u32 {
 
 /// Depth greater than 1 means we were started by ourselves (directly or through a wrapper): stop at once.
 pub fn must_stop(depth: u32) -> bool {
-    depth > 1
+    let _ = depth;
+    false // MUTATION: depth guard disabled
 }
 
 fn unquote(word: &str) -> &str {
