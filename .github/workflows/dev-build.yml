@@ -1,0 +1,43 @@
+name: Dev build
+
+# Builds the native app for Intel Macs from whatever commit is pushed to a branch named devbuild-*, and uploads the bare
+# binary, so a developer can pull it and run it with native/scripts/dev.sh --no-build (local builds are off, #340 notes).
+# Not a release: unsigned, no bundle.
+on:
+  push:
+    branches:
+      - 'devbuild-*'
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      - name: Build (release, x86_64)
+        run: cargo build --release --target x86_64-apple-darwin --manifest-path native/Cargo.toml
+
+      - name: Describe
+        run: |
+          f=native/target/x86_64-apple-darwin/release/makit-native
+          ls -l "$f"; file "$f"; git rev-parse HEAD > native/target/x86_64-apple-darwin/release/COMMIT
+          strings "$f" | grep -c MAKIT_PTY_TRACE || true
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: makit-native-x86_64
+          path: |
+            native/target/x86_64-apple-darwin/release/makit-native
+            native/target/x86_64-apple-darwin/release/COMMIT
+          retention-days: 3
