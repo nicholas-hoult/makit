@@ -1,0 +1,41 @@
+name: Statusline
+
+# Tests (and, on macOS, an informational benchmark) for the standalone status line helper in statusline/ (#340).
+# Runs on pushes that touch it, or by hand.
+on:
+  push:
+    paths:
+      - 'statusline/**'
+      - 'native/scripts/bench-statusline.py'
+      - '.github/workflows/statusline.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test
+        run: |
+          set -o pipefail
+          cargo test --manifest-path statusline/Cargo.toml 2>&1 | tee test.log
+
+      # The verdict is read from the log, not from a pipe's exit code.
+      - name: Result lines
+        if: always()
+        run: grep -E "^test result:|^error|panicked at|^test .* FAILED" test.log || true
+
+      # A shared CI runner is not the Intel Mac the budget is about; this is a smoke run, the real numbers come from there.
+      - name: Benchmark (informational)
+        if: matrix.os == 'macos-latest'
+        run: |
+          cargo build --release --manifest-path statusline/Cargo.toml
+          python3 native/scripts/bench-statusline.py --bin statusline/target/release/makit-statusline --n 100 || true

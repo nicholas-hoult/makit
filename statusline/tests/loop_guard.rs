@@ -1,0 +1,134 @@
+//! End-to-end loop protection of the real `makit-statusline` binary (#340).
+//!
+//! Why this is an integration test: the guard is only worth anything if the whole chain (settings lookup, forward, depth
+//! variable, fallback) holds with the real executable. The failure these tests guard against is a status line command that
+//! leads back to the helper, which would start the helper again and again and fill the terminal with output.
+//!
+//! Every case must finish quickly, print at most a couple of lines, and print makit's own line (not nothing).
+
+#![cfg(unix)]
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const AFTER: &str = include_str!("fixtures/sample-2-after-first-response.json");
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_makit-statusline")
+}
+
+fn tmp(tag: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("makit-sl-it-{}-{}", tag, std::process::id()));
+    let _ = fs::remove_dir_all(&p);
+    fs::create_dir_all(&p).unwrap();
+    p
+}
+
+fn set_user_command(home: &Path, cmd: &str) {
+    let p = home.join(".claude").join("settings.json");
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, serde_json::json!({"statusLine": {"type": "command", "command": cmd}}).to_string()).unwrap();
+}
+
+struct Ran {
+    stdout: String,
+    elapsed: Duration,
+    ok: bool,
+}
+
+fn run_bin(home: &Path, stdin: &str, depth: Option<&str>) -> Ran {
+    let mut c = Command::new(bin());
+    c.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("SL_BIN", bin());
+    c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    if let Some(d) = depth {
+        c.env("MAKIT_STATUSLINE_DEPTH", d);
+    }
+    let t0 = Instant::now();
+    let mut child = c.spawn().expect("spawn makit-statusline");
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    Ran { stdout: String::from_utf8_lossy(&out.stdout).into_owned(), elapsed: t0.elapsed(), ok: out.status.success() }
+}
+
+fn assert_makits_own_line(r: &Ran) {
+    assert!(r.ok, "must exit 0");
+    assert!(r.stdout.starts_with("Opus 5.5"), "expected makit's own line, got {:?}", r.stdout);
+    assert!(r.stdout.lines().count() <= 2, "no flood: {:?}", r.stdout);
+    assert!(r.stdout.len() < 1000, "no flood: {} bytes", r.stdout.len());
+    assert!(r.elapsed < Duration::from_secs(2), "took {:?}", r.elapsed);
+}
+
+#[test]
+fn a_global_status_line_set_to_the_helper_itself_does_not_loop() {
+    let home = tmp("global-self");
+    set_user_command(&home, bin());
+    assert_makits_own_line(&run_bin(&home, AFTER, None));
+}
+
+#[test]
+fn the_helper_with_arguments_in_the_settings_does_not_loop_either() {
+    let home = tmp("global-self-args");
+    set_user_command(&home, &format!("'{}' --whatever", bin()));
+    assert_makits_own_line(&run_bin(&home, AFTER, None));
+}
+
+#[test]
+fn a_wrapper_script_that_calls_the_helper_does_not_loop() {
+    // The wrapper reaches the helper through an environment variable, so its text never names the helper and the static
+    // recognition cannot see it. The depth guard has to stop the second level, and the first level then falls back.
+    let home = tmp("wrapper");
+    let wrapper = home.join("wrapper.sh");
+    fs::write(&wrapper, "#!/bin/sh\nexec \"$SL_BIN\" \"$@\"\n").unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    set_user_command(&home, wrapper.to_str().unwrap());
+    assert_makits_own_line(&run_bin(&home, AFTER, None));
+}
+
+#[test]
+fn a_wrapper_that_calls_the_helper_twice_in_a_row_does_not_loop() {
+    let home = tmp("wrapper-twice");
+    let wrapper = home.join("wrapper.sh");
+    fs::write(&wrapper, "#!/bin/sh\n\"$SL_BIN\"\n\"$SL_BIN\"\nprintf ''\n").unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    set_user_command(&home, wrapper.to_str().unwrap());
+    assert_makits_own_line(&run_bin(&home, AFTER, None));
+}
+
+#[test]
+fn a_symlink_to_the_helper_does_not_loop() {
+    let home = tmp("symlink");
+    let link = home.join("my-status-line");
+    std::os::unix::fs::symlink(bin(), &link).unwrap();
+    set_user_command(&home, link.to_str().unwrap());
+    assert_makits_own_line(&run_bin(&home, AFTER, None));
+}
+
+#[test]
+fn an_inherited_depth_makes_the_helper_return_at_once_with_no_output() {
+    let home = tmp("depth");
+    set_user_command(&home, "printf SHOULD-NOT-RUN");
+    let r = run_bin(&home, AFTER, Some("1"));
+    assert!(r.ok);
+    assert_eq!(r.stdout, "");
+    assert!(r.elapsed < Duration::from_secs(1), "took {:?}", r.elapsed);
+}
+
+#[test]
+fn a_normal_user_command_still_works_through_the_real_binary() {
+    let home = tmp("normal");
+    set_user_command(&home, "cat >/dev/null; printf 'MY LINE'");
+    let r = run_bin(&home, AFTER, None);
+    assert!(r.ok);
+    assert_eq!(r.stdout, "MY LINE");
+}
+
+#[test]
+fn garbage_input_never_fails_the_process() {
+    let home = tmp("garbage");
+    let r = run_bin(&home, "\u{0}\u{1} not json at all", None);
+    assert!(r.ok, "Claude Code shows nothing unless the exit code is 0");
+}

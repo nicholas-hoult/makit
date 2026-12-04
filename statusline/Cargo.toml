@@ -1,0 +1,29 @@
+[package]
+name = "makit-statusline"
+version = "0.2.30"
+description = "makit's status line helper: a tiny standalone binary that Claude Code runs as its statusLine command (#340). It forwards a few fields to makit and then forwards to the user's own status line command. No GUI dependencies on purpose: process start-up time is the whole budget."
+authors = ["hoult"]
+license = "MIT OR Apache-2.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "makit_statusline"
+
+[[bin]]
+name = "makit-statusline"
+path = "src/main.rs"
+
+# Keep this list short. Every dependency adds start-up cost to a process that runs after every assistant message.
+[dependencies]
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# panic stays "unwind": main catches a panic and still exits 0, so a bug never blanks the user's status line.
