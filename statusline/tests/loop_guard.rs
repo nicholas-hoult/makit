@@ -34,6 +34,15 @@ fn set_user_command(home: &Path, cmd: &str) {
     fs::write(p, serde_json::json!({"statusLine": {"type": "command", "command": cmd}}).to_string()).unwrap();
 }
 
+/// Wrapper scripts append a line here every time they run, so a test can count how often the user's command was started.
+fn counter(home: &Path) -> PathBuf {
+    home.join("counter")
+}
+
+fn invocations(home: &Path) -> usize {
+    fs::read_to_string(counter(home)).map(|t| t.lines().count()).unwrap_or(0)
+}
+
 struct Ran {
     stdout: String,
     elapsed: Duration,
@@ -42,7 +51,7 @@ struct Ran {
 
 fn run_bin(home: &Path, stdin: &str, depth: Option<&str>) -> Ran {
     let mut c = Command::new(bin());
-    c.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("SL_BIN", bin());
+    c.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("SL_BIN", bin()).env("SL_COUNTER", counter(home));
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     if let Some(d) = depth {
         c.env("MAKIT_STATUSLINE_DEPTH", d);
@@ -82,20 +91,25 @@ fn a_wrapper_script_that_calls_the_helper_does_not_loop() {
     // recognition cannot see it. The depth guard has to stop the second level, and the first level then falls back.
     let home = tmp("wrapper");
     let wrapper = home.join("wrapper.sh");
-    fs::write(&wrapper, "#!/bin/sh\nexec \"$SL_BIN\" \"$@\"\n").unwrap();
+    fs::write(&wrapper, "#!/bin/sh\necho x >> \"$SL_COUNTER\"\nexec \"$SL_BIN\" \"$@\"\n").unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     set_user_command(&home, wrapper.to_str().unwrap());
     assert_makits_own_line(&run_bin(&home, AFTER, None));
+    // The deadline would also contain a runaway chain, so "finished quickly with one line" cannot tell the depth guard is
+    // working. Counting does: the wrapper runs once (started by the first level); the helper it starts is level 2 and
+    // returns at once, so it never starts the wrapper again.
+    assert_eq!(invocations(&home), 1, "the second level must stop without forwarding");
 }
 
 #[test]
 fn a_wrapper_that_calls_the_helper_twice_in_a_row_does_not_loop() {
     let home = tmp("wrapper-twice");
     let wrapper = home.join("wrapper.sh");
-    fs::write(&wrapper, "#!/bin/sh\n\"$SL_BIN\"\n\"$SL_BIN\"\nprintf ''\n").unwrap();
+    fs::write(&wrapper, "#!/bin/sh\necho x >> \"$SL_COUNTER\"\n\"$SL_BIN\"\n\"$SL_BIN\"\nprintf ''\n").unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     set_user_command(&home, wrapper.to_str().unwrap());
     assert_makits_own_line(&run_bin(&home, AFTER, None));
+    assert_eq!(invocations(&home), 1, "neither nested helper may start the wrapper again");
 }
 
 #[test]
