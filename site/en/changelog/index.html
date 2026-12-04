@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>Changelog</h3>
+    <a href="#v0.2.30">v0.2.30 — 2026-12-04</a>
     <a href="#v0.2.29">v0.2.29 — 2026-11-28</a>
     <a href="#v0.2.28">v0.2.28 — 2026-11-27</a>
     <a href="#v0.2.27">v0.2.27 — 2026-11-24</a>
@@ -64,7 +65,19 @@
       <h1>Changelog</h1>
       <p class="fine">The text is the published GitHub Release body. Drafts, prereleases, and unreleased notes are omitted. If GitHub cannot be read, the build fails and does not substitute the repository changelog.</p>
     </section>
-    <section id="v0.2.29"><h2>v0.2.29 — 2026-11-28</h2>
+    <section id="v0.2.30"><h2>v0.2.30 — 2026-12-04</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.30">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.30</a></p>
+<h3>Added</h3>
+<ul class="list"><li>Two more default shortcuts that match common terminal conventions: <strong>⌘⇧↩</strong> maximizes / restores the current pane and <strong>⌘⇧P</strong> opens the command palette. The old ⌥⌘↩ and ⌘K keep working as aliases, and the shortcut help lists both keys on one row.</li><li>A diagnostics switch for tracking down terminal redraw problems: launch makit with <code>MAKIT_PTY_TRACE=&lt;file&gt;</code> and it logs the size of each chunk read from a terminal, the full-screen control sequences in it (clear screen, clear scrollback, alternate screen, cursor home) and every terminal size change, with timestamps. Off by default and costs nothing when off.</li></ul>
+<h3>Fixed</h3>
+<ul class="list"><li><code>resume</code> over the local-session link no longer claims it reused a tab that only holds a shell. When a session&#x27;s tool had exited (for example after <code>/exit</code>) its tab stayed behind with just the shell, and <code>resume</code> replied <code>reused_tab</code> after merely switching to that tab, so the session stayed ended. makit now checks that the shell has nothing running, types the resume command into the tab and replies <code>restarted_in_tab</code>; a tab whose tool is still running is reused as before (#338).</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>新增</h3>
+<ul class="list"><li>两个与常见终端习惯一致的默认快捷键：<strong>⌘⇧↩</strong> 最大化 / 还原当前窗格，<strong>⌘⇧P</strong> 打开命令面板。原来的 ⌥⌘↩ 和 ⌘K 保留作别名，快捷键帮助页把两个键并列在同一行。</li><li>排查终端整屏重绘问题用的诊断开关：用 <code>MAKIT_PTY_TRACE=&lt;文件&gt;</code> 启动 makit，会带时间戳记录每次从终端读到的数据块大小、其中的整屏控制序列（清屏、清回滚、备用屏、光标归位）以及每次终端尺寸变化。默认关闭，关闭时没有任何开销。</li></ul>
+<h3>修复</h3>
+<ul class="list"><li>本机会话接口的 <code>resume</code> 不再把只剩 shell 的标签当成「复用」。会话里的工具退出后（比如 <code>/exit</code>），它的标签会留在原处、里面只剩 shell，此时 <code>resume</code> 只是切到那个标签就回 <code>reused_tab</code>，会话实际上仍是已结束状态。现在 makit 会先确认 shell 里没有在跑的进程，再把恢复命令敲进标签并回 <code>restarted_in_tab</code>；工具仍在运行的标签照旧复用（#338）。</li></ul>
+</section>
+<section id="v0.2.29"><h2>v0.2.29 — 2026-11-28</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.29">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.29</a></p>
 <h3>Fixed</h3>
 <ul class="list"><li>The local-session link (<code>sessions</code> op) no longer rescans every transcript on each request. A client that polls it every few seconds used to keep makit at about 60% CPU; the scan result is now shared for 5 seconds, and simultaneous requests wait for one scan instead of starting several. The session list, including the running state, can therefore lag by up to 5 seconds.</li></ul>
