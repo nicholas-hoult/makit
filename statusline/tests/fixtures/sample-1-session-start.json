@@ -1,0 +1,43 @@
+{
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "transcript_path": "/Users/me/.../transcript_path",
+  "cwd": "/Users/me/.../cwd",
+  "scratchpad_dir": "/Users/me/.../scratchpad_dir",
+  "effort": {
+    "level": "medium"
+  },
+  "session_name": "sample",
+  "model": {
+    "id": "claude-opus-5-5",
+    "display_name": "Opus 5.5"
+  },
+  "workspace": {
+    "current_dir": "/Users/me/proj",
+    "project_dir": "/Users/me/proj",
+    "added_dirs": []
+  },
+  "version": "2.1.327",
+  "output_style": {
+    "name": "default"
+  },
+  "cost": {
+    "total_cost_usd": 0,
+    "total_duration_ms": 2132,
+    "total_api_duration_ms": 0,
+    "total_lines_added": 0,
+    "total_lines_removed": 0
+  },
+  "context_window": {
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "context_window_size": 1000000,
+    "current_usage": null,
+    "used_percentage": null,
+    "remaining_percentage": null
+  },
+  "exceeds_200k_tokens": false,
+  "fast_mode": false,
+  "thinking": {
+    "enabled": true
+  }
+}

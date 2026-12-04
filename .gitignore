@@ -39,6 +39,7 @@ dist-ssr
 # makit-core / GPUI 各自单独编译时的产物
 /core/target
 /native/target
+/statusline/target
 # 编译目录改名为 *.noindex 让 Spotlight 跳过，原位置是指过去的软链接
 *.noindex
 
