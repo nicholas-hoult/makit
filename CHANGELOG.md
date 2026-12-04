@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-12-05
+
+### Added
+- Two more default shortcuts that match common terminal conventions: **⌘⇧↩** maximizes / restores the current pane and **⌘⇧P** opens the command palette. The old ⌥⌘↩ and ⌘K keep working as aliases, and the shortcut help lists both keys on one row.
+- A diagnostics switch for tracking down terminal redraw problems: launch makit with `MAKIT_PTY_TRACE=<file>` and it logs the size of each chunk read from a terminal, the full-screen control sequences in it (clear screen, clear scrollback, alternate screen, cursor home) and every terminal size change, with timestamps. Off by default and costs nothing when off.
+
+### Fixed
+- `resume` over the local-session link no longer claims it reused a tab that only holds a shell. When a session's tool had exited (for example after `/exit`) its tab stayed behind with just the shell, and `resume` replied `reused_tab` after merely switching to that tab, so the session stayed ended. makit now checks that the shell has nothing running, types the resume command into the tab and replies `restarted_in_tab`; a tab whose tool is still running is reused as before (#338).
+
 ## [0.2.29] - 2026-11-28
 
 ### Fixed
