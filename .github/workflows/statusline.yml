@@ -26,7 +26,7 @@ jobs:
       - name: Test
         run: |
           set -o pipefail
-          cargo test --manifest-path statusline/Cargo.toml 2>&1 | tee test.log
+          cargo test --no-fail-fast --manifest-path statusline/Cargo.toml 2>&1 | tee test.log
 
       # The verdict is read from the log, not from a pipe's exit code.
       - name: Result lines
