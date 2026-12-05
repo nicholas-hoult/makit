@@ -2919,6 +2919,7 @@ dependencies = [
  "dirs 5.0.1",
  "libc",
  "log",
+ "makit-statusline",
  "notify",
  "notify-debouncer-mini",
  "reqwest",
@@ -2957,6 +2958,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+]
+
+[[package]]
+name = "makit-statusline"
+version = "0.2.30"
+dependencies = [
+ "libc",
+ "serde_json",
 ]
 
 [[package]]

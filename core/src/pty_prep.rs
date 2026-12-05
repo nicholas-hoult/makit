@@ -448,10 +448,13 @@ mod spawn_prep_tests {
         let sf = std::env::temp_dir().join(format!("makit-zfn-alias-{}.json", std::process::id()));
         std::fs::write(&sf, "{}").unwrap();
         let s = sf.to_string_lossy().into_owned();
-        // defined in the user's own .zshrc, which the generated one sources first
+        // defined in the user's own .zshrc, which the generated one sources first. Asking zsh what `claude` is, rather than
+        // calling it: `zsh -c` parses the whole script before running it, so an alias defined during the run is not expanded
         let rc = "alias claude='command claude --mine'\n";
-        let Some(got) = claude_args_with_rc("h", rc, "claude -r abc", &[("MAKIT_STATUSLINE_SETTINGS", s.as_str())]) else { return };
-        assert_eq!(got, ["--mine", "-r", "abc"], "the user's alias still works and ours stays out of the way");
+        let Some(got) = claude_args_with_rc("h", rc, "whence -w claude", &[("MAKIT_STATUSLINE_SETTINGS", s.as_str())]) else { return };
+        assert_eq!(got, ["claude: alias"], "the user's alias is still what `claude` means; ours stays out of the way");
+        // and without an alias of the user's, it is our function
+        assert_eq!(claude_args("i", "whence -w claude", &[]).unwrap(), ["claude: function"]);
         let _ = std::fs::remove_file(&sf);
     }
 }

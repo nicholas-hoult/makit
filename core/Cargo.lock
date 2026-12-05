@@ -876,6 +876,7 @@ dependencies = [
  "dirs",
  "libc",
  "log",
+ "makit-statusline",
  "notify",
  "notify-debouncer-mini",
  "portable-pty",
@@ -885,6 +886,14 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "makit-statusline"
+version = "0.2.30"
+dependencies = [
+ "libc",
+ "serde_json",
 ]
 
 [[package]]
