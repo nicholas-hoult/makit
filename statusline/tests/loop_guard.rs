@@ -17,8 +17,16 @@ use std::time::{Duration, Instant};
 
 const AFTER: &str = include_str!("fixtures/sample-2-after-first-response.json");
 
+/// The path of the helper, after running it once. A freshly built executable can take seconds on its first start on macOS (the
+/// system scans it; 2.2 s measured here, tens of ms afterwards), which is far beyond the 300 ms the helper gives a status line
+/// command, so tests that start the helper (directly or through a wrapper) would fail on a first run for no reason of their own.
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_makit-statusline")
+    static WARM: std::sync::Once = std::sync::Once::new();
+    let path = env!("CARGO_BIN_EXE_makit-statusline");
+    WARM.call_once(|| {
+        let _ = Command::new(path).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    });
+    path
 }
 
 fn tmp(tag: &str) -> PathBuf {
@@ -41,6 +49,22 @@ fn counter(home: &Path) -> PathBuf {
 
 fn invocations(home: &Path) -> usize {
     fs::read_to_string(counter(home)).map(|t| t.lines().count()).unwrap_or(0)
+}
+
+/// Run a freshly written script once before the real run. On macOS the first execution of a new file can take seconds (the
+/// system scans it; measured 2 s here, 35 ms afterwards), which is far beyond the helper's 300 ms deadline: the helper then
+/// rightly cuts the script off, and the wrapper tests would count 0 starts and fail for a reason that has nothing to do with
+/// the loop guard.
+fn warm_up(script: &Path) {
+    let _ = Command::new(script)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("SL_BIN", "/usr/bin/true")
+        .env("SL_COUNTER", "/dev/null")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 struct Ran {
@@ -93,6 +117,7 @@ fn a_wrapper_script_that_calls_the_helper_does_not_loop() {
     let wrapper = home.join("wrapper.sh");
     fs::write(&wrapper, "#!/bin/sh\necho x >> \"$SL_COUNTER\"\nexec \"$SL_BIN\" \"$@\"\n").unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    warm_up(&wrapper);
     set_user_command(&home, wrapper.to_str().unwrap());
     assert_makits_own_line(&run_bin(&home, AFTER, None));
     // The deadline would also contain a runaway chain, so "finished quickly with one line" cannot tell the depth guard is
@@ -107,6 +132,7 @@ fn a_wrapper_that_calls_the_helper_twice_in_a_row_does_not_loop() {
     let wrapper = home.join("wrapper.sh");
     fs::write(&wrapper, "#!/bin/sh\necho x >> \"$SL_COUNTER\"\n\"$SL_BIN\"\n\"$SL_BIN\"\nprintf ''\n").unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    warm_up(&wrapper);
     set_user_command(&home, wrapper.to_str().unwrap());
     assert_makits_own_line(&run_bin(&home, AFTER, None));
     assert_eq!(invocations(&home), 1, "neither nested helper may start the wrapper again");
