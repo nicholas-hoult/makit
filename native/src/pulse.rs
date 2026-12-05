@@ -48,13 +48,26 @@ pub fn take_want() -> bool {
     WANT.swap(false, Ordering::Relaxed)
 }
 
+/// 这一档要不要重绘：有脉冲点声明要刷新，**并且**窗口在前台（#343）。
+/// 窗口不在前台时（用户在别的 app 里干活，makit 只是露着一角或被盖着）呼吸停掉，点保持常亮——
+/// 不然每秒 5 次把整个窗口（含所有终端）重算一遍，实测 makit 常驻约 22% CPU，还拖慢全机的编译。
+/// 回到前台时窗口本来就会重绘一次，脉冲点在那次渲染里重新声明，呼吸自然接上。
+pub fn should_repaint(wanted: bool, window_active: bool) -> bool {
+    wanted && window_active
+}
+
 /// 启动全局脉冲时钟（应用启动时调一次）
 pub fn start(cx: &mut App) {
     cx.spawn(async move |cx| loop {
         cx.background_executor().timer(Duration::from_millis(STEP_MS)).await;
-        if take_want() {
-            let _ = cx.update(|cx| cx.refresh_windows());
-        }
+        // 无论要不要重绘，这一档的声明都读掉清零
+        let wanted = take_want();
+        let _ = cx.update(|cx| {
+            let active = wanted && cx.windows().into_iter().any(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false));
+            if should_repaint(wanted, active) {
+                cx.refresh_windows();
+            }
+        });
     })
     .detach();
 }
@@ -73,6 +86,15 @@ mod tests {
             let o = opacity(t, 2000, 0.4);
             assert!((0.4 - 1e-4..=1.0 + 1e-4).contains(&o), "t={t} 超出范围：{o}");
         }
+    }
+
+    /// 为什么要测（#343）：判断反了，要么是窗口一直在后台也每秒重绘 5 次（CPU 常驻 22%），要么是前台呼吸不动了
+    #[test]
+    fn the_pulse_repaints_only_for_a_visible_pulse_in_the_active_window() {
+        assert!(should_repaint(true, true));
+        assert!(!should_repaint(true, false), "窗口不在前台：不重绘");
+        assert!(!should_repaint(false, true), "没有脉冲点在屏上：不重绘");
+        assert!(!should_repaint(false, false));
     }
 
     #[test]
