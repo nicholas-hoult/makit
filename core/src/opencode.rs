@@ -43,7 +43,8 @@ pub fn db_path() -> Option<PathBuf> {
     }
 }
 
-/// Whether a changed path is the database or its WAL / shared-memory file (what the watcher reports for opencode).
+/// Whether a changed path is the database or its WAL (what the watcher reports for opencode). The shared-memory file `-shm` is
+/// deliberately not one: every reader touches it when it opens the database, so makit's own read would trigger the next read (#343).
 pub fn is_db_file(path: &Path, db: &Path) -> bool {
     if path == db {
         return true;
@@ -51,7 +52,7 @@ pub fn is_db_file(path: &Path, db: &Path) -> bool {
     let (Some(name), Some(db_name)) = (path.file_name().and_then(|n| n.to_str()), db.file_name().and_then(|n| n.to_str())) else {
         return false;
     };
-    path.parent() == db.parent() && (name == format!("{db_name}-wal") || name == format!("{db_name}-shm"))
+    path.parent() == db.parent() && name == format!("{db_name}-wal")
 }
 
 /// Command that resumes a session. Confirmed against `opencode --help` (`-s, --session  session id to continue`).
@@ -659,13 +660,17 @@ mod tests {
         assert_eq!(data_dir_from(Some("relative".into()), home), Some(default));
     }
 
-    /// Why: the watcher must treat the database and its WAL / shm as "opencode changed" and nothing else in that directory.
+    /// Why: the watcher must treat a write to the database or its WAL as "opencode changed" and nothing else in that directory.
+    /// The shared-memory file `-shm` must NOT count (#343): a reader touches it every time it opens the database, so makit's own
+    /// read made the watcher fire, which started another read, forever (opencode was not even running: 2014 rescans in 52
+    /// minutes, ~170 ms each, about a fifth of one core).
     #[test]
-    fn recognises_the_database_and_its_wal_files() {
+    fn recognises_the_database_and_its_wal_but_not_the_shared_memory_file() {
         let db = PathBuf::from("/h/.local/share/opencode/opencode.db");
-        for p in ["opencode.db", "opencode.db-wal", "opencode.db-shm"] {
+        for p in ["opencode.db", "opencode.db-wal"] {
             assert!(is_db_file(&db.with_file_name(p), &db), "{p}");
         }
+        assert!(!is_db_file(&db.with_file_name("opencode.db-shm"), &db), "-shm is touched by readers, so it says nothing about new data");
         assert!(!is_db_file(Path::new("/h/.local/share/opencode/auth.json"), &db));
         assert!(!is_db_file(Path::new("/h/.local/share/opencode/log/opencode.db"), &db), "other directory");
     }

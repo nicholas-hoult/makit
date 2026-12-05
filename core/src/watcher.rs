@@ -23,7 +23,7 @@ pub enum WatchEvent {
 
 /// Condense a batch of changed paths into events. When both kinds are present in one batch, `RunningChanged` comes first (matching the original emit order).
 ///
-/// opencode keeps its sessions in one SQLite database: a write to the database or its `-wal` / `-shm` is reported as `SessionsChanged([<the database path>])`
+/// opencode keeps its sessions in one SQLite database: a write to the database or its `-wal` is reported as `SessionsChanged([<the database path>])`
 /// (`opencode_db`), and `list_sessions_by_paths` knows that path means "re-read what changed in opencode's database" (#284).
 pub fn classify<'a>(
     paths: impl IntoIterator<Item = &'a Path>,
@@ -141,6 +141,7 @@ mod tests {
         let db = PathBuf::from("/Users/me/.local/share/opencode/opencode.db");
         let paths = [
             PathBuf::from("/Users/me/.local/share/opencode/opencode.db-wal"),
+            PathBuf::from("/Users/me/.local/share/opencode/opencode.db-shm"),
             PathBuf::from("/Users/me/.local/share/opencode/opencode.db"),
             PathBuf::from("/Users/me/.local/share/opencode/auth.json"),
             PathBuf::from("/Users/me/.local/share/opencode/log"),
@@ -149,6 +150,15 @@ mod tests {
         assert_eq!(got, vec![WatchEvent::SessionsChanged(vec![db.to_string_lossy().into_owned()])]);
         // opencode not installed: the same paths mean nothing
         assert!(classify(paths.iter().map(|p| p.as_path()), &sessions, None).is_empty());
+    }
+
+    /// Why (#343): our own read of the database touches `-shm`; if that counted as a change, every read would cause the next one.
+    #[test]
+    fn a_touch_of_the_shared_memory_file_alone_is_not_a_change() {
+        let sessions = PathBuf::from("/Users/me/.claude/sessions");
+        let db = PathBuf::from("/Users/me/.local/share/opencode/opencode.db");
+        let paths = [PathBuf::from("/Users/me/.local/share/opencode/opencode.db-shm")];
+        assert!(classify(paths.iter().map(|p| p.as_path()), &sessions, Some(&db)).is_empty());
     }
 
     #[test]
