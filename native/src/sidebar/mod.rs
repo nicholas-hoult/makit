@@ -170,6 +170,8 @@ pub struct SidebarView {
     /// 不能跟着重算（否则每次都当第一次看到，稳定顺序和去抖都白做）
     active_entry: HashMap<String, groups::ActiveEntry>,
     active_entry_seq: u64,
+    /// 上次项目视图里活跃项目的顺序，下次排序沿用，项目不会因为 mtime 刷新互相换位置
+    project_order: Vec<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -255,6 +257,7 @@ impl SidebarView {
             pending_focus_list: false,
             active_entry: HashMap::new(),
             active_entry_seq: 0,
+            project_order: Vec::new(),
             _subs: subs,
         };
         this.rebuild(cx);
@@ -281,7 +284,7 @@ impl SidebarView {
         let groups: Vec<(String, bool)> = {
             let s = self.state.read(cx);
             let rows = filter_sessions(&s.sessions, "", s.prefs.sidebar.show_archived);
-            project_groups(&s.sessions, &rows).iter().map(|pg| (pg.key(), pg.has_active)).collect()
+            project_groups(&s.sessions, &rows, &self.active_entry, &self.project_order).iter().map(|pg| (pg.key(), pg.has_active)).collect()
         };
         let current = self.state.read(cx).prefs.sidebar.proj_collapsed.clone();
         if let Some(next) = collapse::pin_project_defaults(&current, &groups) {
@@ -310,7 +313,9 @@ impl SidebarView {
         self.project_active.clear();
         if project_view {
             // 项目组里列全部会话，包括已打开 / 置顶的（它们同时也在顶部组里，#259）：定位时才能展开它所在的项目目录
-            for pg in project_groups(list, &filtered) {
+            let groups = project_groups(list, &filtered, &self.active_entry, &self.project_order);
+            self.project_order = groups::next_project_order(&self.project_order, &groups);
+            for pg in groups {
                 let key = pg.key();
                 self.project_keys.push(key.clone());
                 self.project_active.push((key.clone(), pg.has_active));

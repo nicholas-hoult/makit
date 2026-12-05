@@ -224,11 +224,6 @@ impl SortKey {
     }
 }
 
-/// 项目组内的顺序：需要回应 → 进行中 → 空闲 → 已停止，同级按最近活动（`priorityCompare`）
-pub fn priority_compare(a: &SessionMeta, b: &SessionMeta) -> Ordering {
-    meta_state(a).cmp(&meta_state(b)).then(b.mtime.cmp(&a.mtime))
-}
-
 // ---------- 状态分组链 ----------
 
 /// 按状态分组的结果，每组是 `list` 里的下标
@@ -432,9 +427,14 @@ impl ProjectGroup {
     }
 }
 
-/// 按 git_root 分组：空 git_root 的全进一个组（名字取第一条的 cwd basename，再没有叫「其他」）；
-/// 组内按优先级；组按「有活跃的在前，再按组内最新 mtime」排（排序稳定，平手保持首次出现的顺序）
-pub fn project_groups(list: &[SessionMeta], rows: &[usize]) -> Vec<ProjectGroup> {
+/// 按 git_root 分组：空 git_root 的全进一个组（名字取第一条的 cwd basename，再没有叫「其他」）。
+///
+/// 顺序必须稳定，不能跟着一直刷新的 mtime 和实时状态抖（用户 2026-12-05：「侧边栏项目的顺序一直在变」；#286 只修了状态视图）：
+/// - **组内**：需要回应 → 进行中 → 空闲 → 已停止；前三态用 `active` 里确认过的分类和进组序号（新进的在前），不用实时状态和 mtime；
+///   已停止的按 mtime（它不会再被写）
+/// - **组间**：有活跃的在前。活跃的项目之间沿用 `prev_order`（上一次的顺序），新变成活跃的排到最前（按组内最新 mtime），
+///   所以一个项目的会话来回忙闲、两个项目交替写文件，都不会让它们互相换位置；没有活跃的按组内最新 mtime
+pub fn project_groups(list: &[SessionMeta], rows: &[usize], active: &HashMap<String, ActiveEntry>, prev_order: &[String]) -> Vec<ProjectGroup> {
     let mut order: Vec<String> = Vec::new();
     let mut map: HashMap<String, Vec<usize>> = HashMap::new();
     for &i in rows {
@@ -458,13 +458,43 @@ pub fn project_groups(list: &[SessionMeta], rows: &[usize]) -> Vec<ProjectGroup>
                 basename(&git_root)
             };
             let has_active = any_alive(rows.iter().map(|&i| &list[i]));
-            rows.sort_by(|&a, &b| priority_compare(&list[a], &list[b]));
+            rows.sort_by(|&a, &b| stable_priority_compare(&list[a], &list[b], active));
             ProjectGroup { name, git_root, has_active, rows }
         })
         .collect();
     let latest = |g: &ProjectGroup| g.rows.iter().map(|&i| list[i].mtime).max().unwrap_or(i64::MIN);
-    groups.sort_by(|a, b| b.has_active.cmp(&a.has_active).then(latest(b).cmp(&latest(a))));
-    groups
+    let (mut live, mut quiet): (Vec<ProjectGroup>, Vec<ProjectGroup>) = groups.into_iter().partition(|g| g.has_active);
+    quiet.sort_by(|a, b| latest(b).cmp(&latest(a)));
+    let pos = |g: &ProjectGroup| prev_order.iter().position(|k| *k == g.key());
+    // 新变活跃的（上次不在）排最前、按最新 mtime；其余照上次的顺序
+    let (mut known, mut fresh): (Vec<ProjectGroup>, Vec<ProjectGroup>) = live.drain(..).partition(|g| pos(g).is_some());
+    known.sort_by_key(|g| pos(g));
+    fresh.sort_by(|a, b| latest(b).cmp(&latest(a)));
+    fresh.into_iter().chain(known).chain(quiet).collect()
+}
+
+/// 下一次排序要带的 `prev_order`：这次活跃的项目按显示顺序在前，之后接上以前记过但这次没出现的
+/// （搜索过滤暂时藏掉的项目，清掉搜索后回到原来的位置，不是当成新项目跳到最前）
+pub fn next_project_order(prev: &[String], groups: &[ProjectGroup]) -> Vec<String> {
+    let mut out: Vec<String> = groups.iter().filter(|g| g.has_active).map(|g| g.key()).collect();
+    for k in prev {
+        if !out.contains(k) {
+            out.push(k.clone());
+        }
+    }
+    out
+}
+
+/// 项目组内的稳定顺序：分类用确认过的（`active`，没有的退回实时状态），同为活跃态按进组序号（新进的在前），否则按 mtime
+fn stable_priority_compare(a: &SessionMeta, b: &SessionMeta, active: &HashMap<String, ActiveEntry>) -> Ordering {
+    let ea = active.get(&a.session_id);
+    let eb = active.get(&b.session_id);
+    let ra = ea.map(|e| e.rs).unwrap_or_else(|| meta_state(a));
+    let rb = eb.map(|e| e.rs).unwrap_or_else(|| meta_state(b));
+    ra.cmp(&rb).then_with(|| match (ea, eb) {
+        (Some(x), Some(y)) => y.seq.cmp(&x.seq),
+        _ => b.mtime.cmp(&a.mtime),
+    })
 }
 
 #[cfg(test)]
@@ -786,10 +816,9 @@ pub(crate) mod tests {
 
     #[test]
     fn priority_sort_in_project() {
-        let p = vec![mk("s-old", false, "", 1), mk("i", true, "idle", 5), mk("s-new", false, "", 9), mk("w", true, "waiting", 2), mk("b", true, "busy", 3)];
-        let mut r = all_rows(&p);
-        r.sort_by(|&a, &b| priority_compare(&p[a], &p[b]));
-        assert_eq!(ids(&p, &r), ["w", "b", "i", "s-new", "s-old"]);
+        let p = vec![at("s-old", "/r/a", "/r/a", 1, false, ""), at("i", "/r/a", "/r/a", 5, true, "idle"), at("s-new", "/r/a", "/r/a", 9, false, ""), at("w", "/r/a", "/r/a", 2, true, "waiting"), at("b", "/r/a", "/r/a", 3, true, "busy")];
+        let g = project_groups(&p, &all_rows(&p), &fresh_active(&p), &[]);
+        assert_eq!(ids(&p, &g[0].rows), ["w", "b", "i", "s-new", "s-old"], "需要回应 → 进行中 → 空闲 → 已停止（已停止按 mtime）");
     }
 
     #[test]
@@ -826,7 +855,7 @@ pub(crate) mod tests {
             at("a-wait", "/r/a", "/r/a", 1, true, "waiting"),
             at("c-new", "/r/c", "/r/c", 200, false, ""),
         ];
-        let g = project_groups(&rows, &all_rows(&rows));
+        let g = project_groups(&rows, &all_rows(&rows), &fresh_active(&rows), &[]);
         assert_eq!(g.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["a", "c", "b"], "有活跃的在前，其余按组内最新");
         assert_eq!(ids(&rows, &g[0].rows), ["a-wait", "a-idle", "a-old"], "组内按优先级");
         assert!(g[0].has_active && !g[1].has_active);
@@ -834,17 +863,100 @@ pub(crate) mod tests {
         assert_eq!(g[0].cwd(&rows), "/r/a");
     }
 
+    // ---- 项目视图的顺序不跟着 mtime / 实时状态抖（2026-12-05）----
+
+    fn names(g: &[ProjectGroup]) -> Vec<&str> {
+        g.iter().map(|g| g.name.as_str()).collect()
+    }
+
+    #[test]
+    fn two_busy_projects_do_not_swap_when_their_mtimes_alternate() {
+        // 两个项目都在跑，谁的文件刚被写谁的 mtime 就更新——旧排序每轮都换位置，这正是用户看到的「顺序一直在变」
+        let mut active = HashMap::new();
+        let mut seq = 0u64;
+        let mut order: Vec<String> = Vec::new();
+        let mut first_names: Vec<String> = Vec::new();
+        for round in 0..6 {
+            let (a, b) = if round % 2 == 0 { (10, 20) } else { (30, 25) };
+            let list = vec![at("a1", "/r/a", "/r/a", a, true, "busy"), at("b1", "/r/b", "/r/b", b, true, "busy")];
+            let (next, next_seq) = advance_active_entry(&active, &list, seq);
+            active = next;
+            seq = next_seq;
+            let g = project_groups(&list, &all_rows(&list), &active, &order);
+            order = next_project_order(&order, &g);
+            first_names.push(names(&g).join(","));
+        }
+        assert!(first_names.iter().all(|n| *n == first_names[0]), "每一轮的项目顺序都该一样：{first_names:?}");
+    }
+
+    #[test]
+    fn sessions_inside_a_project_do_not_reorder_with_mtime() {
+        let mut active = HashMap::new();
+        let mut seq = 0u64;
+        let mut seen = Vec::new();
+        for round in 0..4 {
+            let (x, y) = if round % 2 == 0 { (10, 20) } else { (30, 25) };
+            let list = vec![at("x", "/r/a", "/r/a", x, true, "busy"), at("y", "/r/a", "/r/a", y, true, "busy")];
+            let (next, next_seq) = advance_active_entry(&active, &list, seq);
+            active = next;
+            seq = next_seq;
+            let g = project_groups(&list, &all_rows(&list), &active, &[]);
+            seen.push(ids(&list, &g[0].rows));
+        }
+        assert!(seen.iter().all(|s| *s == seen[0]), "组内顺序不该跟着交替的 mtime 变：{seen:?}");
+    }
+
+    #[test]
+    fn a_project_that_just_became_active_goes_first_and_the_others_keep_their_order() {
+        let list = vec![at("a", "/r/a", "/r/a", 10, true, "busy"), at("b", "/r/b", "/r/b", 99, true, "busy"), at("c", "/r/c", "/r/c", 50, false, "")];
+        let active = fresh_active(&list);
+        // 上次的顺序是 a 在 b 前：b 的 mtime 更新也不能把它挪到 a 前面
+        let prev = vec!["/r/a".to_string(), "/r/b".to_string()];
+        let g = project_groups(&list, &all_rows(&list), &active, &prev);
+        assert_eq!(names(&g), ["a", "b", "c"]);
+        // 新来的活跃项目 d（上次不在）排到最前，a b 的相对顺序不变
+        let mut list2 = list.clone();
+        list2.push(at("d", "/r/d", "/r/d", 5, true, "busy"));
+        let g = project_groups(&list2, &all_rows(&list2), &fresh_active(&list2), &prev);
+        assert_eq!(names(&g), ["d", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_project_hidden_by_the_search_keeps_its_place_when_the_search_is_cleared() {
+        let list = vec![at("a", "/r/a", "/r/a", 10, true, "busy"), at("b", "/r/b", "/r/b", 20, true, "busy")];
+        let active = fresh_active(&list);
+        let prev = vec!["/r/a".to_string(), "/r/b".to_string()];
+        // 搜索只剩 b：记住的顺序里 a 还在
+        let g = project_groups(&list, &[1], &active, &prev);
+        let order = next_project_order(&prev, &g);
+        assert_eq!(order, ["/r/b", "/r/a"], "这次出现的在前，没出现的接在后面");
+        // 清掉搜索：a b 都回来，a 不是「新项目」，不该跳到最前
+        let g = project_groups(&list, &all_rows(&list), &active, &order);
+        assert_eq!(names(&g), ["b", "a"], "按记住的顺序，而不是 mtime");
+    }
+
+    #[test]
+    fn a_dirty_status_read_does_not_move_a_session_inside_its_project() {
+        // 状态文件写到一半时读到「空闲」：已确认的分类还是「进行中」，组内顺序不该变（和 #286 对状态视图的规则一致）
+        let list = vec![at("x", "/r/a", "/r/a", 10, true, "busy"), at("y", "/r/a", "/r/a", 20, true, "busy")];
+        let (active, seq) = advance_active_entry(&HashMap::new(), &list, 0);
+        let dirty = vec![at("x", "/r/a", "/r/a", 11, true, ""), at("y", "/r/a", "/r/a", 20, true, "busy")];
+        let (active, _) = advance_active_entry(&active, &dirty, seq);
+        let g = project_groups(&dirty, &all_rows(&dirty), &active, &[]);
+        assert_eq!(ids(&dirty, &g[0].rows), ["y", "x"], "x 先进组、y 后进组：y 在前，一次脏读不改变它");
+    }
+
     #[test]
     fn sessions_without_git_root_share_one_group() {
         let rows = vec![at("x", "", "/tmp/foo/", 3, false, ""), at("y", "", "/Users/me/bar", 2, false, ""), at("z", "", "", 1, false, "")];
-        let g = project_groups(&rows, &all_rows(&rows));
+        let g = project_groups(&rows, &all_rows(&rows), &fresh_active(&rows), &[]);
         assert_eq!(g.len(), 1, "没有 git 仓库的全进一个组");
         assert_eq!(g[0].name, "foo", "组名取第一条的 cwd basename");
         assert_eq!(g[0].key(), "foo", "折叠键退到组名");
         assert_eq!(g[0].cwd(&rows), "/tmp/foo/");
         let only_empty = vec![at("z", "", "", 1, false, "")];
-        assert_eq!(project_groups(&only_empty, &[0])[0].name, "其他");
-        assert_eq!(project_groups(&only_empty, &[0])[0].cwd(&only_empty), "~");
+        assert_eq!(project_groups(&only_empty, &[0], &HashMap::new(), &[])[0].name, "其他");
+        assert_eq!(project_groups(&only_empty, &[0], &HashMap::new(), &[])[0].cwd(&only_empty), "~");
     }
 
     #[test]
