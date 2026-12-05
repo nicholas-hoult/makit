@@ -90,6 +90,40 @@ pub fn socket_path() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".makit").join("link.sock"))
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Adds what the status line helper reported (#340) to each session object of the `sessions` answer, as **optional** fields:
+/// `context_pct`, `context_tokens`, `cost_usd` (an API-price estimate, not what a subscription is billed) and `statusline_age_s`
+/// (how old the report is). A session that never reported gets none of them, so callers must treat them as absent, not 0.
+fn add_statusline_fields(sessions: &mut Value, backend: &dyn Backend, now_ms: u64) {
+    let Some(list) = sessions.as_array_mut() else { return };
+    for item in list {
+        let Some(snap) = item.get("session_id").and_then(Value::as_str).and_then(|id| backend.statusline_snapshot(id)) else { continue };
+        let Some(obj) = item.as_object_mut() else { continue };
+        if let Some(x) = snap.ctx_pct {
+            obj.insert("context_pct".into(), json!(x));
+        }
+        if let Some(x) = snap.ctx_tokens {
+            obj.insert("context_tokens".into(), json!(x));
+        }
+        if let Some(x) = snap.cost_usd {
+            obj.insert("cost_usd".into(), json!(x));
+        }
+        obj.insert("statusline_age_s".into(), json!(now_ms.saturating_sub(snap.at_ms) / 1000));
+    }
+}
+
+/// The `usage` op: the account's rate limit windows. A window that has already reset is left out (its percentage describes the
+/// previous period). `age_s` says how old the newest report is; `null` windows mean "no data", never 0%.
+fn usage_response(account: &crate::statusline_store::Account, now_secs: u64) -> String {
+    let live = account.live(now_secs as i64);
+    let w = |w: &Option<makit_statusline::snapshot::Window>| w.as_ref().map(|w| json!({"used_pct": w.used_pct, "resets_at": w.resets_at}));
+    let age = (account.at_ms > 0).then(|| now_secs.saturating_sub(account.at_ms / 1000));
+    json!({"ok": true, "five_hour": w(&live.five_hour), "seven_day": w(&live.seven_day), "age_s": age}).to_string()
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct SessionInfo {
     pub session_id: String,
@@ -342,6 +376,16 @@ pub trait Backend: Send + Sync {
     fn last_running(&self) -> Vec<crate::last_running::LastRunning> {
         crate::last_running::read()
     }
+    /// The newest status line report of a session (#340): context use, cost. `None` when the session never reported (not started
+    /// through makit's shell integration, or Claude Code has not refreshed its status line yet). Like `last_running`, the default
+    /// is the real answer for every backend: it reads the store the `hook.sock` receiver fills.
+    fn statusline_snapshot(&self, session_id: &str) -> Option<makit_statusline::snapshot::Snapshot> {
+        crate::statusline_store::shared().lock().ok()?.session(session_id).cloned()
+    }
+    /// The account-wide usage windows (5 hours / 7 days) as last reported by any session, whether or not they have reset.
+    fn account_usage(&self) -> crate::statusline_store::Account {
+        crate::statusline_store::shared().lock().map(|s| s.account().clone()).unwrap_or_default()
+    }
     /// What the running instance currently knows about a newer release (#D-2122). Not a forced synchronous
     /// network check: a socket request cannot sit through a GitHub round trip, and the periodic background check
     /// already keeps this current. May still kick off a fresh check in the background before answering.
@@ -426,7 +470,7 @@ pub const PASTE_SETTLE_BUSY: Duration = Duration::from_millis(600);
 
 /// What `hello` lists, so the other side can tell an older makit (fewer ops) from this one.
 /// "type" is not an op of its own: it says `input` takes kind `type` and replies while the session works.
-pub const OPS: &[&str] = &["hello", "sessions", "transcript", "input", "screen", "keys", "open", "resume", "archive", "stop", "close", "subscribe", "type", "session_cwds", "last_running", "update"];
+pub const OPS: &[&str] = &["hello", "sessions", "transcript", "input", "screen", "keys", "open", "resume", "archive", "stop", "close", "subscribe", "type", "session_cwds", "last_running", "update", "usage"];
 
 /// Most keys one `keys` request may carry.
 pub const MAX_KEYS: usize = 16;
@@ -1045,10 +1089,15 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
         Some("sessions") => {
             let limit = req.get("limit").and_then(Value::as_u64).map_or(DEFAULT_LIMIT, |n| (n as usize).clamp(1, MAX_LIMIT));
             match backend.sessions(limit) {
-                Ok(list) => json!({"ok": true, "sessions": list}).to_string(),
+                Ok(list) => {
+                    let mut sessions = serde_json::to_value(&list).unwrap_or(Value::Null);
+                    add_statusline_fields(&mut sessions, backend, now_ms());
+                    json!({"ok": true, "sessions": sessions}).to_string()
+                }
                 Err(e) => fail(e),
             }
         }
+        Some("usage") => usage_response(&backend.account_usage(), now_ms() / 1000),
         Some("transcript") => {
             let Some(id) = req.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
                 return fail("session_id required");
@@ -1493,6 +1542,8 @@ mod tests {
         /// threshold tripped.
         capacity_block: Mutex<Option<CapacityLimitKind>>,
         last_running_snapshot: Vec<crate::last_running::LastRunning>,
+        reports: Vec<makit_statusline::snapshot::Snapshot>,
+        account: crate::statusline_store::Account,
         update_check_result: Result<UpdateStatus, String>,
         update_install_result: Result<(), String>,
         /// What `update_install` received each time it was called.
@@ -1587,6 +1638,12 @@ mod tests {
         fn last_running(&self) -> Vec<crate::last_running::LastRunning> {
             self.last_running_snapshot.clone()
         }
+        fn statusline_snapshot(&self, id: &str) -> Option<makit_statusline::snapshot::Snapshot> {
+            self.reports.iter().find(|r| r.session_id == id).cloned()
+        }
+        fn account_usage(&self) -> crate::statusline_store::Account {
+            self.account.clone()
+        }
         fn update_check(&self) -> Result<UpdateStatus, String> {
             self.update_check_result.clone()
         }
@@ -1614,6 +1671,8 @@ mod tests {
             existing_but_unlisted: Vec::new(),
             capacity_block: Mutex::new(None),
             last_running_snapshot: Vec::new(),
+            reports: Vec::new(),
+            account: Default::default(),
             update_check_result: Err("update not supported".into()),
             update_install_result: Ok(()),
             update_installs: Mutex::new(Vec::new()),
@@ -2368,6 +2427,51 @@ mod tests {
     }
 
     #[test]
+    fn sessions_carry_the_status_line_fields_only_when_the_session_reported() {
+        use makit_statusline::snapshot::Snapshot;
+        let now = super::now_ms();
+        let b = Fake {
+            sessions: vec![info("s1", "busy"), info("s2", "busy")],
+            reports: vec![Snapshot { session_id: "s1".into(), ctx_pct: Some(6.0), ctx_tokens: Some(12345), cost_usd: Some(0.25), at_ms: now - 5000, ..Snapshot::default() }],
+            ..fake()
+        };
+        let r = ask(&b, r#"{"op":"sessions"}"#);
+        let (s1, s2) = (&r["sessions"][0], &r["sessions"][1]);
+        assert_eq!((s1["context_pct"].as_f64(), s1["context_tokens"].as_u64(), s1["cost_usd"].as_f64()), (Some(6.0), Some(12345), Some(0.25)));
+        assert!(s1["statusline_age_s"].as_u64().unwrap() >= 5, "age of the report");
+        for k in ["context_pct", "context_tokens", "cost_usd", "statusline_age_s"] {
+            assert!(s2.get(k).is_none(), "{k} must be absent, not 0, for a session that never reported");
+        }
+        // a report that has no context yet (the call at session start) leaves that field out instead of writing 0
+        let b = Fake { sessions: vec![info("s1", "busy")], reports: vec![Snapshot { session_id: "s1".into(), at_ms: now, ..Snapshot::default() }], ..fake() };
+        let r = ask(&b, r#"{"op":"sessions"}"#);
+        assert!(r["sessions"][0].get("context_pct").is_none() && r["sessions"][0].get("statusline_age_s").is_some());
+    }
+
+    #[test]
+    fn usage_reports_live_windows_and_leaves_out_one_that_has_reset() {
+        use makit_statusline::snapshot::Window;
+        let now = super::now_ms();
+        let soon = (now / 1000) as i64 + 3600;
+        let b = Fake {
+            account: crate::statusline_store::Account {
+                five_hour: Some(Window { used_pct: 97.0, resets_at: 1000 }), // long gone
+                seven_day: Some(Window { used_pct: 43.0, resets_at: soon }),
+                at_ms: now - 10_000,
+            },
+            ..fake()
+        };
+        let r = ask(&b, r#"{"op":"usage"}"#);
+        assert_eq!(r["ok"], true);
+        assert!(r["five_hour"].is_null(), "a window that reset must not be reported as still full");
+        assert_eq!((r["seven_day"]["used_pct"].as_f64(), r["seven_day"]["resets_at"].as_i64()), (Some(43.0), Some(soon)));
+        assert!(r["age_s"].as_u64().unwrap() >= 10);
+        // nothing reported yet: no data, not zero
+        let r = ask(&fake(), r#"{"op":"usage"}"#);
+        assert!(r["five_hour"].is_null() && r["seven_day"].is_null() && r["age_s"].is_null());
+    }
+
+    #[test]
     fn last_running_reports_the_on_disk_snapshot_as_is() {
         let b = Fake {
             last_running_snapshot: vec![
@@ -2421,7 +2525,7 @@ mod tests {
     fn hello_lists_the_ops_so_the_other_side_can_tell_old_versions() {
         let ops = ask(&fake(), r#"{"op":"hello"}"#)["ops"].clone();
         // "type": input kind `type` (terminal keyboard) and replies accepted while the session works
-        for op in ["sessions", "transcript", "input", "screen", "keys", "open", "resume", "archive", "stop", "close", "subscribe", "type", "session_cwds", "last_running", "update"] {
+        for op in ["sessions", "transcript", "input", "screen", "keys", "open", "resume", "archive", "stop", "close", "subscribe", "type", "session_cwds", "last_running", "update", "usage"] {
             assert!(ops.as_array().unwrap().iter().any(|o| o == op), "{op}");
         }
     }

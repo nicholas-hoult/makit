@@ -493,6 +493,10 @@ fn start_hook_server(tx: futures::channel::mpsc::UnboundedSender<String>) {
         log::info!(target: "notify", "hook server: {} (the instance started last receives the hook)", p.display());
     }
     makit_core::hook::start(move |line| {
+        // the status line helper's reports share this socket (#340); they are kept by the store and are not notifications
+        if makit_core::statusline_store::ingest(&line) {
+            return;
+        }
         let _ = tx.unbounded_send(line);
     });
 }

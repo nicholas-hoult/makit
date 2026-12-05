@@ -74,6 +74,11 @@ pub fn build_env(pty_id: Option<&str>, init_command: Option<&str>, shell: &str, 
         if let Some(home) = home {
             let dir = pty_prep::prepare_zsh_integration(home);
             env.insert("ZDOTDIR".into(), dir.to_string_lossy().into_owned());
+            // The `claude` function in the shell integration reads this (#340); the file exists only when the helper is packaged
+            let settings = makit_core::statusline_store::settings_path(home);
+            if settings.is_file() {
+                env.insert("MAKIT_STATUSLINE_SETTINGS".into(), settings.to_string_lossy().into_owned());
+            }
         }
     }
     env

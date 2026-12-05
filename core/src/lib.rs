@@ -20,6 +20,7 @@
 //! | `ai_provider` | Codex session parsing |
 //! | `instance` | Single-instance lock (#291) |
 //! | `transcript` | Conversation model: claude jsonl / codex rollout -> unified `Item` list + incremental reader (#231) |
+//! | `statusline_store` | What the status line helper reports (#340): per-session snapshots, account usage windows, `usage.json`, the `--settings` file |
 //! | `worktree` | git worktree listing |
 
 pub mod i18n;
@@ -38,6 +39,7 @@ pub mod paths;
 pub mod perf;
 pub mod process;
 pub mod pty_batch;
+pub mod statusline_store;
 pub mod pty_prep;
 pub mod recovery;
 pub mod running;

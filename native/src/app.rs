@@ -430,6 +430,11 @@ pub fn run() {
             async {}
         })
         .detach();
+        // The shells opened from now on get `claude --settings <this file>` (shell integration, #340); written before the first
+        // terminal exists. Nothing is written when the helper is not next to the executable (development builds).
+        if let (Some(home), Ok(exe)) = (dirs::home_dir(), std::env::current_exe()) {
+            makit_core::statusline_store::install_settings(&home, &exe);
+        }
         crate::notify::Notifier::init(state.clone(), cx);
         // 本机会话接口（#299）：默认关，设置里开；开关即时生效
         let link_writes = crate::link_switch::init(&state, cx);

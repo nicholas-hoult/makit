@@ -53,6 +53,26 @@ else
     cargo build --release --manifest-path "$root/native/Cargo.toml"
 fi
 
+# The status line helper (#340): a separate tiny binary beside the app's executable. Claude Code starts it after every assistant
+# message, so it must not be the GPUI program. Built the same way (one target, both for a universal package, or the host).
+sl_manifest="$root/statusline/Cargo.toml"
+sl_target="$target/statusline"
+if [[ -n "${ARCH:-}" ]]; then
+    cargo build --release --target "$ARCH-apple-darwin" --manifest-path "$sl_manifest" --target-dir "$sl_target"
+    sl_bin="$sl_target/$ARCH-apple-darwin/release/makit-statusline"
+elif [[ "${UNIVERSAL:-}" == "1" ]]; then
+    for t in aarch64-apple-darwin x86_64-apple-darwin; do
+        cargo build --release --target "$t" --manifest-path "$sl_manifest" --target-dir "$sl_target"
+    done
+    mkdir -p "$sl_target/universal"
+    lipo -create -output "$sl_target/universal/makit-statusline" \
+        "$sl_target/aarch64-apple-darwin/release/makit-statusline" "$sl_target/x86_64-apple-darwin/release/makit-statusline"
+    sl_bin="$sl_target/universal/makit-statusline"
+else
+    cargo build --release --manifest-path "$sl_manifest" --target-dir "$sl_target"
+    sl_bin="$sl_target/release/makit-statusline"
+fi
+
 app="$target/release/bundle/$APP_NAME.app"
 # 整个删掉重建：留着旧的会让上一次的残留文件（改名前的图标、删掉的资源）混在里面，
 # 而 codesign 会把它们一起签进去，之后排查起来看不出是陈的。
@@ -60,6 +80,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 cp "$target/release/makit-native" "$app/Contents/MacOS/$EXECUTABLE_NAME"
+cp "$sl_bin" "$app/Contents/MacOS/makit-statusline"
 cp "$root/$ICON_PATH" "$app/Contents/Resources/AppIcon.icns"
 cp "$root/THIRD_PARTY_LICENSES.md" "$app/Contents/Resources/THIRD_PARTY_LICENSES.md"
 cp "$root/THIRD_PARTY_THEMES.md" "$app/Contents/Resources/THIRD_PARTY_THEMES.md"
@@ -104,6 +125,8 @@ PLIST
 # permission grants (screen recording and the like) survive a rebuild only with a stable identity; an ad-hoc hash changes
 # on every compile and the system takes the new build for another program.
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+    # nested code first: the helper must be signed (hardened runtime, timestamp) before the bundle that contains it, or notarization rejects it
+    codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$app/Contents/MacOS/makit-statusline"
     codesign --force --timestamp --options runtime --entitlements "$root/native/packaging/makit.entitlements" --sign "$SIGN_IDENTITY" "$app"
     codesign --verify --strict --verbose=2 "$app"
 else
@@ -111,6 +134,7 @@ else
     if security find-identity -p codesigning | grep -q '"makit-local-sign"'; then
         sign_id="makit-local-sign"
     fi
+    codesign --force --sign "$sign_id" "$app/Contents/MacOS/makit-statusline"
     codesign --force --sign "$sign_id" "$app"
 fi
 codesign -dv "$app" 2>&1 | grep -E 'Identifier|Signature|Authority|flags' || true

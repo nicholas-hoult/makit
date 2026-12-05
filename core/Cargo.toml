@@ -21,6 +21,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 base64 = "0.22"
 log = "0.4"
 rust-i18n = "4.2.4"
+# the report format of the status line helper (#340); the helper itself stays a separate tiny binary
+makit-statusline = { path = "../statusline" }
 
 # opencode keeps its sessions in SQLite (#284). Read-only access. macOS links the system libsqlite3 (always present, adds nothing to the
 # binary); Windows has none, so it compiles SQLite in.

@@ -185,11 +185,38 @@ pub fn prepare_zsh_integration(home: &Path) -> PathBuf {
          typeset -ga chpwd_functions precmd_functions\n\
          chpwd_functions+=(_makit_emit_cwd)\n\
          precmd_functions+=(_makit_emit_cwd)\n\
-         _makit_emit_cwd\n",
+         _makit_emit_cwd\n{claude_fn}",
         user_rc = user_zshrc.display(),
+        claude_fn = CLAUDE_FUNCTION,
     ));
     integ_dir
 }
+
+/// A `claude` shell function that gives the session makit's status line command (#340), by adding `--settings <file>` (the
+/// per-session setting that beats the user's own `statusLine`; the helper then forwards to the user's original command).
+///
+/// Left alone on purpose: subcommands (`claude mcp ...`), a call that already passes `--settings`, no settings file (a
+/// development build, or the helper missing), `MAKIT_NO_STATUSLINE` set, and a user who defined `claude` as an alias or
+/// function themselves (replacing theirs would break their setup; they just get no status line data).
+const CLAUDE_FUNCTION: &str = r#"
+# makit: report the status line data to makit (#340). MAKIT_NO_STATUSLINE=1 turns it off.
+if (( ! $+aliases[claude] && ! $+functions[claude] )); then
+  claude() {
+    case "$1" in
+      mcp|config|doctor|update|upgrade|install|migrate-installer|setup-token|plugin|plugins|agents|auth|help) command claude "$@"; return ;;
+    esac
+    local a
+    for a in "$@"; do
+      case "$a" in --settings|--settings=*) command claude "$@"; return ;; esac
+    done
+    if [ -z "$MAKIT_NO_STATUSLINE" ] && [ -n "$MAKIT_STATUSLINE_SETTINGS" ] && [ -f "$MAKIT_STATUSLINE_SETTINGS" ]; then
+      command claude --settings "$MAKIT_STATUSLINE_SETTINGS" "$@"
+    else
+      command claude "$@"
+    fi
+  }
+fi
+"#;
 
 #[cfg(test)]
 mod cwd_gate_tests {
@@ -362,5 +389,69 @@ mod spawn_prep_tests {
         assert_eq!(std::fs::read_to_string(dir.join(".zshrc")).unwrap(), rc);
         assert!(is_zsh("/bin/zsh") && !is_zsh("/bin/bash"));
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Runs the generated .zshrc in a real zsh with a stand-in `claude` that prints its arguments. Skipped when there is no zsh.
+    fn claude_args(tag: &str, call: &str, env: &[(&str, &str)]) -> Option<Vec<String>> {
+        claude_args_with_rc(tag, "", call, env)
+    }
+
+    fn claude_args_with_rc(tag: &str, user_rc: &str, call: &str, env: &[(&str, &str)]) -> Option<Vec<String>> {
+        if std::process::Command::new("zsh").arg("--version").output().is_err() {
+            return None;
+        }
+        let home = std::env::temp_dir().join(format!("makit-zfn-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        let fake = home.join("bin").join("claude");
+        std::fs::write(&fake, "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(home.join(".zshrc"), user_rc).unwrap();
+        let dir = prepare_zsh_integration(&home);
+        // the call is on its own line: zsh reads an alias only for the lines after the one that defined it
+        let script = format!("source {}/.zshrc >/dev/null 2>&1\n{}", dir.display(), call);
+        let mut c = std::process::Command::new("zsh");
+        c.args(["-f", "-c", &script]).env_clear().env("HOME", &home).env("PATH", format!("{}:/usr/bin:/bin", home.join("bin").display()));
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let out = c.output().unwrap();
+        let _ = std::fs::remove_dir_all(&home);
+        Some(String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect())
+    }
+
+    #[test]
+    fn claude_function_adds_the_settings_file_to_a_session_but_not_to_subcommands() {
+        let sf = std::env::temp_dir().join(format!("makit-zfn-settings-{}.json", std::process::id()));
+        std::fs::write(&sf, "{}").unwrap();
+        let s = sf.to_string_lossy().into_owned();
+        let on = [("MAKIT_STATUSLINE_SETTINGS", s.as_str())];
+        let Some(got) = claude_args("a", "claude -r abc", &on) else { return };
+        assert_eq!(got, ["--settings", s.as_str(), "-r", "abc"], "a session gets the settings file first");
+        assert_eq!(claude_args("b", "claude", &on).unwrap(), ["--settings", s.as_str()], "no arguments is a session too");
+        assert_eq!(claude_args("c", "claude mcp list", &on).unwrap(), ["mcp", "list"], "a subcommand is left alone");
+        assert_eq!(claude_args("d", "claude --settings /x.json -r abc", &on).unwrap(), ["--settings", "/x.json", "-r", "abc"], "the user's own --settings wins");
+        let off = [("MAKIT_STATUSLINE_SETTINGS", s.as_str()), ("MAKIT_NO_STATUSLINE", "1")];
+        assert_eq!(claude_args("e", "claude -r abc", &off).unwrap(), ["-r", "abc"], "the off switch");
+        assert_eq!(claude_args("f", "claude -r abc", &[]).unwrap(), ["-r", "abc"], "no settings file variable: plain claude");
+        let gone = [("MAKIT_STATUSLINE_SETTINGS", "/no/such/file.json")];
+        assert_eq!(claude_args("g", "claude -r abc", &gone).unwrap(), ["-r", "abc"], "a missing file is never passed on");
+        let _ = std::fs::remove_file(&sf);
+    }
+
+    #[test]
+    fn claude_function_does_not_replace_the_users_own_alias() {
+        let sf = std::env::temp_dir().join(format!("makit-zfn-alias-{}.json", std::process::id()));
+        std::fs::write(&sf, "{}").unwrap();
+        let s = sf.to_string_lossy().into_owned();
+        // defined in the user's own .zshrc, which the generated one sources first
+        let rc = "alias claude='command claude --mine'\n";
+        let Some(got) = claude_args_with_rc("h", rc, "claude -r abc", &[("MAKIT_STATUSLINE_SETTINGS", s.as_str())]) else { return };
+        assert_eq!(got, ["--mine", "-r", "abc"], "the user's alias still works and ours stays out of the way");
+        let _ = std::fs::remove_file(&sf);
     }
 }
