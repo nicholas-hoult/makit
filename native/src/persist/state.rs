@@ -35,7 +35,9 @@ pub struct NativeState {
     pub link_write_enabled: bool,
     /// Whole-interface scale (#277): one of `ui_scale::STEPS`, 1.0 = design size. The terminal font zoom is separate
     pub ui_scale: f32,
-    /// UI language (#71): `en` (default) / `zh` / `system` (follows the system language)
+    /// UI language (#71, #345): `system` (default for new installs, follows the system language) / `zh` / `en`.
+    /// A state file that has no such field was written when the interface was English only, so it stays `en`.
+    #[serde(default = "legacy_language")]
     pub language: String,
     pub palette: PalettePrefs,
     pub notify: NotifyPrefs,
@@ -66,6 +68,11 @@ pub struct SavedWindow {
     pub maximized: bool,
 }
 
+/// What a state file without a `language` field means: the interface was English only back then.
+fn legacy_language() -> String {
+    crate::i18n::PREF_EN.into()
+}
+
 impl Default for NativeState {
     fn default() -> Self {
         Self {
@@ -80,7 +87,7 @@ impl Default for NativeState {
             link_enabled: false,
             link_write_enabled: false,
             ui_scale: 1.0,
-            language: crate::i18n::PREF_EN.into(),
+            language: crate::i18n::PREF_SYSTEM.into(),
             palette: PalettePrefs::default(),
             notify: NotifyPrefs::default(),
             update: UpdatePrefs::default(),
@@ -241,12 +248,18 @@ impl Default for NotifyPrefs {
 
 #[cfg(test)]
 mod tests {
-    /// The interface language defaults to English; "follow system" is an explicit choice.
+    /// A fresh install follows the system language (#345). Stored `en` / `zh` from earlier versions are explicit
+    /// choices as far as we can tell, and a state file written before the field existed was shown in English,
+    /// so it stays English instead of flipping to the system language on upgrade.
     #[test]
-    fn language_defaults_to_english() {
-        assert_eq!(NativeState::default().language, "en");
-        let loaded: NativeState = serde_json::from_str("{}").unwrap();
-        assert_eq!(loaded.language, "en", "a state file without the field also gets English");
+    fn language_defaults_to_system_for_new_installs_only() {
+        assert_eq!(NativeState::default().language, "system");
+        let old: NativeState = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.language, "en", "a state file without the field keeps the English it was shown in");
+        let stored: NativeState = serde_json::from_str(r#"{"language":"zh"}"#).unwrap();
+        assert_eq!(stored.language, "zh");
+        let en: NativeState = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
+        assert_eq!(en.language, "en", "a stored English choice is not rewritten");
     }
 
     use super::*;

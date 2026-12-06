@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- New installs show the interface in the system language by default (Chinese or English; anything else falls back to English). An existing language choice is kept (#345)
+- The website opens in Chinese or English by the browser language on the first visit; picking a language by hand is remembered (#345)
+
 ## [0.2.30] - 2026-12-05
 
 ### Added
