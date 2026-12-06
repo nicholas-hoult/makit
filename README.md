@@ -10,7 +10,7 @@
   one click from where you left off, and the ones waiting for you are marked.
 </p>
 
-[简体中文](README.zh-CN.md) | English | [Website](https://makit.unitysight.com/en/)
+[简体中文](README.zh-CN.md) | English | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Português](README.pt-BR.md) | [Deutsch](README.de.md) | [Website](https://makit.unitysight.com/en/)
 
 <p align="center">
   <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg"></a>

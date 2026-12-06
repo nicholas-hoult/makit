@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The README is now available in Japanese, Korean, Spanish, French, Portuguese (Brazil) and German, with a language switcher at the top of every README. GitHub cannot pick a README by the visitor's language, so the switcher is the way to change it. These translations are machine-generated and not yet checked by native speakers (#346)
+
 ## [0.2.31] - 2026-12-06
 
 ### Added

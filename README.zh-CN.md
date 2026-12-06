@@ -9,7 +9,7 @@
   分屏、多标签同时跑；以前开过的会话在侧栏里点一下接着聊，在等你的会标出来。
 </p>
 
-简体中文 | [English](README.md) | [官网](https://makit.unitysight.com/)
+简体中文 | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Português](README.pt-BR.md) | [Deutsch](README.de.md) | [官网](https://makit.unitysight.com/)
 
 <p align="center">
   <a href="#许可"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg"></a>
