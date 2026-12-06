@@ -4,6 +4,18 @@
 //! `ts!("key", name = value)` looks a key up in `core/locales/{zh,en}.json` (Chinese is the fallback). Go through
 //! `ts!` rather than `t!` so the locale is initialised (Chinese) when nothing has chosen one, e.g. in unit tests.
 
+/// The interface languages, in the order the settings menu lists them. Each has `locales/<code>.json` in both crates
+/// (a test checks the files against this list). Adding a language = add the code here + the two files.
+pub const LOCALES: &[&str] = &["zh", "en", "ja", "ko", "es", "fr", "pt", "de"];
+
+/// The interface language for a system language tag such as `es-419` or `zh-Hant-TW`: the tag's primary subtag must
+/// be one of `LOCALES` (so `est-EE` is not Spanish). `None` = not supported.
+pub fn locale_for_tag(tag: &str) -> Option<&'static str> {
+    let tag = tag.to_ascii_lowercase();
+    let primary = tag.split(|c| c == '-' || c == '_').next().unwrap_or("");
+    LOCALES.iter().copied().find(|code| *code == primary)
+}
+
 static INIT: std::sync::Once = std::sync::Once::new();
 
 /// Make Chinese the locale if nothing has chosen one yet (rust-i18n's own default would be English).
@@ -52,20 +64,67 @@ mod tests {
         out
     }
 
-    /// A missing English key silently falls back to Chinese on screen, a `%{x}` that exists in one language only
-    /// shows up as a literal `%{x}`: compare the two files mechanically.
+    /// Every language file read from disk, key -> text, in `LOCALES` order.
+    fn all_locales() -> Vec<(&'static str, BTreeMap<String, String>)> {
+        super::LOCALES
+            .iter()
+            .map(|code| {
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales").join(format!("{code}.json"));
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                (*code, load(&text))
+            })
+            .collect()
+    }
+
+    /// The language list and the files must agree: a file nobody lists is dead weight, a listed language without a file
+    /// silently falls back to Chinese on screen.
     #[test]
-    fn zh_and_en_have_the_same_keys_and_placeholders() {
-        let (zh, en) = (load(include_str!("../locales/zh.json")), load(include_str!("../locales/en.json")));
-        let only_zh: Vec<_> = zh.keys().filter(|k| !en.contains_key(*k)).collect();
-        let only_en: Vec<_> = en.keys().filter(|k| !zh.contains_key(*k)).collect();
-        assert!(only_zh.is_empty(), "keys missing in en.json: {only_zh:?}");
-        assert!(only_en.is_empty(), "keys missing in zh.json: {only_en:?}");
-        for (k, z) in &zh {
-            let e = &en[k];
-            assert!(!z.trim().is_empty() && !e.trim().is_empty(), "{k}: empty translation");
-            assert_eq!(placeholders(z), placeholders(e), "{k}: %{{}} placeholders differ between zh and en");
+    fn locale_files_match_the_language_list() {
+        let mut on_disk: Vec<String> = std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect();
+        on_disk.sort();
+        let mut listed: Vec<String> = super::LOCALES.iter().map(|s| s.to_string()).collect();
+        listed.sort();
+        assert_eq!(on_disk, listed);
+    }
+
+    /// A missing key silently falls back to Chinese on screen, a `%{x}` that exists in one language only shows up as a
+    /// literal `%{x}`: compare every language with the Chinese file mechanically.
+    #[test]
+    fn every_locale_has_the_same_keys_and_placeholders_as_zh() {
+        let all = all_locales();
+        let zh = &all[0].1;
+        for (code, map) in &all {
+            let missing: Vec<_> = zh.keys().filter(|k| !map.contains_key(*k)).collect();
+            let extra: Vec<_> = map.keys().filter(|k| !zh.contains_key(*k)).collect();
+            assert!(missing.is_empty(), "{code}.json is missing keys: {missing:?}");
+            assert!(extra.is_empty(), "{code}.json has keys zh.json lacks: {extra:?}");
+            for (k, z) in zh {
+                let t = &map[k];
+                assert!(!t.trim().is_empty(), "{code}: {k}: empty translation");
+                assert_eq!(placeholders(z), placeholders(t), "{code}: {k}: %{{}} placeholders differ from zh");
+            }
         }
+    }
+
+    #[test]
+    fn language_tags_map_to_the_listed_languages() {
+        use super::locale_for_tag as f;
+        assert_eq!(f("zh-Hans-CN"), Some("zh"));
+        assert_eq!(f("zh_TW"), Some("zh"));
+        assert_eq!(f("EN-us"), Some("en"));
+        assert_eq!(f("es-419"), Some("es"));
+        assert_eq!(f("pt-PT"), Some("pt"));
+        assert_eq!(f("de"), Some("de"));
+        assert_eq!(f("ja-JP"), Some("ja"));
+        assert_eq!(f("ko-KR"), Some("ko"));
+        assert_eq!(f("fr-CA"), Some("fr"));
+        assert_eq!(f("est-EE"), None, "only the primary subtag counts: est is not es");
+        assert_eq!(f("it-IT"), None);
+        assert_eq!(f(""), None);
     }
 
     /// No Chinese string literal may be left in production code (code under `#[cfg(...test...)]` is exempt).

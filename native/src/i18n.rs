@@ -1,7 +1,8 @@
 //! UI language (#71): which language the interface uses, and the checks that keep the two locale files in step.
 //!
-//! Strings live in `locales/{zh,en}.json` (flat dotted keys, `%{name}` placeholders) and are looked up with
-//! `t!("settings.language.title")` (rust-i18n). The preference is `system` (default), `zh` or `en`.
+//! Strings live in `locales/<code>.json`, one per language in `makit_core::i18n::LOCALES` (flat dotted keys,
+//! `%{name}` placeholders), and are looked up with `t!("settings.language.title")` (rust-i18n). The preference is
+//! `system` (default) or a language code.
 //!
 //! Why the tests are separate: a missing English key silently falls back to Chinese on screen, and a
 //! `%{name}` that only exists in one language shows up as a literal `%{name}` or an empty hole. Neither is
@@ -35,30 +36,26 @@ pub fn ensure_init() {
     makit_core::i18n::ensure_init();
 }
 
-/// Preference values stored in `NativeState.language`.
+/// Preference values stored in `NativeState.language`: `system`, or one of `makit_core::i18n::LOCALES`.
 pub const PREF_SYSTEM: &str = "system";
-pub const PREF_ZH: &str = "zh";
+/// What a state file from before the language setting existed meant (the interface was English only).
 pub const PREF_EN: &str = "en";
 
-/// Resolve the stored preference to a locale code. An explicit `zh` / `en` wins; anything else (including
-/// `system` and unknown values from a newer version) follows the system: the first preferred language
-/// that is Chinese or English decides, and a system with neither gets English.
+/// Resolve the stored preference to a locale code. A listed language wins; anything else (including `system` and
+/// unknown values from a newer version) follows the system: the first preferred language we have a translation for
+/// decides, and a system with none of them gets English.
 pub fn resolve(pref: &str, system_languages: &[String]) -> &'static str {
-    match pref {
-        PREF_ZH => return "zh",
-        PREF_EN => return "en",
-        _ => {}
+    if let Some(code) = makit_core::i18n::LOCALES.iter().copied().find(|c| *c == pref) {
+        return code;
     }
-    for lang in system_languages {
-        let lang = lang.to_ascii_lowercase();
-        if lang.starts_with("zh") {
-            return "zh";
-        }
-        if lang.starts_with("en") {
-            return "en";
-        }
-    }
-    "en"
+    system_languages.iter().find_map(|tag| makit_core::i18n::locale_for_tag(tag)).unwrap_or("en")
+}
+
+/// The name of a language written in that language (`日本語`, `Français`), so it stays readable after a wrong switch.
+/// Every language file carries the same `settings.language.<code>` lines.
+pub fn language_name(code: &str) -> String {
+    let key = format!("settings.language.{code}");
+    crate::ts!(key.as_str())
 }
 
 /// Switch the process-wide locale to the given preference. Self-tests (`MAKIT_NATIVE_SELFTEST`) assert on
@@ -102,26 +99,54 @@ mod tests {
     fn explicit_choice_wins_over_system() {
         assert_eq!(resolve("zh", &langs(&["en-US"])), "zh");
         assert_eq!(resolve("en", &langs(&["zh-Hans-CN"])), "en");
+        assert_eq!(resolve("ja", &langs(&["en-US"])), "ja");
+        assert_eq!(resolve("de", &langs(&["zh-Hans-CN"])), "de");
     }
 
     #[test]
-    fn system_follows_first_chinese_or_english_language() {
+    fn system_follows_the_first_language_we_have_a_translation_for() {
         assert_eq!(resolve("system", &langs(&["zh-Hans-CN", "en-US"])), "zh");
         assert_eq!(resolve("system", &langs(&["en-GB", "zh-Hans-CN"])), "en");
-        assert_eq!(resolve("system", &langs(&["ja-JP", "zh-Hant-TW"])), "zh", "other languages are skipped, not decisive");
         assert_eq!(resolve("system", &langs(&["zh-Hant-TW"])), "zh", "traditional Chinese uses the Chinese text for now");
+        assert_eq!(resolve("system", &langs(&["it-IT", "ja-JP", "zh-Hant-TW"])), "ja", "unsupported languages are skipped, not decisive");
+        assert_eq!(resolve("system", &langs(&["es-419", "en-US"])), "es");
+        assert_eq!(resolve("system", &langs(&["fr-CA"])), "fr");
+        assert_eq!(resolve("system", &langs(&["pt-BR"])), "pt");
+        assert_eq!(resolve("system", &langs(&["de-AT"])), "de");
+        assert_eq!(resolve("system", &langs(&["ko-KR"])), "ko");
     }
 
     #[test]
-    fn system_without_chinese_or_english_gets_english() {
-        assert_eq!(resolve("system", &langs(&["fr-FR", "de-DE"])), "en");
+    fn system_without_a_supported_language_gets_english() {
+        assert_eq!(resolve("system", &langs(&["it-IT", "nl-NL"])), "en");
+        assert_eq!(resolve("system", &langs(&["est-EE"])), "en", "est (Estonian) is not es (Spanish)");
         assert_eq!(resolve("system", &[]), "en");
     }
 
     #[test]
     fn unknown_preference_behaves_like_system() {
-        assert_eq!(resolve("fr", &langs(&["zh-Hans-CN"])), "zh");
+        assert_eq!(resolve("xx", &langs(&["zh-Hans-CN"])), "zh");
         assert_eq!(resolve("", &langs(&["en-US"])), "en");
+        assert_eq!(resolve("ar", &langs(&["fr-FR"])), "fr", "a language we do not ship (yet) written by a newer version");
+    }
+
+    /// The menu shows every language under its own name, and that name is the same line in every language file
+    /// (otherwise the menu would change shape when the interface language changes).
+    #[test]
+    fn language_names_are_native_and_identical_in_every_file() {
+        let all = all_locales();
+        for code in makit_core::i18n::LOCALES {
+            let key = format!("settings.language.{code}");
+            let names: Vec<_> = all.iter().map(|(c, m)| (*c, m.get(&key).unwrap_or_else(|| panic!("{c}.json lacks {key}")).clone())).collect();
+            assert!(!names[0].1.trim().is_empty(), "{key} is empty");
+            for (c, n) in &names {
+                assert_eq!(*n, names[0].1, "{key} differs between zh.json and {c}.json");
+            }
+        }
+        let mut seen: Vec<String> = makit_core::i18n::LOCALES.iter().map(|c| all[0].1[&format!("settings.language.{c}")].clone()).collect();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), makit_core::i18n::LOCALES.len(), "two languages share a name");
     }
 
     #[test]
@@ -143,26 +168,54 @@ mod tests {
             .collect()
     }
 
-    fn locales() -> (BTreeMap<String, String>, BTreeMap<String, String>) {
-        (load(include_str!("../locales/zh.json")), load(include_str!("../locales/en.json")))
+    /// Every language file read from disk, key -> text, in `LOCALES` order (zh first: it is the reference).
+    fn all_locales() -> Vec<(&'static str, BTreeMap<String, String>)> {
+        makit_core::i18n::LOCALES
+            .iter()
+            .map(|code| {
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales").join(format!("{code}.json"));
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                (*code, load(&text))
+            })
+            .collect()
     }
 
     #[test]
-    fn zh_and_en_have_the_same_keys() {
-        let (zh, en) = locales();
-        let only_zh: Vec<_> = zh.keys().filter(|k| !en.contains_key(*k)).collect();
-        let only_en: Vec<_> = en.keys().filter(|k| !zh.contains_key(*k)).collect();
-        assert!(only_zh.is_empty(), "keys missing in en.json: {only_zh:?}");
-        assert!(only_en.is_empty(), "keys missing in zh.json: {only_en:?}");
+    fn locale_files_match_the_language_list() {
+        let mut on_disk: Vec<String> = std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect();
+        on_disk.sort();
+        let mut listed: Vec<String> = makit_core::i18n::LOCALES.iter().map(|s| s.to_string()).collect();
+        listed.sort();
+        assert_eq!(on_disk, listed);
+    }
+
+    #[test]
+    fn every_locale_has_the_same_keys_as_zh() {
+        let all = all_locales();
+        let zh = &all[0].1;
+        for (code, map) in &all {
+            let missing: Vec<_> = zh.keys().filter(|k| !map.contains_key(*k)).collect();
+            let extra: Vec<_> = map.keys().filter(|k| !zh.contains_key(*k)).collect();
+            assert!(missing.is_empty(), "{code}.json is missing keys: {missing:?}");
+            assert!(extra.is_empty(), "{code}.json has keys zh.json lacks: {extra:?}");
+        }
     }
 
     #[test]
     fn translations_are_not_empty_and_placeholders_match() {
-        let (zh, en) = locales();
-        for (k, z) in &zh {
-            let e = &en[k];
-            assert!(!z.trim().is_empty() && !e.trim().is_empty(), "{k}: empty translation");
-            assert_eq!(placeholders(z), placeholders(e), "{k}: %{{}} placeholders differ between zh and en");
+        let all = all_locales();
+        let zh = &all[0].1;
+        for (code, map) in &all {
+            for (k, z) in zh {
+                let t = &map[k];
+                assert!(!t.trim().is_empty(), "{code}: {k}: empty translation");
+                assert_eq!(placeholders(z), placeholders(t), "{code}: {k}: %{{}} placeholders differ from zh");
+                assert_eq!(z.matches('\n').count(), t.matches('\n').count(), "{code}: {k}: number of line breaks differs from zh");
+            }
         }
     }
 
@@ -210,7 +263,7 @@ mod tests {
     /// Every `t!("key")` in the source must exist, otherwise the screen shows the raw key.
     #[test]
     fn every_key_used_in_source_exists() {
-        let (zh, _) = locales();
+        let zh = all_locales().remove(0).1;
         let mut missing = Vec::new();
         let mut stack = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
         while let Some(dir) = stack.pop() {

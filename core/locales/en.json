@@ -33,7 +33,7 @@
   "core.time.years": "%{n} y ago",
   "core.err.session_not_found": "Session not found: %{id}",
   "core.transcript.api_retry": "API request failed, retrying %{n}/%{max}",
-  "core.recovery.parent_missing": "The parent folder does not exist either: %{dir}. This looks like more than a deleted project folder (an external drive may not be mounted, or a whole parent folder was moved), so the whole folder tree was not created for you. Mount the drive, or use \"Point to a new location\" instead",
+  "core.recovery.parent_missing": "The parent folder does not exist either: %{dir}. This looks like more than a deleted project folder (an external drive may not be mounted, or a whole parent folder was moved), so the whole folder tree was not created for you. Mount the drive, or use \"Choose another folder…\" instead",
   "doctor.level.pass": "OK",
   "doctor.level.warn": "WARN",
   "doctor.level.fail": "FAIL",

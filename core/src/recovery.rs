@@ -20,7 +20,7 @@ use crate::paths::projects_dir;
 /// exist. The UI uses it to show a friendlier message; it works in every language because it compares with the
 /// start of the message in each locale.
 pub fn is_target_missing_error(err: &str) -> bool {
-    ["zh", "en"].iter().any(|locale| {
+    crate::i18n::LOCALES.iter().any(|locale| {
         let text = rust_i18n::t!("core.recovery.target_missing", locale = *locale, dir = "\u{1}");
         let prefix = text.split('\u{1}').next().unwrap_or("");
         !prefix.is_empty() && err.starts_with(prefix)
@@ -439,9 +439,13 @@ mod target_missing_tests {
     use super::*;
 
     #[test]
-    fn target_missing_error_is_recognised_in_both_languages() {
+    fn target_missing_error_is_recognised_in_every_language() {
         assert!(is_target_missing_error("目标目录不存在: /x/y"));
         assert!(is_target_missing_error("Target folder does not exist: /x/y"));
+        for locale in crate::i18n::LOCALES {
+            let msg = rust_i18n::t!("core.recovery.target_missing", locale = *locale, dir = "/x/y").into_owned();
+            assert!(is_target_missing_error(&msg), "{locale}: not recognised: {msg}");
+        }
         assert!(!is_target_missing_error("创建目录失败: permission denied"));
         assert!(!is_target_missing_error(""));
     }

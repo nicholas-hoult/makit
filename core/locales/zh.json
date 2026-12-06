@@ -33,7 +33,7 @@
   "core.time.years": "%{n}年前",
   "core.err.session_not_found": "找不到 session: %{id}",
   "core.transcript.api_retry": "API 请求出错，正在重试 %{n}/%{max}",
-  "core.recovery.parent_missing": "父目录也不存在：%{dir}。这看起来不只是删掉了一个项目目录（可能是外置盘没挂载，或整个上级被搬走了），没有替你把整棵目录树造出来。挂上盘、或改用「指到新位置」",
+  "core.recovery.parent_missing": "父目录也不存在：%{dir}。这看起来不只是删掉了一个项目目录（可能是外置盘没挂载，或整个上级被搬走了），没有替你把整棵目录树造出来。挂上盘、或改用「选择其他目录…」",
   "doctor.level.pass": "通过",
   "doctor.level.warn": "警告",
   "doctor.level.fail": "失败",

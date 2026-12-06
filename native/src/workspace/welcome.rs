@@ -351,13 +351,13 @@ mod tests {
     /// 为什么要测（#256 A3）：副标题错了，只用 Codex 的新用户第一眼就觉得这个软件不是给自己的
     #[test]
     fn tagline_names_both_tools() {
-        for locale in ["zh", "en"] {
+        for locale in makit_core::i18n::LOCALES.iter().copied() {
             let tagline = ts!(TAGLINE, locale = locale);
             assert!(tagline.contains("Claude Code") && tagline.contains("Codex"), "{locale}: {tagline}");
         }
     }
 
-    /// Every key the tables point at must exist in both languages (the table values are keys, so a typo would
+    /// Every key the tables point at must exist in every language (the table values are keys, so a typo would
     /// show the raw key on the welcome card and the usage scan in `i18n` cannot see them).
     #[test]
     fn every_table_key_is_translated() {
@@ -367,7 +367,7 @@ mod tests {
             keys.push(g.title);
             keys.extend(g.rows.iter().map(|r| r.desc));
         }
-        for locale in ["zh", "en"] {
+        for locale in makit_core::i18n::LOCALES.iter().copied() {
             for k in &keys {
                 assert_ne!(ts!(*k, locale = locale), *k, "{locale}: no translation for {k}");
             }
@@ -394,6 +394,18 @@ mod tests {
         }
     }
 
+    /// The trust note names the three places makit reads and writes, in every language: the paths are the one thing
+    /// a translator must not alter, and a note that loses one of them is no longer accurate.
+    #[test]
+    fn trust_note_names_the_paths_in_every_language() {
+        for locale in makit_core::i18n::LOCALES.iter().copied() {
+            let note = ts!(TRUST_NOTE, locale = locale);
+            for must in ["~/.claude", "~/.codex", "~/.claude/makit"] {
+                assert!(note.contains(must), "{locale}: missing \"{must}\": {note}");
+            }
+        }
+    }
+
     // ---- A4：新用户「3 步开始」/ 完整快捷键表折叠（#256）----
 
     /// 为什么要测：没有会话时如果还是直接显示完整表，新用户会被 20 多条快捷键淹没；
@@ -409,6 +421,10 @@ mod tests {
     #[test]
     fn three_steps_mention_the_two_tools_and_the_sidebar() {
         assert_eq!(STEPS.len(), 3, "就是「3 步」，多一步少一步都要改标题措辞");
+        for locale in makit_core::i18n::LOCALES.iter().copied() {
+            let all: String = STEPS.iter().map(|k| ts!(*k, locale = locale)).collect();
+            assert!(all.contains("claude") && all.contains("codex"), "{locale}: the steps must name both tools: {all}");
+        }
         for (locale, sidebar_words) in [("zh", ["侧栏", "左侧"]), ("en", ["sidebar", "sidebar"])] {
             let all: String = STEPS.iter().map(|k| ts!(*k, locale = locale)).collect();
             assert!(all.contains("claude") && all.contains("codex"), "{locale}: {all}");

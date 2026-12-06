@@ -225,11 +225,11 @@ impl SettingsView {
         let state = self.state.clone();
         super::show_context_menu(ev.position(), window, cx, move |cx| {
             let cur = state.read(cx).prefs.language.clone();
-            [crate::i18n::PREF_SYSTEM, crate::i18n::PREF_ZH, crate::i18n::PREF_EN]
-                .into_iter()
+            std::iter::once(crate::i18n::PREF_SYSTEM)
+                .chain(makit_core::i18n::LOCALES.iter().copied())
                 .map(|pref| {
                     let state = state.clone();
-                    MenuItem::action(language_name(pref), move |_, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.language = pref.to_string())))
+                    MenuItem::action(language_label(pref), move |_, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.language = pref.to_string())))
                         .checked(language_matches(&cur, pref))
                 })
                 .collect()
@@ -321,20 +321,22 @@ impl SettingsView {
     }
 }
 
-/// Menu / select label for a language preference (the two languages are named in themselves, so they stay readable after a wrong switch).
-fn language_name(pref: &str) -> String {
+/// Menu / select label for a language preference: "follow system" is written in the current language, every real
+/// language under its own name (so it stays readable after a wrong switch).
+fn language_label(pref: &str) -> String {
     match pref {
-        crate::i18n::PREF_ZH => ts!("settings.language.zh"),
-        crate::i18n::PREF_EN => ts!("settings.language.en"),
+        crate::i18n::PREF_SYSTEM => ts!("settings.language.system"),
+        code if makit_core::i18n::LOCALES.contains(&code) => crate::i18n::language_name(code),
         _ => ts!("settings.language.system"),
     }
 }
 
 /// Whether the stored preference is the menu entry `pref` (unknown stored values count as "follow system").
 fn language_matches(stored: &str, pref: &str) -> bool {
-    match stored {
-        crate::i18n::PREF_ZH | crate::i18n::PREF_EN => stored == pref,
-        _ => pref == crate::i18n::PREF_SYSTEM,
+    if makit_core::i18n::LOCALES.contains(&stored) {
+        stored == pref
+    } else {
+        pref == crate::i18n::PREF_SYSTEM
     }
 }
 
@@ -525,7 +527,7 @@ impl Render for SettingsView {
                             .child(
                                 section()
                                     .child(label(&tr!("settings.language.title")))
-                                    .child(select_box(&theme, "language-select", language_name(&prefs.language)).on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.open_language_menu(ev, window, cx))))
+                                    .child(select_box(&theme, "language-select", language_label(&prefs.language)).on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.open_language_menu(ev, window, cx))))
                                     .child(hint(&tr!("settings.language.hint"))),
                             )
                             // 外观主题
