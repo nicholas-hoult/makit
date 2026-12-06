@@ -47,7 +47,8 @@ pub enum MainOp {
     Screen { session_id: String },
     /// 在目录里开新标签启动工具（已经过 `plan_open` / `validate_open_text` 检查），`text` 是首条消息；`trust`/
     /// `permission_mode` 见 #D-2168（只对 claude 生效，调用前 `handle_line` 已经把关过 tool）
-    Open { cwd: String, tool: String, text: Option<String>, trust: bool, permission_mode: Option<String> },
+    /// `session_id`: the id a claude session must take (`--session-id`, #344); `None` for an old-style open
+    Open { cwd: String, tool: String, text: Option<String>, trust: bool, permission_mode: Option<String>, session_id: Option<String> },
     /// 续接已结束的会话；标签复用策略是调用方的（#D-2138/#D-2140）：`allow_new_tab` 为假且没有标签可复用时不新开，返回结构化拒绝；
     /// `permission_mode` 见 #D-2168（只在真的新开标签时才用得上，复用已有标签时静默忽略）
     Resume { session_id: String, allow_new_tab: bool, permission_mode: Option<String> },
@@ -156,7 +157,15 @@ impl Backend for NativeBackend {
     }
 
     fn open(&self, cwd: &str, tool: &str, text: Option<&str>, trust: bool, permission_mode: Option<&str>) -> Result<(), OpenError> {
-        self.ask_done(MainOp::Open { cwd: cwd.to_string(), tool: tool.to_string(), text: text.map(String::from), trust, permission_mode: permission_mode.map(String::from) })
+        self.ask_done(MainOp::Open { cwd: cwd.to_string(), tool: tool.to_string(), text: text.map(String::from), trust, permission_mode: permission_mode.map(String::from), session_id: None })
+    }
+
+    fn open_pinned(&self, cwd: &str, tool: &str, text: Option<&str>, trust: bool, permission_mode: Option<&str>, session_id: &str) -> Result<(), OpenError> {
+        self.ask_done(MainOp::Open { cwd: cwd.to_string(), tool: tool.to_string(), text: text.map(String::from), trust, permission_mode: permission_mode.map(String::from), session_id: Some(session_id.to_string()) })
+    }
+
+    fn supports_pinned_session_id(&self) -> bool {
+        true
     }
 
     fn resume(&self, session_id: &str, allow_new_tab: bool, permission_mode: Option<&str>) -> Result<makit_core::link::ResumeAction, OpenError> {
@@ -289,7 +298,7 @@ fn run(root: &mut crate::app::Root, op: MainOp, window: &mut gpui::Window, cx: &
     match op {
         MainOp::Write { session_id, bytes } => ws.update(cx, |w, cx| w.write_to_session(&session_id, bytes, cx)).map(|_| MainReply::Done).map_err(OpenError::from),
         MainOp::Screen { session_id } => ws.update(cx, |w, cx| w.screen_of_session(&session_id, cx)).map(MainReply::Screen).map_err(OpenError::from),
-        MainOp::Open { cwd, tool, text, trust, permission_mode } => {
+        MainOp::Open { cwd, tool, text, trust, permission_mode, session_id } => {
             if let Some(e) = crate::overlays::session_ops::capacity_block(cx) {
                 return Err(e);
             }
@@ -298,7 +307,7 @@ fn run(root: &mut crate::app::Root, op: MainOp, window: &mut gpui::Window, cx: &
             }
             let state = AppState::global(cx);
             let tab_id = state.update(cx, |s, cx| {
-                let tid = s.workspace.open_new_session(&cwd, makit_core::ai_provider::tool_arg(&tool), text.as_deref(), permission_mode.as_deref());
+                let tid = s.workspace.open_new_session_with_id(&cwd, makit_core::ai_provider::tool_arg(&tool), text.as_deref(), permission_mode.as_deref(), session_id.as_deref());
                 s.workspace_changed(cx);
                 tid
             });
@@ -453,12 +462,12 @@ mod tests {
             assert_eq!(req.op, MainOp::Screen { session_id: "s1".into() });
             req.reply.send(Ok(MainReply::Screen(screen))).unwrap();
             let req = next(&mut rx);
-            assert_eq!(req.op, MainOp::Open { cwd: "/Users/me/p".into(), tool: "codex".into(), text: None, trust: false, permission_mode: None });
+            assert_eq!(req.op, MainOp::Open { cwd: "/Users/me/p".into(), tool: "codex".into(), text: None, trust: false, permission_mode: None, session_id: None });
             req.reply.send(Ok(MainReply::Done)).unwrap();
             let req = next(&mut rx);
             assert_eq!(
                 req.op,
-                MainOp::Open { cwd: "/Users/me/p".into(), tool: "claude".into(), text: Some("hi there".into()), trust: true, permission_mode: Some("acceptEdits".into()) }
+                MainOp::Open { cwd: "/Users/me/p".into(), tool: "claude".into(), text: Some("hi there".into()), trust: true, permission_mode: Some("acceptEdits".into()), session_id: None }
             );
             req.reply.send(Ok(MainReply::Done)).unwrap();
             let req = next(&mut rx);

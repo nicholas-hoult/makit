@@ -278,10 +278,26 @@ pub fn resume_init_command(session_id: &str, tool: Option<&str>, permission_mode
 /// `permission_mode`（#D-2168，仅 claude；调用方已经确认过 tool 是 claude 才会传）放在首条消息前面，和
 /// `claude --help` 示例里「选项在前、位置参数在后」一致
 pub fn new_session_command(tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>) -> String {
+    new_session_command_with_id(tool, text, permission_mode, None)
+}
+
+/// Whether `s` is a uuid in the lower-case hyphenated form (8-4-4-4-12). The id of a session started for the brain is typed into a
+/// shell, so only this shape is let through.
+pub fn is_session_uuid(s: &str) -> bool {
+    s.len() == 36 && s.split('-').map(str::len).eq([8, 4, 4, 4, 12]) && s.chars().all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+/// [`new_session_command`] for a claude session that must take the given id (`claude --session-id <uuid>`, #344), so whoever asked
+/// for it knows the id before the tool has written anything. Ignored for other tools and for anything that is not a uuid.
+pub fn new_session_command_with_id(tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>, session_id: Option<&str>) -> String {
     let tool = tool.unwrap_or("claude");
+    let tool = match session_id.filter(|id| tool == "claude" && is_session_uuid(id)) {
+        Some(id) => format!("{tool} --session-id {id}"),
+        None => tool.into(),
+    };
     let tool = match permission_mode {
         Some(mode) => format!("{tool} --permission-mode {mode}"),
-        None => tool.into(),
+        None => tool,
     };
     match text {
         Some(t) => format!("{tool} {}", crate::terminal::drop_paths::quote_for_shell(t)),
@@ -1044,11 +1060,16 @@ impl Workspace {
     /// 新建 AI 会话（默认 claude，Codex 传 Some("codex")）。`text` 是首条消息（本机会话接口 `open`，#299），
     /// 侧栏「新建会话」等界面入口传 `None`。`permission_mode`（#D-2168）同理，只有 `open` 会传。返回 tab id
     pub fn open_new_session(&mut self, cwd: &str, tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>) -> String {
+        self.open_new_session_with_id(cwd, tool, text, permission_mode, None)
+    }
+
+    /// [`Self::open_new_session`] for a claude session that must take the given id (#344)
+    pub fn open_new_session_with_id(&mut self, cwd: &str, tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>, session_id: Option<&str>) -> String {
         let tab = PaneTab {
             id: make_tab_id(),
             kind: TabKind::New,
             cwd: cwd.into(),
-            init_command: Some(new_session_command(tool, text, permission_mode)),
+            init_command: Some(new_session_command_with_id(tool, text, permission_mode, session_id)),
             session_id: None,
             session_short_id: None,
             label: ts!("workspace.new_session_label").into(),
@@ -1222,6 +1243,19 @@ mod tests {
         assert_eq!(resume_cmd(SID, Some("codex"), Some("acceptEdits")), format!("codex resume {SID}"));
         assert_eq!(new_session_command(None, None, Some("plan")), "claude --permission-mode plan");
         assert_eq!(new_session_command(None, Some("hi"), Some("plan")), "claude --permission-mode plan hi");
+    }
+
+    /// #344: the id a session started for the brain must take goes into the command, and only a real uuid does (it is typed into a shell)
+    #[test]
+    fn a_new_claude_session_can_be_told_its_id() {
+        const ID: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        assert_eq!(new_session_command_with_id(None, None, None, Some(ID)), format!("claude --session-id {ID}"));
+        assert_eq!(new_session_command_with_id(Some("claude"), Some("hi"), Some("plan"), Some(ID)), format!("claude --session-id {ID} --permission-mode plan hi"));
+        assert_eq!(new_session_command_with_id(None, None, None, None), new_session_command(None, None, None), "no id: the command is what it was");
+        assert_eq!(new_session_command_with_id(Some("codex"), None, None, Some(ID)), "codex", "only claude has the flag");
+        for bad in ["", "abc", "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D", "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d; rm -rf /", "$(id)", "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4"] {
+            assert_eq!(new_session_command_with_id(None, None, None, Some(bad)), "claude", "{bad:?} must never reach the shell");
+        }
     }
 
     #[test]
