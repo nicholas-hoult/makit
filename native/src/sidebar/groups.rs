@@ -446,7 +446,7 @@ pub fn project_groups(list: &[SessionMeta], rows: &[usize], active: &HashMap<Str
             })
             .push(i);
     }
-    let mut groups: Vec<ProjectGroup> = order
+    let groups: Vec<ProjectGroup> = order
         .into_iter()
         .map(|git_root| {
             let mut rows = map.remove(&git_root).unwrap_or_default();
