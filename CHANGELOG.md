@@ -9,14 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.31] - 2026-12-06
+
 ### Added
 
 - Interface languages: Japanese, Korean, Spanish, French, Portuguese and German, besides Chinese and English. "Follow system" picks the first system language we have a translation for. The new texts are machine-translated and have not been checked by native speakers yet (#346)
+- The local-session link learns what UBot needs (#344): `hello` reports a device id, name and boot id; sessions carry the device, title, role and request id; `subscribe` first replays the running sessions and then announces every session that starts or ends. `open` accepts a request id (a repeat within ten minutes opens nothing and gets the first answer again) and answers with the new session's id; a new Claude session is started with `--session-id` so the id is known at once. All additive, existing clients are unaffected.
+- A small status line helper, `makit-statusline`, ships inside the app (#340). In makit's terminals `claude` now starts with a `--settings` file that reports context usage, cost and the account usage windows to makit; your own status line command keeps running and its output is passed through (with a time limit, and a guard against loops). Set `MAKIT_NO_STATUSLINE=1` to turn it off. The link exposes the numbers as `context_pct`, `context_tokens`, `cost_usd` and a `usage` op.
 
 ### Changed
 
 - New installs show the interface in the system language by default (a language without a translation falls back to English). An existing language choice is kept (#345)
 - The website opens in Chinese or English by the browser language on the first visit; picking a language by hand is remembered (#345)
+
+### Fixed
+
+- The sidebar project order no longer keeps changing: groups and rows were sorted by live modification time and run state, so two running projects swapped places all the time. Rows now keep the order of the last rebuild (#341).
+- Fixed makit using about a fifth of a CPU core with opencode not running: opencode's `-shm` file was counted as a database change, so every read started the next one (#343).
+- Pulsing status dots no longer repaint the window five times a second while it is in the background (#343).
 
 ## [0.2.30] - 2026-12-05
 
