@@ -14,6 +14,7 @@
 //! | `watcher` | Session directory watching, calls back with `WatchEvent` |
 //! | `hook` | Claude Code Notification hook: script installation + unix socket server, calls back for each line |
 //! | `link` | Local session link `~/.makit/link.sock` (#299): other programs on this machine can list sessions and read conversations (read-only) |
+//! | `link_v2` | UBot's extra surface of the session interface (#344): device identity, session tags (role / request id), `session_opened` / `session_ended` events |
 //! | `pty_prep` | Pure logic before PTY launch: cwd correction / cwd gate / resume id / shell integration files |
 //! | `pty_batch` | PTY output coalescing cadence |
 //! | `perf` | perf.log instrumentation |
@@ -33,6 +34,7 @@ pub mod fsid;
 pub mod hook;
 pub mod last_running;
 pub mod link;
+pub mod link_v2;
 pub mod instance;
 pub mod opencode;
 pub mod paths;

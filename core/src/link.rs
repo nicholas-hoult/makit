@@ -383,6 +383,14 @@ pub trait Backend: Send + Sync {
         crate::statusline_store::shared().lock().ok()?.session(session_id).cloned()
     }
     /// The account-wide usage windows (5 hours / 7 days) as last reported by any session, whether or not they have reset.
+    /// Who this device is (#344): the same for every backend, so the default is the real answer.
+    fn identity(&self) -> crate::link_v2::Identity {
+        crate::link_v2::identity().clone()
+    }
+    /// What makit knows about a session it started for the brain: role, request id (#344).
+    fn session_tag(&self, session_id: &str) -> Option<crate::link_v2::Tag> {
+        crate::link_v2::shared_tags().lock().ok()?.get(session_id).cloned()
+    }
     fn account_usage(&self) -> crate::statusline_store::Account {
         crate::statusline_store::shared().lock().map(|s| s.account().clone()).unwrap_or_default()
     }
@@ -922,6 +930,8 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
     match req.get("op").and_then(Value::as_str) {
         Some("hello") => json!({
             "ok": true, "app": "makit", "proto": PROTO, "version": env!("CARGO_PKG_VERSION"), "write": backend.write_enabled(), "ops": OPS,
+            "device_id": backend.identity().device_id, "device_name": backend.identity().device_name, "boot_id": backend.identity().boot_id,
+            "features": crate::link_v2::FEATURES,
         })
         .to_string(),
         Some("screen") => {
@@ -1092,6 +1102,7 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
                 Ok(list) => {
                     let mut sessions = serde_json::to_value(&list).unwrap_or(Value::Null);
                     add_statusline_fields(&mut sessions, backend, now_ms());
+                    crate::link_v2::add_identity_fields(&mut sessions, &backend.identity().device_id, &|id| backend.session_tag(id));
                     json!({"ok": true, "sessions": sessions}).to_string()
                 }
                 Err(e) => fail(e),
@@ -1375,6 +1386,15 @@ pub fn subscribe_loop(
         return;
     }
     let mut prev = backend.sessions(DEFAULT_LIMIT).unwrap_or_default();
+    // A subscription starts by announcing what is running now (#344), so a brain that reconnects need not work out what it missed.
+    let device_id = backend.identity().device_id;
+    let tag_of = |id: &str| backend.session_tag(id);
+    let mut announced: std::collections::HashSet<String> = prev.iter().filter(|s| s.running).map(|s| s.session_id.clone()).collect();
+    for ev in crate::link_v2::replay_events(&prev, &tag_of, &device_id, now_ms()) {
+        if send(out, ev).is_err() {
+            return;
+        }
+    }
     let mut n: u32 = 0;
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(tick);
@@ -1384,6 +1404,11 @@ pub fn subscribe_loop(
         let changed = changed_sessions(&prev, &next);
         if !changed.is_empty() && send(out, json!({"event": "changed", "sessions": changed})).is_err() {
             return;
+        }
+        for ev in crate::link_v2::events_between(&prev, &next, &mut announced, &tag_of, &device_id, now_ms()) {
+            if send(out, ev).is_err() {
+                return;
+            }
         }
         prev = next;
         if ping_every > 0 && n % ping_every == 0 && send(out, json!({"event": "ping"})).is_err() {
@@ -1543,6 +1568,7 @@ mod tests {
         capacity_block: Mutex<Option<CapacityLimitKind>>,
         last_running_snapshot: Vec<crate::last_running::LastRunning>,
         reports: Vec<makit_statusline::snapshot::Snapshot>,
+        tags: Vec<(String, crate::link_v2::Tag)>,
         account: crate::statusline_store::Account,
         update_check_result: Result<UpdateStatus, String>,
         update_install_result: Result<(), String>,
@@ -1641,6 +1667,9 @@ mod tests {
         fn statusline_snapshot(&self, id: &str) -> Option<makit_statusline::snapshot::Snapshot> {
             self.reports.iter().find(|r| r.session_id == id).cloned()
         }
+        fn session_tag(&self, id: &str) -> Option<crate::link_v2::Tag> {
+            self.tags.iter().find(|(s, _)| s == id).map(|(_, t)| t.clone())
+        }
         fn account_usage(&self) -> crate::statusline_store::Account {
             self.account.clone()
         }
@@ -1672,6 +1701,7 @@ mod tests {
             capacity_block: Mutex::new(None),
             last_running_snapshot: Vec::new(),
             reports: Vec::new(),
+            tags: Vec::new(),
             account: Default::default(),
             update_check_result: Err("update not supported".into()),
             update_install_result: Ok(()),
@@ -2424,6 +2454,67 @@ mod tests {
         assert_eq!((r["first"].as_str(), r["last"].as_str()), (Some("/a"), Some("/a")));
         assert_eq!(ask(&b, r#"{"op":"session_cwds","session_id":"nope"}"#)["error"], "session not found");
         assert_eq!(ask(&b, r#"{"op":"session_cwds"}"#)["error"], "session_id required");
+    }
+
+    /// A1: the answer to `hello` says who this device is, and the id stays the same on the next call
+    #[test]
+    fn hello_reports_the_device_identity_and_the_features() {
+        let a = ask(&fake(), r#"{"op":"hello"}"#);
+        let b = ask(&fake(), r#"{"op":"hello"}"#);
+        assert_eq!(a["ok"], true);
+        assert!(a["device_id"].as_str().unwrap().starts_with("dev_"));
+        assert!(!a["device_name"].as_str().unwrap().is_empty());
+        assert!(!a["boot_id"].as_str().unwrap().is_empty());
+        assert_eq!((a["device_id"].clone(), a["boot_id"].clone()), (b["device_id"].clone(), b["boot_id"].clone()), "stable within a run");
+        let feats: Vec<&str> = a["features"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(feats.contains(&"identity") && feats.contains(&"session_events"), "{feats:?}");
+        // A2: what an old client reads is unchanged
+        assert_eq!((a["app"].as_str(), a["proto"].clone(), a["write"].clone()), (Some("makit"), json!(PROTO), json!(false)));
+        assert!(a["ops"].as_array().unwrap().iter().any(|o| o == "sessions"));
+    }
+
+    /// A2: every field an old client reads is still there with the same value; the new ones are only added
+    #[test]
+    fn sessions_rows_keep_their_old_fields_and_gain_the_new_ones() {
+        let b = Fake {
+            sessions: vec![info("s1", "busy"), info("s2", "idle")],
+            tags: vec![("s1".into(), crate::link_v2::Tag { role: "boss".into(), request_id: Some("boss:1".into()), minion_id: None })],
+            ..fake()
+        };
+        let r = ask(&b, r#"{"op":"sessions"}"#);
+        let (s1, s2) = (&r["sessions"][0], &r["sessions"][1]);
+        for k in ["session_id", "tool", "name", "cwd", "branch", "state", "waiting_for", "running", "pid", "mtime", "last_user_msg", "has_tab", "tab_state"] {
+            assert!(s1.get(k).is_some(), "old field {k} must stay");
+        }
+        assert_eq!((s1["role"].as_str(), s1["request_id"].as_str(), s1["title"].clone()), (Some("boss"), Some("boss:1"), s1["name"].clone()));
+        assert!(s1["device_id"].as_str().unwrap().starts_with("dev_"));
+        assert_eq!((s2["role"].as_str(), s2["request_id"].is_null()), (Some(""), true), "an untagged session has no role and no request id");
+    }
+
+    /// B1 + B2 + B3 through the real loop: a replay first, then the start and the end of a session
+    #[test]
+    fn subscribe_announces_running_sessions_first_and_then_starts_and_ends() {
+        let b = Moving(Mutex::new(vec![info("a", "busy")]));
+        let stop = AtomicBool::new(false);
+        let mut out = Vec::new();
+        let mut ticks = 0;
+        subscribe_loop(&b, &mut out, &stop, std::time::Duration::from_millis(1), 0, |_| {
+            ticks += 1;
+            match ticks {
+                2 => b.0.lock().unwrap().push(info("n", "idle")),
+                4 => {
+                    let mut l = b.0.lock().unwrap();
+                    l[0].running = false;
+                    l[0].state = "ended".into();
+                }
+                6 => stop.store(true, Ordering::SeqCst),
+                _ => {}
+            }
+        });
+        let lines: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let ev: Vec<(&str, &str, bool)> = lines.iter().filter(|l| l["event"] == "session_opened" || l["event"] == "session_ended").map(|l| (l["event"].as_str().unwrap(), l["session_id"].as_str().unwrap(), l["replay"] == true)).collect();
+        assert_eq!(ev, [("session_opened", "a", true), ("session_opened", "n", false), ("session_ended", "a", false)], "{lines:?}");
+        assert_eq!(lines[0]["event"], "ready", "ready still comes first");
     }
 
     #[test]
