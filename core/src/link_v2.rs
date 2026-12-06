@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 /// What `hello.features` lists. A feature is added here only when the part of the interface it names is really there.
-pub const FEATURES: &[&str] = &["identity", "session_events"];
+pub const FEATURES: &[&str] = &["identity", "session_events", "open_v2"];
 
 /// Who this makit is, as told to the brain in `hello`.
 #[derive(Clone, Debug, PartialEq)]
@@ -227,6 +227,191 @@ pub fn events_between(
     out
 }
 
+
+// ---------- `open` for the brain (#344, P0-b) ----------
+
+/// A random version-4 uuid. Used as the id a new claude session is told to take (`claude --session-id`), so makit knows the id
+/// before the tool has written anything.
+pub fn new_uuid_v4() -> String {
+    let h = random_hex(16);
+    let variant = ['8', '9', 'a', 'b'][usize::from_str_radix(&h[16..17], 16).unwrap_or(0) % 4];
+    format!("{}-{}-4{}-{}{}-{}", &h[0..8], &h[8..12], &h[13..16], variant, &h[17..20], &h[20..32])
+}
+
+/// What an `open` asks for beyond the old `tool` + `cwd`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenPlan {
+    pub request_id: String,
+    /// `"minion"` or `"boss"`
+    pub role: String,
+    pub minion_id: Option<String>,
+}
+
+const MAX_ID_LEN: usize = 200;
+
+fn id_field(req: &Value, key: &str) -> Result<Option<String>, String> {
+    match req.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= MAX_ID_LEN && !s.chars().any(char::is_control) => Ok(Some(s.clone())),
+        Some(_) => Err(format!("bad {key}")),
+    }
+}
+
+/// `None` = an old-style `open` (nothing about the brain in it): behaviour is exactly what it always was.
+/// A `role` needs a `request_id` (`missing request_id`); a `request_id` alone means `minion`.
+pub fn plan_open_request(req: &Value) -> Result<Option<OpenPlan>, String> {
+    let request_id = id_field(req, "request_id")?;
+    let minion_id = id_field(req, "minion_id")?;
+    let role = match req.get("role") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(r)) if r == "minion" || r == "boss" => Some(r.clone()),
+        Some(_) => return Err("unknown role".into()),
+    };
+    match (request_id, role) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err("missing request_id".into()),
+        (Some(request_id), role) => Ok(Some(OpenPlan { request_id, role: role.unwrap_or_else(|| "minion".into()), minion_id })),
+    }
+}
+
+/// A repeated `open` with the same `request_id` inside this window opens nothing and gets the first answer again.
+pub const IDEMPOTENCY_WINDOW_MS: u64 = 10 * 60 * 1000;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedOpen {
+    pub session_id: Option<String>,
+    pub started_at: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct OpenCache {
+    map: HashMap<String, (u64, CachedOpen)>,
+}
+
+impl OpenCache {
+    pub fn get(&mut self, request_id: &str, now_ms: u64) -> Option<CachedOpen> {
+        self.map.retain(|_, (at, _)| now_ms.saturating_sub(*at) < IDEMPOTENCY_WINDOW_MS);
+        self.map.get(request_id).map(|(_, c)| c.clone())
+    }
+
+    pub fn put(&mut self, request_id: &str, now_ms: u64, open: CachedOpen) {
+        self.map.insert(request_id.to_string(), (now_ms, open));
+    }
+}
+
+/// The open cache of the running app, and the lock that lets one `open` at a time through (they are rare, and two with the
+/// same `request_id` must not both start a session).
+pub fn open_state() -> &'static Mutex<OpenCache> {
+    static C: OnceLock<Mutex<OpenCache>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(OpenCache::default()))
+}
+
+/// Events pushed by calls (`open` announces its session at once) for every subscription to pick up on its next look.
+#[derive(Debug, Default)]
+pub struct Bus {
+    seq: u64,
+    ring: std::collections::VecDeque<(u64, Value)>,
+}
+
+const BUS_CAP: usize = 100;
+
+impl Bus {
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    pub fn push(&mut self, v: Value) {
+        self.seq += 1;
+        self.ring.push_back((self.seq, v));
+        while self.ring.len() > BUS_CAP {
+            self.ring.pop_front();
+        }
+    }
+
+    /// What was pushed after `last`, and the new position to ask from next time.
+    pub fn since(&self, last: u64) -> (Vec<Value>, u64) {
+        (self.ring.iter().filter(|(n, _)| *n > last).map(|(_, v)| v.clone()).collect(), self.seq)
+    }
+}
+
+pub fn shared_bus() -> &'static Mutex<Bus> {
+    static B: OnceLock<Mutex<Bus>> = OnceLock::new();
+    B.get_or_init(|| Mutex::new(Bus::default()))
+}
+
+/// The `session_opened` event for a session an `open` call has just started.
+pub fn opened_by_call(session_id: &str, tool: &str, cwd: &str, plan: &OpenPlan, device_id: &str, ts: u64) -> Value {
+    json!({
+        "event": "session_opened", "session_id": session_id, "tool": tool, "cwd": cwd, "branch": "", "title": "",
+        "role": plan.role, "request_id": plan.request_id, "device_id": device_id, "ts": ts,
+    })
+}
+
+
+/// An `open` of a tool that cannot be told its session id (codex, opencode): the session is found afterwards, by tool, directory
+/// and start time, and gets its tag then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingOpen {
+    pub tool: String,
+    pub cwd: String,
+    pub started_at_ms: i64,
+    pub plan: OpenPlan,
+}
+
+/// Matches running, untagged sessions to pending opens (oldest first), tags them and removes the pending entries. Returns
+/// `(request_id, session_id)` of what it matched. Pending entries older than the idempotency window are dropped.
+pub fn claim_pending(pending: &mut Vec<PendingOpen>, sessions: &[SessionInfo], tags: &mut Tags, now_ms: u64) -> Vec<(String, String)> {
+    pending.retain(|p| (now_ms as i64) - p.started_at_ms < IDEMPOTENCY_WINDOW_MS as i64);
+    let mut claimed = Vec::new();
+    let mut i = 0;
+    while i < pending.len() {
+        let p = &pending[i];
+        // `mtime` is in seconds; a second of slack because the tool's first write can land in the same second as the call
+        let found = sessions
+            .iter()
+            .filter(|s| s.running && s.tool == p.tool && s.cwd == p.cwd && s.mtime * 1000 + 1000 >= p.started_at_ms && tags.get(&s.session_id).is_none())
+            .max_by_key(|s| s.mtime);
+        match found {
+            Some(s) => {
+                tags.set(&s.session_id, Tag { role: p.plan.role.clone(), request_id: Some(p.plan.request_id.clone()), minion_id: p.plan.minion_id.clone() });
+                claimed.push((p.plan.request_id.clone(), s.session_id.clone()));
+                pending.remove(i);
+            }
+            None => i += 1,
+        }
+    }
+    claimed
+}
+
+pub fn pending_opens() -> &'static Mutex<Vec<PendingOpen>> {
+    static P: OnceLock<Mutex<Vec<PendingOpen>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Writes the tags to disk, except in unit tests (they must not leave test sessions in the user's real file).
+pub fn persist_tags(tags: &Tags) {
+    #[cfg(not(test))]
+    if let Some(h) = dirs::home_dir() {
+        tags.save(&tags_file(&h));
+    }
+    #[cfg(test)]
+    let _ = tags;
+}
+
+/// One look for sessions waiting to be matched (see [`claim_pending`]) against the live state; persists what it tagged.
+pub fn claim_pending_shared(sessions: &[SessionInfo], now_ms: u64) -> Vec<(String, String)> {
+    let mut pend = pending_opens().lock().unwrap_or_else(|e| e.into_inner());
+    if pend.is_empty() {
+        return Vec::new();
+    }
+    let mut tags = shared_tags().lock().unwrap_or_else(|e| e.into_inner());
+    let claimed = claim_pending(&mut pend, sessions, &mut tags, now_ms);
+    if !claimed.is_empty() {
+        persist_tags(&tags);
+    }
+    claimed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,5 +548,114 @@ mod tests {
         events_between(&[sess("a", true)], &[sess("a", false)], &mut announced, &tag_of, "d", 2);
         let ev = events_between(&[sess("a", false)], &[sess("a", true)], &mut announced, &tag_of, "d", 3);
         assert_eq!(ev.len(), 1, "after it ended, running again is a new start (asked of zbot, Q1)");
+    }
+
+    #[test]
+    fn a_new_uuid_has_the_shape_claude_accepts() {
+        for _ in 0..50 {
+            let u = new_uuid_v4();
+            let parts: Vec<&str> = u.split('-').collect();
+            assert_eq!(parts.iter().map(|p| p.len()).collect::<Vec<_>>(), [8, 4, 4, 4, 12], "{u}");
+            assert!(u.chars().all(|c| c == '-' || c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{u}");
+            assert!(parts[2].starts_with('4'), "version 4: {u}");
+            assert!("89ab".contains(parts[3].chars().next().unwrap()), "variant: {u}");
+        }
+        assert_ne!(new_uuid_v4(), new_uuid_v4());
+    }
+
+    /// C5
+    #[test]
+    fn open_requests_are_old_style_minion_or_boss_and_a_role_needs_a_request_id() {
+        // nothing about the brain: the old path, unchanged
+        assert_eq!(plan_open_request(&json!({"op":"open","tool":"claude","cwd":"/x"})), Ok(None));
+        // a request id alone means minion
+        assert_eq!(plan_open_request(&json!({"request_id":"r1"})), Ok(Some(OpenPlan { request_id: "r1".into(), role: "minion".into(), minion_id: None })));
+        assert_eq!(plan_open_request(&json!({"request_id":"r1","role":"boss","minion_id":"mn_1"})), Ok(Some(OpenPlan { request_id: "r1".into(), role: "boss".into(), minion_id: Some("mn_1".into()) })));
+        // a role without one is refused
+        assert_eq!(plan_open_request(&json!({"role":"minion"})), Err("missing request_id".into()));
+        assert_eq!(plan_open_request(&json!({"role":"boss"})), Err("missing request_id".into()));
+        // junk is refused rather than guessed at
+        assert_eq!(plan_open_request(&json!({"request_id":"r1","role":"admin"})), Err("unknown role".into()));
+        assert_eq!(plan_open_request(&json!({"request_id":""})), Err("bad request_id".into()));
+        assert_eq!(plan_open_request(&json!({"request_id":7})), Err("bad request_id".into()));
+        assert_eq!(plan_open_request(&json!({"request_id":"a".repeat(MAX_ID_LEN + 1)})), Err("bad request_id".into()));
+        assert_eq!(plan_open_request(&json!({"request_id":"r\n1"})), Err("bad request_id".into()));
+    }
+
+    /// C2
+    #[test]
+    fn a_repeated_request_id_gets_the_first_answer_for_ten_minutes_only() {
+        let mut c = OpenCache::default();
+        assert_eq!(c.get("r1", 0), None);
+        c.put("r1", 1_000, CachedOpen { session_id: Some("s1".into()), started_at: 5 });
+        assert_eq!(c.get("r1", 1_000 + 60_000).unwrap().session_id.as_deref(), Some("s1"));
+        assert_eq!(c.get("r2", 1_000 + 60_000), None, "another request id is another request");
+        assert_eq!(c.get("r1", 1_000 + IDEMPOTENCY_WINDOW_MS), None, "after the window it is a new request");
+    }
+
+    #[test]
+    fn the_bus_hands_each_reader_only_what_came_after_its_position() {
+        let mut b = Bus::default();
+        let start = b.seq();
+        b.push(json!({"n": 1}));
+        b.push(json!({"n": 2}));
+        let (got, pos) = b.since(start);
+        assert_eq!(got.len(), 2);
+        assert_eq!(b.since(pos).0.len(), 0, "nothing twice");
+        b.push(json!({"n": 3}));
+        assert_eq!(b.since(pos).0, vec![json!({"n": 3})]);
+        for i in 0..(BUS_CAP + 10) {
+            b.push(json!({ "i": i }));
+        }
+        assert!(b.since(0).0.len() <= BUS_CAP, "old events are dropped");
+    }
+
+    #[test]
+    fn a_session_that_shows_up_later_is_matched_to_the_open_that_started_it() {
+        let plan = OpenPlan { request_id: "r1".into(), role: "minion".into(), minion_id: Some("mn_1".into()) };
+        let mut pending = vec![PendingOpen { tool: "codex".into(), cwd: "/Users/me/p".into(), started_at_ms: 10_000, plan }];
+        let mut tags = Tags::default();
+        let mut other = sess("other-dir", true);
+        other.tool = "codex".into();
+        other.cwd = "/Users/me/q".into();
+        other.mtime = 20;
+        let mut old = sess("started-before", true);
+        old.tool = "codex".into();
+        old.mtime = 1; // 1 s: long before the call
+        let mut right = sess("right", true);
+        right.tool = "codex".into();
+        right.mtime = 11; // after the call (10 s)
+        assert!(claim_pending(&mut pending, &[other.clone(), old.clone()], &mut tags, 12_000).is_empty(), "wrong directory and too old do not match");
+        assert_eq!(pending.len(), 1, "still waiting");
+        let got = claim_pending(&mut pending, &[other, old, right], &mut tags, 12_000);
+        assert_eq!(got, [("r1".to_string(), "right".to_string())]);
+        assert!(pending.is_empty());
+        assert_eq!(tags.get("right").unwrap().request_id.as_deref(), Some("r1"));
+        assert_eq!(tags.get("right").unwrap().minion_id.as_deref(), Some("mn_1"));
+    }
+
+    #[test]
+    fn two_pending_opens_in_one_directory_claim_one_session_each() {
+        let mk = |r: &str| OpenPlan { request_id: r.into(), role: "minion".into(), minion_id: None };
+        let mut pending = vec![
+            PendingOpen { tool: "claude".into(), cwd: "/Users/me/p".into(), started_at_ms: 1_000, plan: mk("r1") },
+            PendingOpen { tool: "claude".into(), cwd: "/Users/me/p".into(), started_at_ms: 1_000, plan: mk("r2") },
+        ];
+        let mut tags = Tags::default();
+        let (mut a, mut b) = (sess("a", true), sess("b", true));
+        a.mtime = 5;
+        b.mtime = 6;
+        let got = claim_pending(&mut pending, &[a, b], &mut tags, 2_000);
+        let sessions: HashSet<&str> = got.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(got.len(), 2);
+        assert_eq!(sessions.len(), 2, "one session is never given to two opens");
+    }
+
+    #[test]
+    fn a_pending_open_is_given_up_after_the_window() {
+        let plan = OpenPlan { request_id: "r1".into(), role: "minion".into(), minion_id: None };
+        let mut pending = vec![PendingOpen { tool: "codex".into(), cwd: "/x".into(), started_at_ms: 0, plan }];
+        claim_pending(&mut pending, &[], &mut Tags::default(), IDEMPOTENCY_WINDOW_MS + 1);
+        assert!(pending.is_empty());
     }
 }

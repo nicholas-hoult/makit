@@ -326,6 +326,18 @@ pub trait Backend: Send + Sync {
     fn open(&self, _cwd: &str, _tool: &str, _text: Option<&str>, _trust: bool, _permission_mode: Option<&str>) -> Result<(), OpenError> {
         Err("open not supported".into())
     }
+    /// [`Backend::open`] with the id the new session must take (claude only: `claude --session-id <id>`), so the caller knows the
+    /// id before the tool has written anything (#344). Only called when [`Backend::supports_pinned_session_id`] says yes.
+    fn open_pinned(&self, cwd: &str, tool: &str, text: Option<&str>, trust: bool, permission_mode: Option<&str>, _session_id: &str) -> Result<(), OpenError> {
+        self.open(cwd, tool, text, trust, permission_mode)
+    }
+    fn supports_pinned_session_id(&self) -> bool {
+        false
+    }
+    /// How long an `open` of a tool that cannot be told its session id waits for the session to show up (#344).
+    fn open_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(30)
+    }
     /// Resume an ended session in its own directory. Whether to reuse a tab the session still has there is
     /// makit's call either way; whether to open a *new* one when there is nothing to reuse is the caller's
     /// (#D-2138: that policy belongs to whoever is orchestrating across sessions, not to makit). When
@@ -902,6 +914,59 @@ fn fail(msg: impl Into<String>) -> String {
 /// or `reason: "no_tab"` when it was `resume` refusing to open a new tab (#D-2138). Added as extra fields only:
 /// `hello.ops` and the protocol version do not change, so a caller that does not look for them sees exactly the
 /// same reply it always did.
+/// `open` with a `request_id` (#344): idempotent for ten minutes, one at a time, and it answers with the new session's id.
+/// claude is told its id (`--session-id`), so it is known at once; other tools are matched afterwards by tool, directory and
+/// start time, waiting at most [`Backend::open_wait`]: when it is still unknown the answer has `session_id: null` and the
+/// match is made later (the `session_opened` event then carries the `request_id`).
+fn open_for_brain(backend: &dyn Backend, plan: &crate::link_v2::OpenPlan, cwd: &str, tool: &str, text: Option<&str>, trust: bool, permission_mode: Option<&str>) -> String {
+    use crate::link_v2 as v2;
+    let mut cache = v2::open_state().lock().unwrap_or_else(|e| e.into_inner());
+    let now = now_ms();
+    if let Some(c) = cache.get(&plan.request_id, now) {
+        return json!({"ok": true, "request_id": plan.request_id, "started_at": c.started_at, "session_id": c.session_id, "existing": true}).to_string();
+    }
+    let started_at = now as i64;
+    let pin = (tool == "claude" && backend.supports_pinned_session_id()).then(v2::new_uuid_v4);
+    let opened = match &pin {
+        Some(id) => backend.open_pinned(cwd, tool, text, trust, permission_mode, id),
+        None => backend.open(cwd, tool, text, trust, permission_mode),
+    };
+    if let Err(e) = opened {
+        return fail_open(e);
+    }
+    let device_id = backend.identity().device_id;
+    let mut session_id = pin;
+    match &session_id {
+        Some(id) => {
+            let mut tags = v2::shared_tags().lock().unwrap_or_else(|e| e.into_inner());
+            tags.set(id, v2::Tag { role: plan.role.clone(), request_id: Some(plan.request_id.clone()), minion_id: plan.minion_id.clone() });
+            v2::persist_tags(&tags);
+        }
+        None => {
+            v2::pending_opens().lock().unwrap_or_else(|e| e.into_inner()).push(v2::PendingOpen { tool: tool.into(), cwd: cwd.into(), started_at_ms: started_at, plan: plan.clone() });
+            let wait = backend.open_wait();
+            let deadline = std::time::Instant::now() + wait;
+            let step = (wait / 20).max(std::time::Duration::from_millis(5));
+            loop {
+                let list = backend.sessions(MAX_LIMIT).unwrap_or_default();
+                if let Some((_, sid)) = v2::claim_pending_shared(&list, now_ms()).into_iter().find(|(r, _)| *r == plan.request_id) {
+                    session_id = Some(sid);
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(step);
+            }
+        }
+    }
+    if let Some(id) = &session_id {
+        v2::shared_bus().lock().unwrap_or_else(|e| e.into_inner()).push(v2::opened_by_call(id, tool, cwd, plan, &device_id, now_ms()));
+    }
+    cache.put(&plan.request_id, now, v2::CachedOpen { session_id: session_id.clone(), started_at });
+    json!({"ok": true, "request_id": plan.request_id, "started_at": started_at, "session_id": session_id, "existing": false}).to_string()
+}
+
 fn fail_open(e: OpenError) -> String {
     let mut v = json!({"ok": false, "error": e.message});
     if let Some(k) = e.capacity {
@@ -975,7 +1040,12 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
             if let Err(e) = plan_open(tool, cwd) {
                 return fail(e);
             }
-            let text = match req.get("text").and_then(Value::as_str) {
+            let plan = match crate::link_v2::plan_open_request(&req) {
+                Ok(p) => p,
+                Err(e) => return fail(e),
+            };
+            // `first_message` (the brain's name for it) is the same as `text`
+            let text = match req.get("first_message").or_else(|| req.get("text")).and_then(Value::as_str) {
                 Some(t) => match validate_open_text(t) {
                     Ok(t) => Some(t),
                     Err(e) => return fail(e),
@@ -1002,9 +1072,18 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
             // this directory that started at or after `started_at`. `text` gives the tool something to write right
             // away, so that poll finds it quickly.
             let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-            match backend.open(cwd, tool, text.as_deref(), trust, permission_mode) {
-                Ok(()) => json!({"ok": true, "started_at": started_at}).to_string(),
-                Err(e) => fail_open(e),
+            // The boss session needs its prompt, environment and MCP servers handed over (a later step of #344): until then it is
+            // refused, not opened half-made without them
+            if plan.as_ref().is_some_and(|p| p.role == "boss") {
+                return fail("role boss is not supported yet");
+            }
+            match plan {
+                // An old-style call (nothing about the brain in it): exactly what it always did
+                None => match backend.open(cwd, tool, text.as_deref(), trust, permission_mode) {
+                    Ok(()) => json!({"ok": true, "started_at": started_at}).to_string(),
+                    Err(e) => fail_open(e),
+                },
+                Some(plan) => open_for_brain(backend, &plan, cwd, tool, text.as_deref(), trust, permission_mode),
             }
         }
         Some("archive") => {
@@ -1395,12 +1474,24 @@ pub fn subscribe_loop(
             return;
         }
     }
+    let mut bus_pos = crate::link_v2::shared_bus().lock().map_or(0, |b| b.seq());
     let mut n: u32 = 0;
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(tick);
         n += 1;
         on_tick(n);
         let Ok(next) = backend.sessions(DEFAULT_LIMIT) else { continue };
+        // sessions started by an `open` call are announced at once (with their request id); then the diff below stays quiet about them
+        let (pushed, pos) = crate::link_v2::shared_bus().lock().map(|b| b.since(bus_pos)).unwrap_or_default();
+        bus_pos = pos;
+        for ev in pushed {
+            let id = ev.get("session_id").and_then(Value::as_str).unwrap_or_default().to_string();
+            if announced.insert(id) && send(out, ev).is_err() {
+                return;
+            }
+        }
+        // a session of a tool that could not be told its id is matched to its `open` when it shows up
+        crate::link_v2::claim_pending_shared(&next, now_ms());
         let changed = changed_sessions(&prev, &next);
         if !changed.is_empty() && send(out, json!({"event": "changed", "sessions": changed})).is_err() {
             return;
@@ -1547,6 +1638,8 @@ mod tests {
         /// What `open` received: (cwd, tool, text)
         /// (cwd, tool, text, trust, permission_mode)
         opened: Mutex<Vec<(String, String, Option<String>, bool, Option<String>)>>,
+        pinned: Mutex<Vec<String>>,
+        pin_ok: bool,
         /// What `resume` received each time: (session id, `allow_new_tab`, `permission_mode`)
         resumed: Mutex<Vec<(String, bool, Option<String>)>>,
         /// What `resume` returns when not blocked by the capacity cap (#D-2138).
@@ -1617,6 +1710,16 @@ mod tests {
             }
             self.opened.lock().unwrap().push((cwd.to_string(), tool.to_string(), text.map(String::from), trust, permission_mode.map(String::from)));
             self.open_result.lock().unwrap().clone()
+        }
+        fn open_pinned(&self, cwd: &str, tool: &str, text: Option<&str>, trust: bool, permission_mode: Option<&str>, session_id: &str) -> Result<(), OpenError> {
+            self.pinned.lock().unwrap().push(session_id.to_string());
+            self.open(cwd, tool, text, trust, permission_mode)
+        }
+        fn supports_pinned_session_id(&self) -> bool {
+            self.pin_ok
+        }
+        fn open_wait(&self) -> std::time::Duration {
+            std::time::Duration::from_millis(60)
         }
         fn resume(&self, id: &str, allow_new_tab: bool, permission_mode: Option<&str>) -> Result<ResumeAction, OpenError> {
             if let Some(kind) = *self.capacity_block.lock().unwrap() {
@@ -1689,6 +1792,8 @@ mod tests {
             write_on: false,
             written: Mutex::new(Vec::new()),
             opened: Mutex::new(Vec::new()),
+            pinned: Mutex::new(Vec::new()),
+            pin_ok: true,
             resumed: Mutex::new(Vec::new()),
             resume_result: Mutex::new(Ok(ResumeAction::OpenedNewTab)),
             open_result: Mutex::new(Ok(())),
@@ -2454,6 +2559,146 @@ mod tests {
         assert_eq!((r["first"].as_str(), r["last"].as_str()), (Some("/a"), Some("/a")));
         assert_eq!(ask(&b, r#"{"op":"session_cwds","session_id":"nope"}"#)["error"], "session not found");
         assert_eq!(ask(&b, r#"{"op":"session_cwds"}"#)["error"], "session_id required");
+    }
+
+    fn open_req(extra: &str) -> String {
+        format!(r#"{{"op":"open","tool":"claude","cwd":"/tmp"{extra}}}"#)
+    }
+
+    /// C1 + C4: a brain's `open` gets the new session's id back at once, the first message is sent, and the session is tagged
+    #[test]
+    fn open_with_a_request_id_returns_the_session_id_and_tags_the_session() {
+        let b = Fake { write_on: true, ..fake() };
+        let r = ask(&b, &open_req(r#","request_id":"c1-r1","minion_id":"mn_1","first_message":"read CLAUDE.md""#));
+        assert_eq!(r["ok"], true, "{r}");
+        let sid = r["session_id"].as_str().expect("claude is told its id, so it is known at once").to_string();
+        assert_eq!(sid.len(), 36);
+        assert_eq!((r["request_id"].as_str(), r["existing"].clone()), (Some("c1-r1"), json!(false)));
+        assert!(r["started_at"].as_i64().unwrap() > 0);
+        assert_eq!(*b.pinned.lock().unwrap(), vec![sid.clone()], "the backend was asked to start the session with exactly that id");
+        let opened = b.opened.lock().unwrap();
+        assert_eq!(opened.len(), 1);
+        assert_eq!(opened[0].2.as_deref(), Some("read CLAUDE.md"), "first_message is the first input of the session");
+        let tags = crate::link_v2::shared_tags().lock().unwrap();
+        let t = tags.get(&sid).expect("tagged");
+        assert_eq!((t.role.as_str(), t.request_id.as_deref(), t.minion_id.as_deref()), ("minion", Some("c1-r1"), Some("mn_1")));
+    }
+
+    /// C2: a repeat of the same request opens nothing and gets the same answer
+    #[test]
+    fn a_repeated_request_id_does_not_open_a_second_session() {
+        let b = Fake { write_on: true, ..fake() };
+        let first = ask(&b, &open_req(r#","request_id":"c2-r1""#));
+        let again = ask(&b, &open_req(r#","request_id":"c2-r1""#));
+        assert_eq!(again["ok"], true);
+        assert_eq!((again["session_id"].clone(), again["existing"].clone()), (first["session_id"].clone(), json!(true)));
+        assert_eq!(b.opened.lock().unwrap().len(), 1, "only one session was started");
+        let other = ask(&b, &open_req(r#","request_id":"c2-r2""#));
+        assert_ne!(other["session_id"], first["session_id"]);
+        assert_eq!(b.opened.lock().unwrap().len(), 2, "another request id is another session");
+    }
+
+    /// C3: a tool that cannot be told its id: `null` when it has not shown up in time, and the answer is still ok
+    #[test]
+    fn a_tool_that_cannot_be_told_its_id_answers_null_when_the_session_is_late() {
+        let b = Fake { write_on: true, ..fake() };
+        let r = ask(&b, r#"{"op":"open","tool":"codex","cwd":"/tmp","request_id":"c3-late"}"#);
+        assert_eq!(r["ok"], true);
+        assert!(r["session_id"].is_null(), "{r}");
+        assert!(b.pinned.lock().unwrap().is_empty(), "no pinning for codex");
+        // when it shows up later it is matched to the open that started it
+        let mut late = info("late-codex", "idle");
+        late.tool = "codex".into();
+        late.cwd = "/tmp".into();
+        late.mtime = (now_ms() / 1000) as i64 + 1;
+        let claimed = crate::link_v2::claim_pending_shared(&[late], now_ms());
+        assert_eq!(claimed, [("c3-late".to_string(), "late-codex".to_string())]);
+    }
+
+    #[test]
+    fn a_tool_that_cannot_be_told_its_id_gets_its_session_id_when_it_shows_up_in_time() {
+        let mut found = info("found-codex", "idle");
+        found.tool = "codex".into();
+        found.cwd = "/var".into(); // another directory than the test above: pending opens are shared by the whole process
+        found.mtime = (now_ms() / 1000) as i64 + 5;
+        let b = Fake { write_on: true, sessions: vec![found], ..fake() };
+        let r = ask(&b, r#"{"op":"open","tool":"codex","cwd":"/var","request_id":"c3-found"}"#);
+        assert_eq!(r["session_id"], "found-codex", "{r}");
+    }
+
+    #[test]
+    fn a_boss_session_is_refused_until_it_can_be_made_whole() {
+        let b = Fake { write_on: true, ..fake() };
+        let r = ask(&b, &open_req(r#","request_id":"boss-r1","role":"boss","system_prompt":"x""#));
+        assert_eq!((r["ok"].clone(), r["error"].as_str()), (json!(false), Some("role boss is not supported yet")));
+        assert!(b.opened.lock().unwrap().is_empty(), "nothing half-made was started");
+        // a minion that brings the boss-only fields has them ignored, and still opens
+        let m = ask(&b, &open_req(r#","request_id":"boss-r2","role":"minion","system_prompt":"x","env":{"UBOT_BOSS_TOKEN":"t"},"mcp_servers":[]"#));
+        assert_eq!(m["ok"], true);
+        assert_eq!(b.opened.lock().unwrap().len(), 1);
+    }
+
+    /// C5
+    #[test]
+    fn open_rules_for_the_brain_and_the_old_call_unchanged() {
+        let b = Fake { write_on: true, ..fake() };
+        // old style: same answer shape as before, nothing about the brain, nothing tagged
+        let old = ask(&b, &open_req(""));
+        assert_eq!(old["ok"], true);
+        assert!(old.get("session_id").is_none() && old.get("request_id").is_none() && old.get("existing").is_none(), "{old}");
+        assert!(b.pinned.lock().unwrap().is_empty(), "an old-style call is not pinned either");
+        // a role without a request id
+        assert_eq!(ask(&b, &open_req(r#","role":"boss""#))["error"], "missing request_id");
+        assert_eq!(ask(&b, &open_req(r#","role":"minion""#))["error"], "missing request_id");
+        assert_eq!(ask(&b, &open_req(r#","request_id":"c5-r1","role":"admin""#))["error"], "unknown role");
+        assert_eq!(b.opened.lock().unwrap().len(), 1, "the refused ones opened nothing");
+    }
+
+    /// C6: the error table is the one it was; with the new fields too
+    #[test]
+    fn open_errors_stay_the_same_with_a_request_id() {
+        let off = fake();
+        assert_eq!(ask(&off, &open_req(r#","request_id":"c6-r1""#))["error"], "write disabled");
+        let b = Fake { write_on: true, ..fake() };
+        assert_eq!(ask(&b, r#"{"op":"open","tool":"claude","cwd":"relative","request_id":"c6-r2"}"#)["error"], "cwd must be absolute");
+        assert_eq!(ask(&b, r#"{"op":"open","tool":"vim","cwd":"/tmp","request_id":"c6-r3"}"#)["error"], "unknown tool");
+        assert_eq!(ask(&b, r#"{"op":"open","tool":"claude","cwd":"/definitely/not/here","request_id":"c6-r4"}"#)["error"], "no such directory");
+        let blocked = Fake { write_on: true, ..fake() };
+        *blocked.capacity_block.lock().unwrap() = Some(CapacityLimitKind::Count);
+        let r = ask(&blocked, &open_req(r#","request_id":"c6-r5""#));
+        assert_eq!((r["ok"].clone(), r["capacity_limit"].as_str()), (json!(false), Some("count")), "{r}");
+        // a failed open is not remembered: the same request id can be tried again
+        *blocked.capacity_block.lock().unwrap() = None;
+        assert_eq!(ask(&blocked, &open_req(r#","request_id":"c6-r5""#))["ok"], true);
+    }
+
+    /// B1 through the call: a session an `open` started is announced at once with its request id, and only once
+    #[test]
+    fn a_session_started_by_open_is_announced_with_its_request_id_once() {
+        let b = Fake { write_on: true, ..fake() };
+        let m = Moving(Mutex::new(vec![]));
+        let stop = AtomicBool::new(false);
+        let mut out = Vec::new();
+        let mut ticks = 0;
+        let mut sid = String::new();
+        subscribe_loop(&m, &mut out, &stop, std::time::Duration::from_millis(1), 0, |_| {
+            ticks += 1;
+            match ticks {
+                2 => sid = ask(&b, &open_req(r#","request_id":"b1-r1""#))["session_id"].as_str().unwrap().to_string(),
+                3 => {
+                    // later the session really shows up as running: the diff must stay quiet about it
+                    let mut s = info(&sid, "idle");
+                    s.cwd = "/tmp".into();
+                    m.0.lock().unwrap().push(s);
+                }
+                6 => stop.store(true, Ordering::SeqCst),
+                _ => {}
+            }
+        });
+        let lines: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let opened: Vec<&Value> = lines.iter().filter(|l| l["event"] == "session_opened" && l["session_id"] == sid.as_str()).collect();
+        assert_eq!(opened.len(), 1, "{lines:?}");
+        assert_eq!((opened[0]["request_id"].as_str(), opened[0]["role"].as_str()), (Some("b1-r1"), Some("minion")));
     }
 
     /// A1: the answer to `hello` says who this device is, and the id stays the same on the next call
