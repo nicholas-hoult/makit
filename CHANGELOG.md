@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Interface languages: Japanese, Korean, Spanish, French, Portuguese and German, besides Chinese and English. "Follow system" picks the first system language we have a translation for. The new texts are machine-translated and have not been checked by native speakers yet (#346)
+
 ### Changed
 
-- New installs show the interface in the system language by default (Chinese or English; anything else falls back to English). An existing language choice is kept (#345)
+- New installs show the interface in the system language by default (a language without a translation falls back to English). An existing language choice is kept (#345)
 - The website opens in Chinese or English by the browser language on the first visit; picking a language by hand is remembered (#345)
 
 ## [0.2.30] - 2026-12-05
