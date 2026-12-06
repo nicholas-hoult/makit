@@ -68,3 +68,12 @@
     })
     .catch(function () {});
 })();
+
+// Remember a language picked by hand, so the home page stops redirecting by browser language (see lang-pick.js).
+(function () {
+  document.querySelectorAll("a[data-lang]").forEach(function (a) {
+    a.addEventListener("click", function () {
+      try { localStorage.setItem("makit-lang", a.getAttribute("data-lang")); } catch (e) {}
+    });
+  });
+})();

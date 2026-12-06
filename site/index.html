@@ -15,6 +15,15 @@
 <link rel="icon" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <link rel="stylesheet" href="assets/style.css">
+<script src="assets/lang-pick.js"></script>
+<script>
+// First visit: English readers go to /en/ (the same rule as the app). A language picked by hand is remembered and wins.
+(function () {
+  var stored = null;
+  try { stored = localStorage.getItem("makit-lang"); } catch (e) {}
+  if (window.makitLang.shouldGoEnglish(stored, navigator.languages || [navigator.language])) location.replace("en/" + location.hash);
+})();
+</script>
 </head>
 <body>
 <header class="top">
@@ -25,7 +34,7 @@
     <a class="hide-sm" href="#install">下载</a>
     <a class="hide-sm" href="changelog/">更新日志</a>
     <a href="https://github.com/nicholas-hoult/makit">GitHub<span class="stars" data-stars hidden></span></a>
-    <a href="en/">English</a>
+    <a href="en/" data-lang="en">English</a>
   </nav>
 </header>
 
@@ -203,7 +212,7 @@
 
     <section id="themes">
       <h2>主题与语言</h2>
-      <p>内置多套精美主题，支持 iTerm2 主题导入。跟随系统明暗。界面语言支持 English 和中文，默认为英文，可在设置中切换或跟随系统。</p>
+      <p>内置多套精美主题，支持 iTerm2 主题导入。跟随系统明暗。界面语言支持 English 和中文，默认跟随系统语言，可在设置中切换。</p>
       <p>其中三套在应用里的样子：</p>
       <div class="themes">
         <figure><img src="assets/catppuccin.jpg" alt="" loading="lazy"><figcaption>Catppuccin Mocha</figcaption></figure>
