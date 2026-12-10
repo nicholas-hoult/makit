@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.32] - 2026-12-10
+
 ### Added
 
 - Arabic interface (the text is shaped and reads right to left, but the layout is not mirrored yet: sidebar, tabs and menus keep their left-to-right positions). Machine-translated and proofread by a second pass, not yet checked by native speakers (#346)
