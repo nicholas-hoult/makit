@@ -1,6 +1,6 @@
 [package]
 name = "makit-statusline"
-version = "0.2.32"
+version = "0.2.33"
 description = "makit's status line helper: a tiny standalone binary that Claude Code runs as its statusLine command (#340). It forwards a few fields to makit and then forwards to the user's own status line command. No GUI dependencies on purpose: process start-up time is the whole budget."
 authors = ["hoult"]
 license = "MIT OR Apache-2.0"
