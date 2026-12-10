@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>Changelog</h3>
+    <a href="#v0.2.32">v0.2.32 — 2026-12-10</a>
     <a href="#v0.2.31">v0.2.31 — 2026-12-06</a>
     <a href="#v0.2.30">v0.2.30 — 2026-12-04</a>
     <a href="#v0.2.29">v0.2.29 — 2026-11-28</a>
@@ -66,7 +67,15 @@
       <h1>Changelog</h1>
       <p class="fine">The text is the published GitHub Release body. Drafts, prereleases, and unreleased notes are omitted. If GitHub cannot be read, the build fails and does not substitute the repository changelog.</p>
     </section>
-    <section id="v0.2.31"><h2>v0.2.31 — 2026-12-06</h2>
+    <section id="v0.2.32"><h2>v0.2.32 — 2026-12-10</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.32">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.32</a></p>
+<h3>Added</h3>
+<ul class="list"><li>Arabic interface (the text is shaped and reads right to left, but the layout is not mirrored yet: sidebar, tabs and menus keep their left-to-right positions). Machine-translated and proofread by a second pass, not yet checked by native speakers (#346)</li><li>The README is now available in Japanese, Korean, Spanish, French, Portuguese (Brazil) and German, with a language switcher at the top of every README. GitHub cannot pick a README by the visitor&#x27;s language, so the switcher is the way to change it. These translations are machine-generated and not yet checked by native speakers (#346)</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>新增</h3>
+<ul class="list"><li>新增阿拉伯语界面（文字正确连写、从右往左阅读，但布局还没有镜像：侧栏、标签、菜单仍保持从左到右的位置）。机器翻译加第二遍校对，还没有母语者校对（#346）</li><li>README 新增日语、韩语、西班牙语、法语、葡萄牙语（巴西）、德语版本，每份 README 顶部都有语言切换行。GitHub 没法按访客语言自动选 README，只能手动切换。这些译文是机器翻译，还没有母语者校对（#346）</li></ul>
+</section>
+<section id="v0.2.31"><h2>v0.2.31 — 2026-12-06</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.31">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.31</a></p>
 <h3>Added</h3>
 <ul class="list"><li>Interface languages: Japanese, Korean, Spanish, French, Portuguese and German, besides Chinese and English. &quot;Follow system&quot; picks the first system language we have a translation for. The new texts are machine-translated and have not been checked by native speakers yet (#346)</li><li>The local-session link learns what UBot needs (#344): <code>hello</code> reports a device id, name and boot id; sessions carry the device, title, role and request id; <code>subscribe</code> first replays the running sessions and then announces every session that starts or ends. <code>open</code> accepts a request id (a repeat within ten minutes opens nothing and gets the first answer again) and answers with the new session&#x27;s id; a new Claude session is started with <code>--session-id</code> so the id is known at once. All additive, existing clients are unaffected.</li><li>A small status line helper, <code>makit-statusline</code>, ships inside the app (#340). In makit&#x27;s terminals <code>claude</code> now starts with a <code>--settings</code> file that reports context usage, cost and the account usage windows to makit; your own status line command keeps running and its output is passed through (with a time limit, and a guard against loops). Set <code>MAKIT_NO_STATUSLINE=1</code> to turn it off. The link exposes the numbers as <code>context_pct</code>, <code>context_tokens</code>, <code>cost_usd</code> and a <code>usage</code> op.</li></ul>
