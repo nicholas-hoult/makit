@@ -47,6 +47,12 @@ REAL = {
          "Add rate limiting and logging to the API", "Refactor config loading", "Speed up first paint", "Tidy up CI pipeline caching"],
     ),
 }
+# MAKIT_DEMO_TEXT=<json>: more languages for the screenshots, {"ja": {"titles": [10 task titles in the order of the "en" list], ...}, ...}.
+# Project names stay the English ones (they are directory names).
+if os.environ.get("MAKIT_DEMO_TEXT"):
+    import json
+    for code, entry in json.load(open(os.environ["MAKIT_DEMO_TEXT"], encoding="utf-8")).items():
+        REAL[code] = (REAL["en"][0], entry["titles"])
 real = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] in REAL else None
 # 第 5 个参数：每个会话文件补到多大（KB）。真实会话动辄几 MB，压测要用大文件才有意义（#264）
 size_kb = int(sys.argv[5]) if len(sys.argv) > 5 else 0
