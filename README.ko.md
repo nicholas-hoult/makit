@@ -84,11 +84,11 @@ Unix는 프로세스에 대해 같은 문제를 오래전에 작업 제어(job c
 - **보기 좋음**: 보기 좋은 테마를 여러 개 내장하고 있으며 iTerm2 테마 가져오기도 지원합니다. 시스템의 라이트 / 다크 설정을 따릅니다.
 - **크로스 플랫폼**: macOS + Windows(프리뷰), Linux는 0.3에서 지원 예정.
 
-<p align="center"><img src="screenshots/demo-search.ko.gif" alt="⌘K: 모든 세션을 검색하고 이어서 실행" width="720"><br><sub>⌘K: 모든 세션을 검색하고 이어서 실행</sub></p>
+<p align="center"><img src="screenshots/demo-search.ko.gif" alt="⌘K: 모든 세션을 검색하고 이어서 실행" width="900"><br><sub>⌘K: 모든 세션을 검색하고 이어서 실행</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="세션이 실행 중에서 승인 대기 중으로 바뀜" width="720"><br><sub>세션이 실행 중에서 승인 대기 중으로 바뀜</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.ko.gif" alt="패널과 탭 전환" width="720"><br><sub>패널과 탭 전환</sub></p>
+<p align="center"><img src="screenshots/demo-switch.ko.gif" alt="패널과 탭 전환" width="900"><br><sub>패널과 탭 전환</sub></p>
 
 ### 스크린샷
 

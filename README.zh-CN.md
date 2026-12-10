@@ -81,11 +81,11 @@ agent 的输出是按写入时的宽度硬换行的。在设置里打开可重�
 - **好看**：内置多套精美主题，支持 iTerm2 主题导入。自动跟随系统深 / 浅色。
 - **跨平台**：支持 macOS、Windows 预览版，Linux 将在 0.3 推出。
 
-<p align="center"><img src="screenshots/demo-search.zh.gif" alt="⌘K 搜索所有会话，一键恢复" width="720"><br><sub>⌘K 搜索所有会话，一键恢复</sub></p>
+<p align="center"><img src="screenshots/demo-search.zh.gif" alt="⌘K 搜索所有会话，一键恢复" width="900"><br><sub>⌘K 搜索所有会话，一键恢复</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="会话从运行中变成等待审批" width="720"><br><sub>会话从运行中变成等待审批</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.zh.gif" alt="切换窗格和标签" width="720"><br><sub>切换窗格和标签</sub></p>
+<p align="center"><img src="screenshots/demo-switch.zh.gif" alt="切换窗格和标签" width="900"><br><sub>切换窗格和标签</sub></p>
 
 ### 界面
 

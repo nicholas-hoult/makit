@@ -84,11 +84,11 @@ Divisiones en forma de árbol que redimensionas arrastrando, para vigilar varias
 - **Bonito**: varios temas integrados muy cuidados, con compatibilidad para importar temas de iTerm2. Siguen el ajuste claro / oscuro del sistema.
 - **Multiplataforma**: macOS + Windows (versión preliminar); Linux llegará en la 0.3.
 
-<p align="center"><img src="screenshots/demo-search.es.gif" alt="⌘K: busca en todas las sesiones y reanúdalas" width="720"><br><sub>⌘K: busca en todas las sesiones y reanúdalas</sub></p>
+<p align="center"><img src="screenshots/demo-search.es.gif" alt="⌘K: busca en todas las sesiones y reanúdalas" width="900"><br><sub>⌘K: busca en todas las sesiones y reanúdalas</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="Una sesión pasa de ejecutándose a esperando aprobación" width="720"><br><sub>Una sesión pasa de ejecutándose a esperando aprobación</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.es.gif" alt="Cambio entre paneles y pestañas" width="720"><br><sub>Cambio entre paneles y pestañas</sub></p>
+<p align="center"><img src="screenshots/demo-switch.es.gif" alt="Cambio entre paneles y pestañas" width="900"><br><sub>Cambio entre paneles y pestañas</sub></p>
 
 ### Capturas de pantalla
 

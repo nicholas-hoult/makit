@@ -82,11 +82,11 @@ Tree-style splits you resize by dragging, so one screen keeps an eye on several 
 - **Beautiful**: Multiple beautiful built-in themes, with support for importing iTerm2 themes. They follow the system light / dark setting.
 - **Cross-platform**: macOS + Windows (preview), Linux coming in 0.3.
 
-<p align="center"><img src="screenshots/demo-search.gif" alt="⌘K: search every session and resume it" width="720"><br><sub>⌘K: search every session and resume it</sub></p>
+<p align="center"><img src="screenshots/demo-search.gif" alt="⌘K: search every session and resume it" width="900"><br><sub>⌘K: search every session and resume it</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="A session goes from running to waiting for approval" width="720"><br><sub>A session goes from running to waiting for approval</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.gif" alt="Switching panes and tabs" width="720"><br><sub>Switching panes and tabs</sub></p>
+<p align="center"><img src="screenshots/demo-switch.gif" alt="Switching panes and tabs" width="900"><br><sub>Switching panes and tabs</sub></p>
 
 ### Screenshots
 

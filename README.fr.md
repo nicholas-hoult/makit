@@ -84,11 +84,11 @@ Des volets en arbre que vous redimensionnez par glisser-déposer, pour surveille
 - **Beau** : plusieurs beaux thèmes intégrés, avec prise en charge de l'import des thèmes iTerm2. Ils suivent le réglage clair / sombre du système.
 - **Multiplateforme** : macOS + Windows (préversion), Linux arrive dans la 0.3.
 
-<p align="center"><img src="screenshots/demo-search.fr.gif" alt="⌘K : rechercher toutes les sessions et en reprendre une" width="720"><br><sub>⌘K : rechercher toutes les sessions et en reprendre une</sub></p>
+<p align="center"><img src="screenshots/demo-search.fr.gif" alt="⌘K : rechercher toutes les sessions et en reprendre une" width="900"><br><sub>⌘K : rechercher toutes les sessions et en reprendre une</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="Une session passe de « en cours » à « en attente d'approbation »" width="720"><br><sub>Une session passe de « en cours » à « en attente d'approbation »</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.fr.gif" alt="Changement de volets et d'onglets" width="720"><br><sub>Changement de volets et d'onglets</sub></p>
+<p align="center"><img src="screenshots/demo-switch.fr.gif" alt="Changement de volets et d'onglets" width="900"><br><sub>Changement de volets et d'onglets</sub></p>
 
 ### Captures d'écran
 
