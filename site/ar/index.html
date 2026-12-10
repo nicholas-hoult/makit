@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>makit — طرفية عالية الأداء لجلسات الذكاء الاصطناعي</title>
+<meta name="description" content="makit طرفية عالية الأداء مصممة لجلسات البرمجة بالذكاء الاصطناعي: Claude Code وCodex وopencode جنبًا إلى جنب في أقسام وتبويبات، وكل جلسة سابقة على بُعد نقرة واحدة، والجلسات التي تنتظرك مميّزة. مكتوب بلغة Rust الأصلية، وحجم المثبّت 7.7 MB.">
+<meta property="og:title" content="makit — طرفية عالية الأداء لجلسات الذكاء الاصطناعي">
+<meta property="og:description" content="makit طرفية عالية الأداء مصممة لجلسات البرمجة بالذكاء الاصطناعي: Claude Code وCodex وopencode جنبًا إلى جنب في أقسام وتبويبات، وكل جلسة سابقة على بُعد نقرة واحدة، والجلسات التي تنتظرك مميّزة. مكتوب بلغة Rust الأصلية، وحجم المثبّت 7.7 MB.">
+<meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
+<link rel="canonical" href="https://makit.unitysight.com/ar/">
+<link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
+<link rel="alternate" hreflang="en" href="https://makit.unitysight.com/en/">
+<link rel="alternate" hreflang="ja" href="https://makit.unitysight.com/ja/">
+<link rel="alternate" hreflang="ko" href="https://makit.unitysight.com/ko/">
+<link rel="alternate" hreflang="es" href="https://makit.unitysight.com/es/">
+<link rel="alternate" hreflang="fr" href="https://makit.unitysight.com/fr/">
+<link rel="alternate" hreflang="pt-BR" href="https://makit.unitysight.com/pt/">
+<link rel="alternate" hreflang="de" href="https://makit.unitysight.com/de/">
+<link rel="alternate" hreflang="ar" href="https://makit.unitysight.com/ar/">
+<link rel="alternate" hreflang="x-default" href="https://makit.unitysight.com/">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" type="button" aria-label="المحتويات">المحتويات</button>
+  <a class="brand" href="./">makit</a>
+  <nav>
+    <a class="hide-sm" href="#quickstart">الدليل</a>
+    <a class="hide-sm" href="#install">التنزيل</a>
+    <a class="hide-sm" href="../en/changelog/">سجل التغييرات</a>
+    <a href="https://github.com/nicholas-hoult/makit">GitHub<span class="stars" data-stars hidden></span></a>
+    <select class="lang-sel" aria-label="Language" data-lang-select><option value=".././" data-code="zh">简体中文</option><option value="../en/" data-code="en">English</option><option value="../ja/" data-code="ja">日本語</option><option value="../ko/" data-code="ko">한국어</option><option value="../es/" data-code="es">Español</option><option value="../fr/" data-code="fr">Français</option><option value="../pt/" data-code="pt">Português</option><option value="../de/" data-code="de">Deutsch</option><option value="../ar/" data-code="ar" selected>العربية</option></select>
+  </nav>
+</header>
+
+<div class="layout">
+  <aside class="side" aria-label="المحتويات">
+    <h3>البداية</h3>
+    <a href="#intro">نظرة عامة</a>
+    <a href="#why">جلسة، لا نافذة</a>
+    <a href="#quickstart">البدء السريع</a>
+    <a href="#install">التنزيل والتثبيت</a>
+    <h3>الجلسات</h3>
+    <a href="#sessions">اعثر على كل جلسة</a>
+    <a href="#search">البحث والاستئناف</a>
+    <a href="#status">من ينتظرك</a>
+    <a href="#archive">الأرشفة الجماعية</a>
+    <h3>الطرفيات</h3>
+    <a href="#fast">طرفية تواكب سرعتك</a>
+    <a href="#panes">الأقسام والتبويبات</a>
+    <a href="#keys">اختصارات لوحة المفاتيح</a>
+    <a href="#links">الروابط والمسارات</a>
+    <a href="#reflow">اقرأ السجل بتخطيط معاد</a>
+    <h3>اجعله على ذوقك</h3>
+    <a href="#themes">السمات واللغة</a>
+    <a href="#update">التحديثات</a>
+    <h3>المزيد</h3>
+    <a href="#privacy">الخصوصية والبيانات</a>
+    <a href="#trouble">عندما يحدث خلل ما</a>
+    <a href="#faq">الأسئلة الشائعة</a>
+  </aside>
+
+  <main>
+    <section id="intro">
+      <p class="kicker">Claude Code · Codex · opencode</p>
+      <h1>طرفية عالية الأداء<br>لجلسات الذكاء الاصطناعي.</h1>
+      <p class="lead">makit طرفية مصممة لجلسات البرمجة بالذكاء الاصطناعي. هي أصلية وخفيفة، ويعمل فيها Claude Code وCodex وopencode جنبًا إلى جنب، في أقسام وتبويبات. وهي تتذكّر عنك كل جلسة أيضًا: أينما بدأتَ الجلسة تجدها في الشريط الجانبي، على بُعد نقرة واحدة من حيث توقفت، والجلسات التي تنتظرك مميّزة.</p>
+      <p class="fine"><b>macOS + Windows (نسخة تجريبية)، ودعم Linux قادم في الإصدار 0.3.</b></p>
+      <div class="cta">
+        <a class="btn primary" data-dmg data-hero-btn data-win-text="تنزيل لنظام Windows (نسخة تجريبية)" data-linux-text="دعم Linux مخطّط له في الإصدار 0.3" data-mobile-text="نزّله من جهاز سطح مكتب" href="https://github.com/nicholas-hoult/makit/releases/latest">تنزيل لنظام macOS</a>
+        <a class="btn" href="https://github.com/nicholas-hoult/makit">عرض على GitHub</a>
+      </div>
+      <p class="fine" data-hero-fine data-win-text="نسخة تجريبية، غير موقّعة، وبعض الميزات ما زالت عناصر نائبة · الأحدث <span data-version>v0.2</span>" data-linux-text="لا توجد نسخة Linux بعد. تابع التقدّم على GitHub." data-mobile-text="makit تطبيق لسطح المكتب على macOS وWindows." >حزمة موحّدة (Intel + Apple Silicon)، بحجم نحو <span data-size>15 MB</span> · الأحدث <span data-version>v0.2</span> · موقّعة وموثّقة من Apple (من الإصدار 0.2.7 فصاعدًا)</p>
+      <div class="shot">
+        <img src="../assets/dayfox.jpg" alt="makit: قائمة جلسات مجمّعة حسب الوقت على اليسار، وطرفيات مقسّمة على اليمين" width="2000" height="1285">
+      </div>
+      <div class="entry">
+        <a href="#install"><b>التنزيل</b><span>macOS وHomebrew ونسخة Windows التجريبية</span></a>
+        <a href="#quickstart"><b>البدء السريع</b><span>من التثبيت إلى أول جلسة تستأنفها</span></a>
+        <a href="#faq"><b>الأسئلة الشائعة</b><span>الخصوصية والتوقيع والوكلاء المدعومون</span></a>
+      </div>
+      <p class="small" style="margin-top:18px">مبني بلغة Rust وGPUI الأصلية، لا صفحة ويب متنكّرة: مثبّت بحجم 7.7 MB، واستهلاك ذاكرة 55–75 MB. عدة سمات جميلة مدمجة، مع دعم استيراد سمات iTerm2. محلي بالكامل، ولا يُرفع أي شيء.</p>
+    </section>
+
+    <section id="why">
+      <h2>جلسة، لا نافذة</h2>
+      <p>جلسة البرمجة بالذكاء الاصطناعي محادثة تعيش داخل نافذة طرفية. أغلق النافذة، أو غيّر اسم المجلد، أو أعد تشغيل الـ Mac، وستبقى المحادثة على القرص، لكن لا شيء يشير إليها بعد الآن. يغيّر makit وحدة العمل: <b>الجلسة هي الكيان، لا النافذة.</b> فهو يقرأ ملفات الجلسات التي يكتبها Claude Code وCodex أصلًا، فتظهر كل جلسة في القائمة أيًّا كانت الطرفية التي بدأت فيها.</p>
+      <table><thead><tr><th>التحكم بالمهام في Unix</th><th>makit</th></tr></thead><tbody>
+        <tr><td><code>jobs</code>: عرض المهام وحالتها</td><td>قائمة الجلسات: قيد التشغيل / تنتظرك / خاملة / متوقفة / مؤرشفة</td></tr>
+        <tr><td><code>Stopped (tty input)</code>: عالقة تنتظرك</td><td><b>بانتظار موافقة / إجابة</b>، مع إشعار</td></tr>
+        <tr><td><code>fg %n</code>: إعادة مهمة إلى الواجهة</td><td>استئناف بنقرة واحدة، في مجلدها الأصلي</td></tr>
+        <tr><td>أغلق الطرفية فتضيع المهمة</td><td>السجل على القرص: يبقى بعد إغلاق النافذة وإعادة التشغيل وتغيير اسم المجلد</td></tr>
+      </tbody></table>
+      <h3>ليس مثل طرفية الجلسات الدائمة</h3>
+      <p>الطرفية التي لها خادم في الخلفية تُبقي <i>العملية</i> حيّة بعد إغلاق النافذة، ما دام ذلك الخادم يعمل. أما makit فيُبقي <i>المحادثة</i>: السجل على القرص، فيظل موجودًا بعد إعادة التشغيل، وبعد أن كان الخادم سيتوقف، وبعد تغيير اسم المجلد. والمقايضة واضحة: إغلاق التبويب ينهي عمليته، والاستئناف يكمل المحادثة، لا البرنامج الذي كان يعمل.</p>
+    </section>
+
+    <section id="quickstart">
+      <h2>البدء السريع</h2>
+      <ol class="steps">
+        <li><b>ثبّت makit وافتحه.</b> نزّل ملف <code>.dmg</code>، واسحب makit إلى مجلد Applications ثم افتحه. الإصدارات السابقة للإصدار 0.2.7 غير موقّعة وتحتاج إلى خطوة إضافية عند أول تشغيل (راجع <a href="#install">التنزيل والتثبيت</a>).</li>
+        <li><b>انظر إلى الشريط الجانبي.</b> جلساتك في Claude Code وCodex موجودة فيه أصلًا، مجمّعة حسب الوقت. انقر على واحدة لتكمل من حيث توقفت، في مجلدها الأصلي.</li>
+        <li><b>اضغط <kbd>⌘K</kbd>.</b> اكتب بضعة أحرف من اسم مشروع أو مهمة، ثم اضغط Enter. تُفتح الجلسة في تبويب جديد.</li>
+        <li><b>فعّل الإشعارات</b> (لـ Claude Code): الإعدادات ← تثبيت الخطّاف (hook). بعدها سيخبرك إشعار على سطح المكتب متى احتاجت جلسة إلى موافقة أو إجابة.</li>
+      </ol>
+    </section>
+
+    <section id="install">
+      <h2>التنزيل والتثبيت</h2>
+      <p>macOS هو الإصدار الرئيسي. أما Windows فنسخة تجريبية، ودعم Linux مخطّط له في الإصدار 0.3.</p>
+      <div class="install">
+        <div class="card"><h3>macOS</h3><p>نزّل ملف <code>.dmg</code>، وافتحه واسحب makit إلى مجلد Applications.</p>
+          <p style="margin-top:14px"><a class="btn primary" data-dmg href="https://github.com/nicholas-hoult/makit/releases/latest">تنزيل لنظام macOS</a></p>
+          <p class="small"><code>-universal</code> يعمل على كل أجهزة Mac؛ ونسختا <a data-arm href="https://github.com/nicholas-hoult/makit/releases/latest">Apple Silicon</a> و<a data-x64 href="https://github.com/nicholas-hoult/makit/releases/latest">Intel</a> أصغر بنحو النصف.</p></div>
+        <div class="card"><h3>Homebrew</h3><pre><code>brew install --cask nicholas-hoult/tap/makit</code></pre></div>
+        <div class="card"><h3>Windows (نسخة تجريبية)</h3><p>ملف <code>.zip</code> يحتوي على <code>makit.exe</code>، غير موقّع، وبعض الميزات ما زالت عناصر نائبة. سيسألك Windows SmartScreen مرة واحدة: <b>More info ← Run anyway</b>.</p>
+          <p style="margin-top:14px"><a class="btn" data-win href="https://github.com/nicholas-hoult/makit/releases/latest">تنزيل لنظام Windows</a></p></div>
+      </div>
+      <div class="note"><b>أول تشغيل على macOS.</b> ابتداءً من الإصدار 0.2.7 يُوقَّع التطبيق بمعرّف Apple Developer ID وتوثّقه Apple، فيُفتح بنقرة مزدوجة. <b>الإصدارات السابقة للإصدار 0.2.7 غير موقّعة</b>: يوقفها macOS مرة واحدة. افتح <b>System Settings ← Privacy &amp; Security</b> وانقر <b>Open Anyway</b>؛ وإن ظهرت رسالة بأن التطبيق تالف، فنفّذ <code>xattr -dr com.apple.quarantine /Applications/makit.app</code>.</div>
+    </section>
+
+    <section id="sessions">
+      <h2>اعثر على كل جلسة</h2>
+      <p>يفحص makit المجلدين <code>~/.claude</code> و<code>~/.codex</code> (وقاعدة بيانات opencode)، ويعرض كل جلسة يجدها أيًّا كانت الطرفية التي بدأتها. يجمّعها الشريط الجانبي حسب الوقت أو المشروع أو الحالة، وتتحدّث القائمة كلما ظهرت جلسات أو اختفت.</p>
+      <ul class="list">
+        <li>انقر على جلسة لاستئنافها. وإن كانت مفتوحة أصلًا، ينتقل makit إلى ذلك التبويب بدل فتح تبويب ثانٍ.</li>
+        <li>يتم الاستئناف في المجلد الأصلي. وإن حُذف ذلك المجلد أو نُقل، يعيد makit بناء الرابط كي لا تضيع جلسة Claude Code.</li>
+        <li>تُعرض جلسات Claude Code وCodex وopencode وتُستأنف بالطريقة نفسها. وتظهر حالة التشغيل للثلاثة؛ مشغول لـ Claude Code وopencode (ويظهر Codex خاملًا). أما «بانتظارك» وإشعارها فهما لـ Claude Code فقط حاليًا.</li>
+      </ul>
+    </section>
+
+    <section id="search">
+      <h2>البحث والاستئناف</h2>
+      <p>اضغط <kbd>⌘K</kbd> لفتح لوحة الأوامر. ابحث في كل المشاريع والمهام، وضيّق النتائج حسب المشروع أو الوقت أو الحالة، ثم اضغط Enter للفتح.</p>
+      <figure class="demo"><video src="../assets/demo/search.mp4" autoplay loop muted playsinline preload="metadata" aria-label="ابحث في كل جلسة، واستأنفها بضغطة مفتاح واحدة"></video><figcaption>اضغط ⌘K، واكتب بضعة أحرف، ثم Enter. تُفتح الجلسة في تبويب جديد، في مجلدها الأصلي.</figcaption></figure>
+    </section>
+
+    <section id="status">
+      <h2>من ينتظرك</h2>
+      <p>لكل جلسة علامة حالة في الشريط الجانبي وعلى تبويبها. الشكل هو الحامل للمعنى، لذا تُقرأ العلامة حتى دون ألوان:</p>
+      <table><thead><tr><th>العلامة</th><th>الحالة</th></tr></thead><tbody>
+        <tr><td>قرص بثلاث نقاط</td><td><b>بانتظارك</b>: يلزم موافقة أو إجابة</td></tr>
+        <tr><td>حلقة بقوس</td><td>مشغولة</td></tr>
+        <tr><td>حلقة بعلامة صح</td><td>خاملة</td></tr>
+        <tr><td>حلقة متقطعة</td><td>متوقفة</td></tr>
+      </tbody></table>
+      <p>عندما تبدأ جلسة بالانتظار، يرسل makit أيضًا إشعارًا على سطح المكتب ويُبقي الإدخال في مركز الإشعارات (الجرس). يتطلب هذا خطّاف الإشعارات: افتح الإعدادات وانقر <b>Install hook</b>. وهذه هي المرة الوحيدة التي يلمس فيها makit الملف <code>~/.claude/settings.json</code>.</p>
+      <figure class="demo"><video src="../assets/demo/wait.mp4" autoplay loop muted playsinline preload="metadata" aria-label="اعرف من ينتظرك"></video><figcaption>تنتقل جلسة من التشغيل إلى انتظار الموافقة: تتغير العلامة، ويضيء الجرس، ويحتفظ مركز الإشعارات بالإدخال.</figcaption></figure>
+    </section>
+
+    <section id="archive">
+      <h2>الأرشفة الجماعية</h2>
+      <p>تخفي الأرشفة الجلسات المنتهية دون حذفها؛ وتبقى الملفات حيث كتبها Claude Code وCodex.</p>
+      <ul class="list">
+        <li>انقر مع <kbd>⌘</kbd> على جلسة لإضافتها إلى التحديد أو إزالتها منه؛ والنقر مع <kbd>⇧</kbd> يحدّد نطاقًا.</li>
+        <li>انقر بزر الفأرة الأيمن على صف محدد: <b>Archive selected (N)</b>، أو <b>Unarchive selected (N)</b> عندما تكون كلها مؤرشفة.</li>
+      </ul>
+    </section>
+
+    <section id="fast">
+      <h2>طرفية تواكب سرعتك</h2>
+      <p>الطرفية نصف المنتج. هي تطبيق أصلي مبني بلغة Rust وGPUI، لا صفحة ويب متنكّرة، ولذلك يبقى صغيرًا وسريعًا حتى مع آلاف الجلسات على القرص.</p>
+      <p class="small">جلسات اصطناعية، Intel Core i7-1068NG7، إصدار release، بنية واحدة. البيانات الكاملة والمنهج والحدود في ملف README.</p>
+      <table><thead><tr><th>المقياس</th><th>القيمة المقاسة</th></tr></thead><tbody>
+        <tr><td>المثبّت (.dmg، بنية واحدة)</td><td>7.7 MB</td></tr>
+        <tr><td>جاهزية قائمة الجلسات، 5,000 جلسة</td><td>0.6–0.9 ث</td></tr>
+        <tr><td>الذاكرة المستخدمة</td><td>55–75 MB</td></tr>
+        <tr><td>كل سجل جديد في محادثة طويلة (5–200 MB)</td><td>≈ 0.04 ms</td></tr>
+      </tbody></table>
+      <ul class="list">
+        <li>أقسام شجرية وتبويبات قابلة للسحب؛ ويمكن تثبيت التبويبات أو إيقافها دون إغلاقها.</li>
+        <li>تحديد الكلمة بنقرة مزدوجة، وتكبير الخط، وروابط ومسارات يمكن النقر عليها مع <kbd>⌘</kbd>.</li>
+        <li>عدة سمات جميلة مدمجة، مع دعم استيراد سمات iTerm2.</li>
+      </ul>
+    </section>
+
+    <section id="panes">
+      <h2>الأقسام والتبويبات</h2>
+      <p>الطرفيات أقسام شجرية: قسّم لوحة، واسحب الفاصل لتغيير الحجم، واسحب تبويبًا إلى لوحة أخرى. وتستطيع شاشة واحدة أن تراقب عدة جلسات.</p>
+      <ul class="list">
+        <li>النقر بزر الفأرة الأيمن على تبويب ← <b>Stop session</b> ينهي العملية ويحرّر ذاكرتها لكنه يُبقي التبويب في مكانه (حتى بعد إعادة التشغيل). و<b>Stop other tabs</b> يفعل ذلك لبقية التبويبات.</li>
+        <li>يمكن تشغيل تبويب انتهت عمليته من جديد في مكانه: اضغط <kbd>Enter</kbd> فيه، أو انقر بزر الفأرة الأيمن ← <b>Resume session</b>.</li>
+        <li>النقر بزر الفأرة الأيمن ← <b>Pin tab</b> يُبقيه في مقدمة لوحته. و<b>Close others</b> و<b>Close to the right</b> لا يغلقان التبويبات المثبّتة.</li>
+      </ul>
+    </section>
+
+    <section id="keys">
+      <h2>اختصارات لوحة المفاتيح</h2>
+      <table><thead><tr><th>المفاتيح</th><th>الوظيفة</th></tr></thead><tbody>
+        <tr><td><kbd>⌘K</kbd></td><td>لوحة الأوامر: البحث عن الجلسات وفتحها</td></tr>
+        <tr><td><kbd>⌘1</kbd>…<kbd>9</kbd></td><td>التبديل بين التبويبات</td></tr>
+        <tr><td><kbd>⌥⌘1</kbd>…<kbd>9</kbd></td><td>التبديل بين الألواح</td></tr>
+        <tr><td><kbd>⌘</kbd>-click</td><td>فتح الرابط أو المسار تحت المؤشر</td></tr>
+      </tbody></table>
+      <figure class="demo"><video src="../assets/demo/switch.mp4" autoplay loop muted playsinline preload="metadata" aria-label="تنقّل بين الجلسات"></video><figcaption>انتقل بين الألواح بـ ⌥⌘1…9 وبين التبويبات بـ ⌘1…9؛ وافتح مزيدًا من الجلسات بـ ⌘K.</figcaption></figure>
+    </section>
+
+    <section id="links">
+      <h2>الروابط والمسارات</h2>
+      <p>اضغط باستمرار على <kbd>⌘</kbd> فتتحول عناوين URL ومسارات الملفات في مخرجات الطرفية إلى روابط: والنقر عليها مع <kbd>⌘</kbd> يفتحها. وهذا يعمل أيضًا مع المسارات التي تحتوي أسماؤها على أقواس عريضة (full-width)، ومع المسار أو عنوان URL الطويل الذي لفّه برنامج على عدة أسطر، كما في ردود Claude Code.</p>
+    </section>
+
+    <section id="reflow">
+      <h2>اقرأ السجل بتخطيط معاد</h2>
+      <p>ميزة تجريبية، وهي معطّلة افتراضيًا. عند تفعيلها يُعاد تخطيط سجل الجلسة من ملف الجلسة كلما غيّرت حجم النافذة؛ أما الجزء الحي في الأسفل فيبقى طرفية حقيقية. فعّلها من الإعدادات.</p>
+    </section>
+
+    <section id="themes">
+      <h2>السمات واللغة</h2>
+      <p>عدة سمات جميلة مدمجة، مع دعم استيراد سمات iTerm2. وهي تتبع إعداد النظام الفاتح / الداكن. تتوفر الواجهة بالصينية والإنجليزية واليابانية والكورية والإسبانية والفرنسية والبرتغالية والألمانية والعربية: تتبع لغة النظام افتراضيًا، ويمكنك التبديل من الإعدادات (باستثناء الصينية والإنجليزية، النصوص مترجمة آليًا، والتصحيحات مرحّب بها).</p>
+      <p>ثلاث منها، كما تبدو في التطبيق:</p>
+      <div class="themes">
+        <figure><img src="../assets/catppuccin.jpg" alt="" loading="lazy"><figcaption>Catppuccin Mocha</figcaption></figure>
+        <figure><img src="../assets/light.jpg" alt="" loading="lazy"><figcaption>GitHub Light</figcaption></figure>
+        <figure><img src="../assets/dayfox.jpg" alt="" loading="lazy"><figcaption>Dayfox</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="update">
+      <h2>التحديثات</h2>
+      <p>يتحقق makit من وجود إصدار جديد بعد التشغيل ثم كل ساعة، ويعرض في شريط العنوان زرًّا بعنوان <b>Update x.y.z</b>. وتتيح قائمته <b>Update and restart</b> و<b>Release notes</b> و<b>Skip this version</b>. يُتحقق من المثبّت مقابل SHA-256 المنشور له قبل استبدال التطبيق، مع تراجع تلقائي إذا فشل الاستبدال. هل ثبّتّه عبر Homebrew؟ استخدم <code>brew upgrade --cask makit</code>. لا يُطلب سوى معلومات الإصدار.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>الخصوصية والبيانات</h2>
+      <p>يقرأ makit ملفات الجلسات على جهازك. لا حساب، ولا قياس عن بُعد (telemetry)، ولا يُرفع أي شيء عن جلساتك أو مساراتك أو مشاريعك.</p>
+      <ul class="list">
+        <li>يقرأ: <code>~/.claude/projects</code> و<code>~/.claude/sessions</code> و<code>~/.codex/sessions</code>، وقاعدة بيانات SQLite الخاصة بـ opencode (للقراءة فقط).</li>
+        <li>يكتب بياناته الخاصة في <code>~/.claude/makit</code> (الإعدادات وعلامات الأرشفة والسجلات).</li>
+        <li>لا يلمس <code>~/.claude/settings.json</code> إلا عندما تنقر <b>Install hook</b>.</li>
+        <li>حذف makit لا يحذف جلساتك؛ فهي تتبع Claude Code وCodex.</li>
+      </ul>
+    </section>
+
+    <section id="trouble">
+      <h2>عندما يحدث خلل ما</h2>
+      <p>افتح الإعدادات ← Diagnostics. يفحص <b>Check environment</b> الأدوات وإصداراتها، وPATH، ومتغيرات الوكيل (proxy)، وخطّاف الإشعارات، ومجلدات البيانات والجلسات، ويخبرك بما يجب إصلاحه. ويساعدك <b>Copy diagnostic information</b> و<b>Open log folder</b> عند فتح بلاغ مشكلة؛ وتُحفظ السجلات لآخر 7 أيام.</p>
+    </section>
+
+    <section id="faq">
+      <h2>الأسئلة الشائعة</h2>
+      <div class="faq">
+        <details><summary>ما الفرق بينه وبين طرفية عادية أو مُضاعِف طرفيات (multiplexer)؟</summary><p>يتضمن makit فعلًا طرفيات مقسّمة، لكنه منظَّم حول الجلسات لا النوافذ: يعرض الجلسات التي بدأت في أي مكان، ويحتفظ بسجلها، ويخبرك أيّها ينتظرك. استخدمه إلى جانب الطرفية التي تحبها.</p></details>
+        <details><summary>ما الوكلاء المدعومون؟</summary><p>Claude Code وCodex وopencode. تُعرض جلسات الثلاثة ويمكن استئنافها. أما حالة «بانتظارك» والإشعارات فهي لـ Claude Code فقط حاليًا.</p></details>
+        <details><summary>هل يرفع جلساتي؟</summary><p>لا. إنه يقرأ ملفات محلية. وفحص التحديثات لا يطلب سوى معلومات الإصدار؛ ولا يُرسل شيء عن جلساتك أو مساراتك أو مشاريعك.</p></details>
+        <details><summary>إن حذفت makit، هل أفقد جلساتي؟</summary><p>لا. الجلسات تتبع Claude Code وCodex وتبقى حيث هي. وحذف <code>~/.claude/makit</code> لا يزيل سوى إعدادات makit الخاصة وعلامات الأرشفة.</p></details>
+        <details><summary>هل هو موقّع؟</summary><p>نعم، ابتداءً من الإصدار 0.2.7: موقّع بمعرّف Apple Developer ID وموثّق من Apple. وهو حساب مطوّر فردي، لذا تحمل الشهادة الاسم القانوني للمؤلف. الإصدارات السابقة للإصدار 0.2.7 غير موقّعة؛ وخطوات فتحها في «التنزيل والتثبيت».</p></details>
+        <details><summary>وماذا عن Windows وLinux؟</summary><p>لدى Windows نسخة تجريبية (تعمل، لكن بعض الميزات عناصر نائبة). ودعم Linux مخطّط له في الإصدار 0.3.</p></details>
+        <details><summary>هل هو مجاني؟</summary><p>نعم. إنه مفتوح المصدر، بترخيص مزدوج: MIT أو Apache-2.0.</p></details>
+      </div>
+    </section>
+    <p class="small">هذه الصفحة مترجمة آليًا ولم يراجعها بعد متحدثون أصليون للعربية؛ ونرحّب بالتصحيحات عبر <a href="https://github.com/nicholas-hoult/makit/issues">GitHub Issues</a>.</p>
+  </main>
+</div>
+
+<footer>
+  <div class="row">
+    <span>makit · ترخيص مزدوج: MIT أو Apache-2.0</span>
+    <span>
+      <a href="https://github.com/nicholas-hoult/makit/releases">الإصدارات</a> ·
+      <a href="../en/changelog/">سجل التغييرات</a> ·
+      <a href="https://github.com/nicholas-hoult/makit/issues">المشكلات</a>
+    </span>
+  </div>
+</footer>
+<script src="../assets/app.js" defer></script>
+</body>
+</html>

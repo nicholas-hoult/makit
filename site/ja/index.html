@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>makit — AIセッションのための高性能ターミナル</title>
+<meta name="description" content="makit は AI コーディングセッションのために作られた高性能ターミナルです。Claude Code、Codex、opencode を分割画面とタブで並べて実行でき、過去のセッションはどれもワンクリックで再開でき、あなたの応答待ちのセッションには印が付きます。ネイティブ Rust 製、インストーラーは 7.7 MB。">
+<meta property="og:title" content="makit — AIセッションのための高性能ターミナル">
+<meta property="og:description" content="makit は AI コーディングセッションのために作られた高性能ターミナルです。Claude Code、Codex、opencode を分割画面とタブで並べて実行でき、過去のセッションはどれもワンクリックで再開でき、あなたの応答待ちのセッションには印が付きます。ネイティブ Rust 製、インストーラーは 7.7 MB。">
+<meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
+<link rel="canonical" href="https://makit.unitysight.com/ja/">
+<link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
+<link rel="alternate" hreflang="en" href="https://makit.unitysight.com/en/">
+<link rel="alternate" hreflang="ja" href="https://makit.unitysight.com/ja/">
+<link rel="alternate" hreflang="ko" href="https://makit.unitysight.com/ko/">
+<link rel="alternate" hreflang="es" href="https://makit.unitysight.com/es/">
+<link rel="alternate" hreflang="fr" href="https://makit.unitysight.com/fr/">
+<link rel="alternate" hreflang="pt-BR" href="https://makit.unitysight.com/pt/">
+<link rel="alternate" hreflang="de" href="https://makit.unitysight.com/de/">
+<link rel="alternate" hreflang="ar" href="https://makit.unitysight.com/ar/">
+<link rel="alternate" hreflang="x-default" href="https://makit.unitysight.com/">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" type="button" aria-label="目次">目次</button>
+  <a class="brand" href="./">makit</a>
+  <nav>
+    <a class="hide-sm" href="#quickstart">ガイド</a>
+    <a class="hide-sm" href="#install">ダウンロード</a>
+    <a class="hide-sm" href="../en/changelog/">更新履歴</a>
+    <a href="https://github.com/nicholas-hoult/makit">GitHub<span class="stars" data-stars hidden></span></a>
+    <select class="lang-sel" aria-label="Language" data-lang-select><option value=".././" data-code="zh">简体中文</option><option value="../en/" data-code="en">English</option><option value="../ja/" data-code="ja" selected>日本語</option><option value="../ko/" data-code="ko">한국어</option><option value="../es/" data-code="es">Español</option><option value="../fr/" data-code="fr">Français</option><option value="../pt/" data-code="pt">Português</option><option value="../de/" data-code="de">Deutsch</option><option value="../ar/" data-code="ar">العربية</option></select>
+  </nav>
+</header>
+
+<div class="layout">
+  <aside class="side" aria-label="目次">
+    <h3>はじめに</h3>
+    <a href="#intro">概要</a>
+    <a href="#why">ウィンドウではなくセッション</a>
+    <a href="#quickstart">クイックスタート</a>
+    <a href="#install">ダウンロードとインストール</a>
+    <h3>セッション</h3>
+    <a href="#sessions">すべてのセッションを見つける</a>
+    <a href="#search">検索して再開</a>
+    <a href="#status">応答待ちはどれか</a>
+    <a href="#archive">まとめてアーカイブ</a>
+    <h3>ターミナル</h3>
+    <a href="#fast">ついてくるターミナル</a>
+    <a href="#panes">分割画面とタブ</a>
+    <a href="#keys">キーボードショートカット</a>
+    <a href="#links">リンクとパス</a>
+    <a href="#reflow">折り返して読み返す</a>
+    <h3>自分好みに</h3>
+    <a href="#themes">テーマと言語</a>
+    <a href="#update">アップデート</a>
+    <h3>その他</h3>
+    <a href="#privacy">プライバシーとデータ</a>
+    <a href="#trouble">うまく動かないとき</a>
+    <a href="#faq">よくある質問</a>
+  </aside>
+
+  <main>
+    <section id="intro">
+      <p class="kicker">Claude Code · Codex · opencode</p>
+      <h1>AIセッションのための<br>高性能ターミナル。</h1>
+      <p class="lead">makit は AI コーディングセッションのために作られたターミナルです。ネイティブで軽く、Claude Code、Codex、opencode を分割画面とタブで並べて実行できます。セッションの記録も引き受けます。どこで始めたセッションでもサイドバーに並び、ワンクリックで続きから再開でき、あなたの応答待ちのセッションには印が付きます。</p>
+      <p class="fine"><b>macOS + Windows（プレビュー）、Linux は 0.3 で対応予定。</b></p>
+      <div class="cta">
+        <a class="btn primary" data-dmg data-hero-btn data-win-text="Windows 版をダウンロード（プレビュー）" data-linux-text="Linux 版は 0.3 で対応予定です" data-mobile-text="デスクトップでダウンロード" href="https://github.com/nicholas-hoult/makit/releases/latest">macOS 版をダウンロード</a>
+        <a class="btn" href="https://github.com/nicholas-hoult/makit">GitHub で見る</a>
+      </div>
+      <p class="fine" data-hero-fine data-win-text="プレビュー版、署名なし、一部の機能はまだ仮実装です · 最新 <span data-version>v0.2</span>" data-linux-text="Linux 版はまだありません。進捗は GitHub でご確認ください。" data-mobile-text="makit は macOS と Windows 向けのデスクトップアプリです。" >ユニバーサルパッケージ（Intel + Apple Silicon）、約 <span data-size>15 MB</span> · 最新 <span data-version>v0.2</span> · Apple による署名と公証済み（0.2.7 以降）</p>
+      <div class="shot">
+        <img src="../assets/dayfox.jpg" alt="makit：左に時間でグループ化したセッション一覧、右に分割されたターミナル" width="2000" height="1285">
+      </div>
+      <div class="entry">
+        <a href="#install"><b>ダウンロード</b><span>macOS、Homebrew、Windows プレビュー</span></a>
+        <a href="#quickstart"><b>クイックスタート</b><span>インストールから最初のセッション再開まで</span></a>
+        <a href="#faq"><b>よくある質問</b><span>プライバシー、署名、対応エージェント</span></a>
+      </div>
+      <p class="small" style="margin-top:18px">ネイティブ Rust + GPUI 製で、Web ページを包んだだけのアプリではありません。インストーラーは 7.7 MB、メモリ使用量は 55〜75 MB。美しい内蔵テーマを多数搭載し、iTerm2 テーマのインポートにも対応しています。すべてローカルで動作し、何もアップロードしません。</p>
+    </section>
+
+    <section id="why">
+      <h2>ウィンドウではなくセッション</h2>
+      <p>AI コーディングセッションとは、ターミナルのウィンドウの中にある会話です。ウィンドウを閉じても、フォルダ名を変えても、Mac を再起動しても、会話はディスク上に残っています。ただ、そこを指し示すものがなくなってしまいます。makit は単位を変えました。<b>主役はウィンドウではなく、セッションです。</b>Claude Code と Codex がすでに書き出しているセッションファイルを読み取るので、どのターミナルで始めたセッションでも一覧に表示されます。</p>
+      <table><thead><tr><th>Unix のジョブ制御</th><th>makit</th></tr></thead><tbody>
+        <tr><td><code>jobs</code>：ジョブとその状態を一覧表示</td><td>セッション一覧：実行中 / 応答待ち / アイドル / 停止 / アーカイブ済み</td></tr>
+        <tr><td><code>Stopped (tty input)</code>：入力待ちで止まっている</td><td><b>承認 / 回答待ち</b>、通知付き</td></tr>
+        <tr><td><code>fg %n</code>：ジョブをフォアグラウンドに戻す</td><td>ワンクリックで再開、元のディレクトリで</td></tr>
+        <tr><td>ターミナルを閉じるとジョブも消える</td><td>記録はディスクに残る：ウィンドウを閉じても、再起動しても、フォルダ名を変えても失われない</td></tr>
+      </tbody></table>
+      <h3>永続セッション型ターミナルとは違います</h3>
+      <p>バックグラウンドサーバーを持つターミナルは、ウィンドウを閉じても、そのサーバーが動いている間は<i>プロセス</i>を生かし続けます。makit が残すのは<i>会話</i>です。記録はディスクにあるので、再起動後も、サーバーが止まっていたはずの時点を過ぎても、フォルダ名を変えた後でも残っています。トレードオフは明快です。タブを閉じればそのプロセスは終了し、再開で続くのは会話であって、動いていたプログラムではありません。</p>
+    </section>
+
+    <section id="quickstart">
+      <h2>クイックスタート</h2>
+      <ol class="steps">
+        <li><b>makit をインストールして開く。</b><code>.dmg</code> をダウンロードし、makit をアプリケーションフォルダにドラッグして開きます。0.2.7 より前のバージョンは署名がなく、初回起動時にもう一手間必要です（<a href="#install">ダウンロードとインストール</a>を参照）。</li>
+        <li><b>サイドバーを見る。</b>Claude Code と Codex のセッションが、時間ごとにグループ化されてすでに並んでいます。1 つクリックすれば、元のディレクトリで続きから再開できます。</li>
+        <li><b><kbd>⌘K</kbd> を押す。</b>プロジェクト名やタスク名の数文字を入力して Enter を押すと、セッションが新しいタブで開きます。</li>
+        <li><b>通知をオンにする</b>（Claude Code）：設定でフックをインストールします。以後は、セッションが承認や回答を必要としたときにデスクトップ通知でお知らせします。</li>
+      </ol>
+    </section>
+
+    <section id="install">
+      <h2>ダウンロードとインストール</h2>
+      <p>メインは macOS 版です。Windows 版はプレビュー、Linux 版は 0.3 で対応予定です。</p>
+      <div class="install">
+        <div class="card"><h3>macOS</h3><p><code>.dmg</code> をダウンロードして開き、makit をアプリケーションフォルダにドラッグします。</p>
+          <p style="margin-top:14px"><a class="btn primary" data-dmg href="https://github.com/nicholas-hoult/makit/releases/latest">macOS 版をダウンロード</a></p>
+          <p class="small"><code>-universal</code> はどの Mac でも動作します。<a data-arm href="https://github.com/nicholas-hoult/makit/releases/latest">Apple Silicon</a> 版と <a data-x64 href="https://github.com/nicholas-hoult/makit/releases/latest">Intel</a> 版はサイズが約半分です。</p></div>
+        <div class="card"><h3>Homebrew</h3><pre><code>brew install --cask nicholas-hoult/tap/makit</code></pre></div>
+        <div class="card"><h3>Windows（プレビュー）</h3><p><code>makit.exe</code> を含む <code>.zip</code> です。署名はなく、一部の機能はまだ仮実装です。Windows SmartScreen が一度だけ確認してきます：<b>詳細情報 → 実行</b>を選んでください。</p>
+          <p style="margin-top:14px"><a class="btn" data-win href="https://github.com/nicholas-hoult/makit/releases/latest">Windows 版をダウンロード</a></p></div>
+      </div>
+      <div class="note"><b>macOS での初回起動。</b>0.2.7 以降は Apple Developer ID で署名され、Apple の公証も受けているため、ダブルクリックで開けます。<b>0.2.7 より前のバージョンは署名がありません</b>。macOS が一度だけ起動を止めます。<b>システム設定 → プライバシーとセキュリティ</b>を開いて<b>このまま開く</b>をクリックしてください。アプリが壊れていると表示される場合は、<code>xattr -dr com.apple.quarantine /Applications/makit.app</code> を実行します。</div>
+    </section>
+
+    <section id="sessions">
+      <h2>すべてのセッションを見つける</h2>
+      <p>makit は <code>~/.claude</code> と <code>~/.codex</code>（および opencode のデータベース）をスキャンし、どのターミナルで始めたものであっても、見つけたセッションをすべて一覧にします。サイドバーでは時間、プロジェクト、状態でグループ化でき、一覧はセッションの増減に合わせて更新されます。</p>
+      <ul class="list">
+        <li>セッションをクリックすると再開します。すでに開いている場合は、2 つ目を開かずにそのタブへ切り替えます。</li>
+        <li>再開は元のディレクトリで行われます。そのディレクトリが削除または移動されていた場合は、Claude Code のセッションが失われないよう makit がリンクを作り直します。</li>
+        <li>Claude Code、Codex、opencode のセッションは、同じ方法で一覧表示と再開ができます。実行状態は 3 つとも表示され、Claude Code と opencode では実行中を表示します（Codex はアイドル表示）。「応答待ち」とその通知は、今のところ Claude Code のみ対応です。</li>
+      </ul>
+    </section>
+
+    <section id="search">
+      <h2>検索して再開</h2>
+      <p><kbd>⌘K</kbd> でコマンドパレットを開きます。すべてのプロジェクトとタスクを横断して検索でき、プロジェクト、時間、状態で絞り込み、Enter で開きます。</p>
+      <figure class="demo"><video src="../assets/demo/search.mp4" autoplay loop muted playsinline preload="metadata" aria-label="すべてのセッションを検索し、キー 1 つで再開"></video><figcaption>⌘K を押し、数文字入力して Enter。セッションが新しいタブで、元のディレクトリのまま開きます。</figcaption></figure>
+    </section>
+
+    <section id="status">
+      <h2>応答待ちはどれか</h2>
+      <p>すべてのセッションには、サイドバーとタブに状態マークが付きます。意味は形で表すので、色が見分けられなくても読み取れます。</p>
+      <table><thead><tr><th>マーク</th><th>状態</th></tr></thead><tbody>
+        <tr><td>3 つの点が入った塗りつぶしの円</td><td><b>応答待ち</b>：承認または回答が必要</td></tr>
+        <tr><td>円弧の付いたリング</td><td>実行中</td></tr>
+        <tr><td>チェックの付いたリング</td><td>アイドル</td></tr>
+        <tr><td>破線のリング</td><td>停止</td></tr>
+      </tbody></table>
+      <p>セッションが待ち状態になると、makit はデスクトップ通知も送り、その項目を通知センター（ベルのアイコン）に残します。これには通知フックが必要です。設定を開いて<b>フックをインストール</b>をクリックしてください。makit が <code>~/.claude/settings.json</code> に触れるのは、このときだけです。</p>
+      <figure class="demo"><video src="../assets/demo/wait.mp4" autoplay loop muted playsinline preload="metadata" aria-label="どれが応答待ちか一目でわかる"></video><figcaption>セッションが実行中から承認待ちに変わる様子：マークが変わり、ベルが点灯し、通知センターに項目が残ります。</figcaption></figure>
+    </section>
+
+    <section id="archive">
+      <h2>まとめてアーカイブ</h2>
+      <p>アーカイブすると、終わったセッションを削除せずに非表示にできます。ファイルは Claude Code と Codex が書き出した場所にそのまま残ります。</p>
+      <ul class="list">
+        <li><kbd>⌘</kbd> を押しながらクリックすると、セッションを選択に追加または選択から除外できます。<kbd>⇧</kbd> を押しながらクリックすると範囲選択になります。</li>
+        <li>選択した行を右クリック：<b>選択をアーカイブ (N)</b>。すべてがアーカイブ済みの場合は<b>選択のアーカイブを解除 (N)</b>になります。</li>
+      </ul>
+    </section>
+
+    <section id="fast">
+      <h2>ついてくるターミナル</h2>
+      <p>ターミナルは製品の半分です。makit はネイティブの Rust + GPUI アプリで、Web ページを包んだだけのものではありません。そのため、ディスク上に数千のセッションがあっても小さく軽快に動きます。</p>
+      <p class="small">合成セッション、Intel Core i7-1068NG7、リリースビルド、単一アーキテクチャでの計測です。詳しいデータ、方法、制約は README に記載しています。</p>
+      <table><thead><tr><th>指標</th><th>実測値</th></tr></thead><tbody>
+        <tr><td>インストーラー（.dmg、単一アーキテクチャ）</td><td>7.7 MB</td></tr>
+        <tr><td>セッション一覧の表示完了、5,000 セッション</td><td>0.6〜0.9 秒</td></tr>
+        <tr><td>メモリ使用量</td><td>55〜75 MB</td></tr>
+        <tr><td>長い会話（5〜200 MB）での新規レコード 1 件あたり</td><td>≈ 0.04 ms</td></tr>
+      </tbody></table>
+      <ul class="list">
+        <li>ツリー型の分割画面とドラッグできるタブ。タブは固定したり、閉じずにプロセスだけ停止したりできます。</li>
+        <li>ダブルクリックでの単語選択、フォントのズーム、<kbd>⌘</kbd> クリックで開けるリンクとパス。</li>
+        <li>美しい内蔵テーマを多数搭載し、iTerm2 テーマのインポートにも対応しています。</li>
+      </ul>
+    </section>
+
+    <section id="panes">
+      <h2>分割画面とタブ</h2>
+      <p>ターミナルはツリー型の分割画面です。ペインを分割し、境界線をドラッグしてサイズを変え、タブを別のペインへドラッグできます。1 つの画面で複数のセッションを見守れます。</p>
+      <ul class="list">
+        <li>タブを右クリック → <b>セッションを停止</b>で、プロセスを終了してメモリを解放しつつ、タブはその場に残します（再起動後も保持されます）。<b>他のタブを停止</b>で、残りのタブにも同じ操作を行います。</li>
+        <li>プロセスが終了したタブは、その場でもう一度実行できます。タブ内で <kbd>Enter</kbd> を押すか、右クリック → <b>セッションを再開</b>を選びます。</li>
+        <li>右クリック → <b>タブを固定</b>で、そのタブをペインの先頭に固定します。<b>他を閉じる</b>と<b>右側を閉じる</b>では、固定したタブは閉じません。</li>
+      </ul>
+    </section>
+
+    <section id="keys">
+      <h2>キーボードショートカット</h2>
+      <table><thead><tr><th>キー</th><th>動作</th></tr></thead><tbody>
+        <tr><td><kbd>⌘K</kbd></td><td>コマンドパレット：セッションを検索して開く</td></tr>
+        <tr><td><kbd>⌘1</kbd>…<kbd>9</kbd></td><td>タブを切り替え</td></tr>
+        <tr><td><kbd>⌥⌘1</kbd>…<kbd>9</kbd></td><td>ペインを切り替え</td></tr>
+        <tr><td><kbd>⌘</kbd> クリック</td><td>カーソル位置のリンクまたはパスを開く</td></tr>
+      </tbody></table>
+      <figure class="demo"><video src="../assets/demo/switch.mp4" autoplay loop muted playsinline preload="metadata" aria-label="セッション間を移動"></video><figcaption>ペインは ⌥⌘1…9、タブは ⌘1…9 で移動できます。セッションをさらに開くには ⌘K を使います。</figcaption></figure>
+    </section>
+
+    <section id="links">
+      <h2>リンクとパス</h2>
+      <p><kbd>⌘</kbd> を押したままにすると、ターミナル出力中の URL とファイルパスがリンクになり、<kbd>⌘</kbd> クリックで開けます。全角かっこを含む名前のパスや、Claude Code の返答のようにプログラムが複数行に折り返した長いパスや URL でも使えます。</p>
+    </section>
+
+    <section id="reflow">
+      <h2>折り返して読み返す</h2>
+      <p>実験的な機能で、デフォルトではオフです。オンにすると、ウィンドウのサイズ変更に合わせて、セッションの履歴がセッションファイルから改めてレイアウトされます。下部のライブ部分は本物のターミナルのままです。設定でオンにできます。</p>
+    </section>
+
+    <section id="themes">
+      <h2>テーマと言語</h2>
+      <p>美しい内蔵テーマを多数搭載し、iTerm2 テーマのインポートにも対応しています。テーマはシステムのライト / ダーク設定に追従します。インターフェースは中国語、英語、日本語、韓国語、スペイン語、フランス語、ポルトガル語、ドイツ語、アラビア語に対応しています。既定ではシステムの言語に従い、設定で切り替えられます（中国語と英語以外の文言は機械翻訳です。修正のご提案を歓迎します）。</p>
+      <p>そのうちの 3 つを、アプリでの見た目のままご紹介します。</p>
+      <div class="themes">
+        <figure><img src="../assets/catppuccin.jpg" alt="" loading="lazy"><figcaption>Catppuccin Mocha</figcaption></figure>
+        <figure><img src="../assets/light.jpg" alt="" loading="lazy"><figcaption>GitHub Light</figcaption></figure>
+        <figure><img src="../assets/dayfox.jpg" alt="" loading="lazy"><figcaption>Dayfox</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="update">
+      <h2>アップデート</h2>
+      <p>makit は起動後とその後 1 時間ごとに新しいリリースを確認し、タイトルバーに <b>Update x.y.z</b> のピルを表示します。そのメニューには<b>更新して再起動</b>、<b>リリースノート</b>、<b>このバージョンをスキップ</b>があります。インストーラーは、アプリを置き換える前に公開されている SHA-256 で検証され、置き換えに失敗した場合はロールバックされます。Homebrew でインストールした場合は <code>brew upgrade --cask makit</code> を使ってください。リクエストされるのはバージョン情報だけです。</p>
+    </section>
+
+    <section id="privacy">
+      <h2>プライバシーとデータ</h2>
+      <p>makit は、お使いのマシン上のセッションファイルを読み取ります。アカウントは不要で、テレメトリもありません。セッション、パス、プロジェクトに関する情報は何もアップロードされません。</p>
+      <ul class="list">
+        <li>読み取り：<code>~/.claude/projects</code>、<code>~/.claude/sessions</code>、<code>~/.codex/sessions</code>、および opencode の SQLite データベース（読み取り専用）。</li>
+        <li>自身のデータは <code>~/.claude/makit</code> に書き込みます（設定、アーカイブの印、ログ）。</li>
+        <li><code>~/.claude/settings.json</code> に触れるのは、<b>フックをインストール</b>をクリックしたときだけです。</li>
+        <li>makit を削除しても、セッションは削除されません。セッションは Claude Code と Codex のものです。</li>
+      </ul>
+    </section>
+
+    <section id="trouble">
+      <h2>うまく動かないとき</h2>
+      <p>設定 → 診断を開いてください。<b>環境をチェック</b>は、ツールとそのバージョン、PATH、プロキシ変数、通知フック、データとセッションのフォルダを調べ、直すべき点を教えてくれます。<b>診断情報をコピー</b>と<b>ログフォルダを開く</b>は、issue を報告するときに役立ちます。ログは直近 7 日分が保存されます。</p>
+    </section>
+
+    <section id="faq">
+      <h2>よくある質問</h2>
+      <div class="faq">
+        <details><summary>通常のターミナルやマルチプレクサとはどう違いますか？</summary><p>makit にも分割ターミナルはありますが、ウィンドウではなくセッションを軸に作られています。どこで始めたセッションでも一覧にし、その履歴を保持し、どれが応答待ちかを教えてくれます。お好みのターミナルと併用してください。</p></details>
+        <details><summary>どのエージェントに対応していますか？</summary><p>Claude Code、Codex、opencode です。3 つすべてのセッションを一覧表示でき、再開できます。「応答待ち」の状態と通知は、今のところ Claude Code のみ対応です。</p></details>
+        <details><summary>セッションをアップロードしますか？</summary><p>いいえ。ローカルのファイルを読み取るだけです。アップデートの確認でリクエストされるのはバージョン情報だけで、セッション、パス、プロジェクトに関する情報は何も送信されません。</p></details>
+        <details><summary>makit を削除すると、セッションは失われますか？</summary><p>いいえ。セッションは Claude Code と Codex のもので、元の場所にそのまま残ります。<code>~/.claude/makit</code> を削除すると、makit 自身の設定とアーカイブの印だけが消えます。</p></details>
+        <details><summary>署名されていますか？</summary><p>はい、0.2.7 以降は Apple Developer ID で署名され、Apple の公証も受けています。個人開発者のアカウントのため、証明書には作者の本名が記載されます。0.2.7 より前のバージョンは署名がありません。開き方は「ダウンロードとインストール」をご覧ください。</p></details>
+        <details><summary>Windows と Linux は？</summary><p>Windows にはプレビュー版があります（動作しますが、一部の機能は仮実装です）。Linux は 0.3 で対応予定です。</p></details>
+        <details><summary>無料ですか？</summary><p>はい。オープンソースで、MIT または Apache-2.0 のデュアルライセンスです。</p></details>
+      </div>
+    </section>
+
+    <p class="small">このページは機械翻訳によるもので、日本語ネイティブの方による確認はまだ行われていません。誤りや不自然な表現がありましたら、<a href="https://github.com/nicholas-hoult/makit/issues">GitHub Issues</a> でお知らせいただけると助かります。</p>
+  </main>
+</div>
+
+<footer>
+  <div class="row">
+    <span>makit · MIT または Apache-2.0 のデュアルライセンス</span>
+    <span>
+      <a href="https://github.com/nicholas-hoult/makit/releases">リリース</a> ·
+      <a href="../en/changelog/">更新履歴</a> ·
+      <a href="https://github.com/nicholas-hoult/makit/issues">Issues</a>
+    </span>
+  </div>
+</footer>
+<script src="../assets/app.js" defer></script>
+</body>
+</html>

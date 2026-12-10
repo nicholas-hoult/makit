@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The website now has pages in Japanese, Korean, Spanish, French, Portuguese, German and Arabic (the Arabic page reads right to left), with a language picker in the top bar. The home page opens in the browser's language on the first visit and remembers a language you pick by hand. The new pages are machine-translated and not yet checked by native speakers (#346)
+
+### Changed
+
+- The open session in the sidebar is now a soft rounded capsule (a light card on light themes, a lifted tint on dark ones) and rows are a little rounder
+
 ## [0.2.32] - 2026-12-10
 
 ### Added

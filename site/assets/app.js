@@ -77,3 +77,14 @@
     });
   });
 })();
+
+// The language picker in the nav: remember the choice (see lang-pick.js), then open that language's page.
+(function () {
+  document.querySelectorAll("select[data-lang-select]").forEach(function (sel) {
+    sel.addEventListener("change", function () {
+      var opt = sel.options[sel.selectedIndex];
+      try { localStorage.setItem("makit-lang", opt.getAttribute("data-code")); } catch (e) {}
+      location.href = opt.value + location.hash;
+    });
+  });
+})();

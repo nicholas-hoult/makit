@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>makit — Un terminal haute performance pour les sessions d’IA</title>
+<meta name="description" content="makit est un terminal haute performance conçu pour les sessions de programmation avec l’IA : Claude Code, Codex et opencode côte à côte, en volets et en onglets, chaque session passée à portée d’un clic, celles qui vous attendent signalées. Rust natif, installeur de 7,7 Mo.">
+<meta property="og:title" content="makit — Un terminal haute performance pour les sessions d’IA">
+<meta property="og:description" content="makit est un terminal haute performance conçu pour les sessions de programmation avec l’IA : Claude Code, Codex et opencode côte à côte, en volets et en onglets, chaque session passée à portée d’un clic, celles qui vous attendent signalées. Rust natif, installeur de 7,7 Mo.">
+<meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
+<link rel="canonical" href="https://makit.unitysight.com/fr/">
+<link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
+<link rel="alternate" hreflang="en" href="https://makit.unitysight.com/en/">
+<link rel="alternate" hreflang="ja" href="https://makit.unitysight.com/ja/">
+<link rel="alternate" hreflang="ko" href="https://makit.unitysight.com/ko/">
+<link rel="alternate" hreflang="es" href="https://makit.unitysight.com/es/">
+<link rel="alternate" hreflang="fr" href="https://makit.unitysight.com/fr/">
+<link rel="alternate" hreflang="pt-BR" href="https://makit.unitysight.com/pt/">
+<link rel="alternate" hreflang="de" href="https://makit.unitysight.com/de/">
+<link rel="alternate" hreflang="ar" href="https://makit.unitysight.com/ar/">
+<link rel="alternate" hreflang="x-default" href="https://makit.unitysight.com/">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" type="button" aria-label="Sommaire">Sommaire</button>
+  <a class="brand" href="./">makit</a>
+  <nav>
+    <a class="hide-sm" href="#quickstart">Guide</a>
+    <a class="hide-sm" href="#install">Télécharger</a>
+    <a class="hide-sm" href="../en/changelog/">Journal des modifications</a>
+    <a href="https://github.com/nicholas-hoult/makit">GitHub<span class="stars" data-stars hidden></span></a>
+    <select class="lang-sel" aria-label="Language" data-lang-select><option value=".././" data-code="zh">简体中文</option><option value="../en/" data-code="en">English</option><option value="../ja/" data-code="ja">日本語</option><option value="../ko/" data-code="ko">한국어</option><option value="../es/" data-code="es">Español</option><option value="../fr/" data-code="fr" selected>Français</option><option value="../pt/" data-code="pt">Português</option><option value="../de/" data-code="de">Deutsch</option><option value="../ar/" data-code="ar">العربية</option></select>
+  </nav>
+</header>
+
+<div class="layout">
+  <aside class="side" aria-label="Sommaire">
+    <h3>Pour commencer</h3>
+    <a href="#intro">Présentation</a>
+    <a href="#why">Une session, pas une fenêtre</a>
+    <a href="#quickstart">Démarrage rapide</a>
+    <a href="#install">Téléchargement et installation</a>
+    <h3>Sessions</h3>
+    <a href="#sessions">Retrouver chaque session</a>
+    <a href="#search">Rechercher et reprendre</a>
+    <a href="#status">Qui vous attend</a>
+    <a href="#archive">Archiver en lot</a>
+    <h3>Terminaux</h3>
+    <a href="#fast">Un terminal qui suit le rythme</a>
+    <a href="#panes">Volets et onglets</a>
+    <a href="#keys">Raccourcis clavier</a>
+    <a href="#links">Liens et chemins</a>
+    <a href="#reflow">Relire avec remise en page</a>
+    <h3>Personnalisation</h3>
+    <a href="#themes">Thèmes et langue</a>
+    <a href="#update">Mises à jour</a>
+    <h3>Plus</h3>
+    <a href="#privacy">Confidentialité et données</a>
+    <a href="#trouble">Quand quelque chose cloche</a>
+    <a href="#faq">FAQ</a>
+  </aside>
+
+  <main>
+    <section id="intro">
+      <p class="kicker">Claude Code · Codex · opencode</p>
+      <h1>Un terminal haute performance<br>pour les sessions d’IA.</h1>
+      <p class="lead">makit est un terminal conçu pour les sessions de programmation avec l’IA. Il est natif et léger, et Claude Code, Codex et opencode s’y exécutent côte à côte, en volets et en onglets. Il se souvient aussi de chaque session à votre place : où que vous l’ayez lancée, elle figure dans la barre latérale, à un clic de l’endroit où vous vous étiez arrêté, et celles qui vous attendent sont signalées.</p>
+      <p class="fine"><b>macOS + Windows (préversion), Linux arrive avec la 0.3.</b></p>
+      <div class="cta">
+        <a class="btn primary" data-dmg data-hero-btn data-win-text="Télécharger pour Windows (préversion)" data-linux-text="Linux est prévu pour la 0.3" data-mobile-text="À télécharger sur un ordinateur" href="https://github.com/nicholas-hoult/makit/releases/latest">Télécharger pour macOS</a>
+        <a class="btn" href="https://github.com/nicholas-hoult/makit">Voir sur GitHub</a>
+      </div>
+      <p class="fine" data-hero-fine data-win-text="Version préliminaire, non signée, certaines fonctions ne sont encore que des espaces réservés · dernière version <span data-version>v0.2</span>" data-linux-text="Il n’existe pas encore de version Linux. Suivez l’avancement sur GitHub." data-mobile-text="makit est une application de bureau pour macOS et Windows." >Paquet universel (Intel + Apple Silicon), environ <span data-size>15 MB</span> · dernière version <span data-version>v0.2</span> · signé et notarisé par Apple (à partir de la 0.2.7)</p>
+      <div class="shot">
+        <img src="../assets/dayfox.jpg" alt="makit : à gauche, une liste de sessions regroupées par date ; à droite, des terminaux en volets" width="2000" height="1285">
+      </div>
+      <div class="entry">
+        <a href="#install"><b>Télécharger</b><span>macOS, Homebrew, préversion Windows</span></a>
+        <a href="#quickstart"><b>Démarrage rapide</b><span>De l’installation à votre première session reprise</span></a>
+        <a href="#faq"><b>FAQ</b><span>Confidentialité, signature, agents pris en charge</span></a>
+      </div>
+      <p class="small" style="margin-top:18px">Rust + GPUI natif, pas une page web déguisée : installeur de 7,7 Mo, 55 à 75 Mo de mémoire. Plusieurs beaux thèmes intégrés, avec import des thèmes iTerm2. En local, rien n’est envoyé.</p>
+    </section>
+
+    <section id="why">
+      <h2>Une session, pas une fenêtre</h2>
+      <p>Une session de programmation avec l’IA est une conversation qui vit dans une fenêtre de terminal. Fermez la fenêtre, renommez le dossier, redémarrez le Mac : la conversation est toujours sur le disque, mais plus rien n’y mène. makit change l’unité : <b>l’objet, c’est la session, pas la fenêtre.</b> Il lit les fichiers de session que Claude Code et Codex écrivent déjà, si bien que chaque session est listée, quel que soit le terminal où elle a été lancée.</p>
+      <table><thead><tr><th>Contrôle des tâches Unix</th><th>makit</th></tr></thead><tbody>
+        <tr><td><code>jobs</code> : liste les tâches et leur état</td><td>La liste des sessions : en cours / vous attend / inactive / arrêtée / archivée</td></tr>
+        <tr><td><code>Stopped (tty input)</code> : bloquée en attendant que vous interveniez</td><td><b>En attente d’approbation / de réponse</b>, avec une notification</td></tr>
+        <tr><td><code>fg %n</code> : en ramener une au premier plan</td><td>Reprise en un clic, dans son répertoire d’origine</td></tr>
+        <tr><td>Fermez le terminal et la tâche disparaît</td><td>La trace reste sur le disque : elle survit à la fenêtre, à un redémarrage, à un dossier renommé</td></tr>
+      </tbody></table>
+      <h3>À ne pas confondre avec un terminal à sessions persistantes</h3>
+      <p>Un terminal doté d’un serveur en arrière-plan garde le <i>processus</i> en vie après la fermeture de la fenêtre, tant que ce serveur tourne. makit garde la <i>conversation</i> : la trace est sur le disque, donc elle est toujours là après un redémarrage, après l’arrêt du serveur, après un dossier renommé. Le compromis est clair : fermer un onglet met fin à son processus, et reprendre poursuit la conversation, pas le programme en cours d’exécution.</p>
+    </section>
+
+    <section id="quickstart">
+      <h2>Démarrage rapide</h2>
+      <ol class="steps">
+        <li><b>Installez et ouvrez makit.</b> Téléchargez le <code>.dmg</code>, glissez makit dans Applications et ouvrez-le. Les versions antérieures à la 0.2.7 ne sont pas signées et demandent une étape supplémentaire au premier lancement (voir <a href="#install">Téléchargement et installation</a>).</li>
+        <li><b>Regardez la barre latérale.</b> Vos sessions Claude Code et Codex y sont déjà, regroupées par date. Cliquez sur l’une d’elles pour la reprendre dans son répertoire d’origine.</li>
+        <li><b>Appuyez sur <kbd>⌘K</kbd>.</b> Tapez quelques lettres d’un projet ou d’une tâche, puis Entrée. La session s’ouvre dans un nouvel onglet.</li>
+        <li><b>Activez les notifications</b> (Claude Code) : Réglages → installez le hook. Dès lors, une notification de bureau vous prévient quand une session a besoin d’une approbation ou d’une réponse.</li>
+      </ol>
+    </section>
+
+    <section id="install">
+      <h2>Téléchargement et installation</h2>
+      <p>macOS est la version principale. Windows est en préversion, Linux est prévu pour la 0.3.</p>
+      <div class="install">
+        <div class="card"><h3>macOS</h3><p>Téléchargez le <code>.dmg</code>, ouvrez-le et glissez makit dans Applications.</p>
+          <p style="margin-top:14px"><a class="btn primary" data-dmg href="https://github.com/nicholas-hoult/makit/releases/latest">Télécharger pour macOS</a></p>
+          <p class="small"><code>-universal</code> fonctionne sur tous les Mac ; les versions <a data-arm href="https://github.com/nicholas-hoult/makit/releases/latest">Apple Silicon</a> et <a data-x64 href="https://github.com/nicholas-hoult/makit/releases/latest">Intel</a> pèsent environ moitié moins.</p></div>
+        <div class="card"><h3>Homebrew</h3><pre><code>brew install --cask nicholas-hoult/tap/makit</code></pre></div>
+        <div class="card"><h3>Windows (préversion)</h3><p>Une archive <code>.zip</code> contenant <code>makit.exe</code>, non signée, et certaines fonctions ne sont encore que des espaces réservés. Windows SmartScreen demande une confirmation une seule fois : <b>Informations complémentaires → Exécuter quand même</b>.</p>
+          <p style="margin-top:14px"><a class="btn" data-win href="https://github.com/nicholas-hoult/makit/releases/latest">Télécharger pour Windows</a></p></div>
+      </div>
+      <div class="note"><b>Premier lancement sur macOS.</b> Depuis la 0.2.7, l’application est signée avec un Apple Developer ID et notarisée par Apple : un double-clic suffit pour l’ouvrir. <b>Les versions antérieures à la 0.2.7 ne sont pas signées</b> : macOS les bloque une fois. Ouvrez <b>Réglages Système → Confidentialité et sécurité</b> et cliquez sur <b>Ouvrir quand même</b> ; si le message indique que l’app est endommagée, exécutez <code>xattr -dr com.apple.quarantine /Applications/makit.app</code>.</div>
+    </section>
+
+    <section id="sessions">
+      <h2>Retrouver chaque session</h2>
+      <p>makit analyse <code>~/.claude</code> et <code>~/.codex</code> (ainsi que la base de données d’opencode) et liste toutes les sessions qu’il trouve, quel que soit le terminal qui les a lancées. La barre latérale les regroupe par date, par projet ou par état ; la liste se met à jour au fil des sessions qui apparaissent et disparaissent.</p>
+      <ul class="list">
+        <li>Cliquez sur une session pour la reprendre. Si elle est déjà ouverte, makit bascule vers cet onglet au lieu d’en ouvrir un second.</li>
+        <li>La reprise se fait dans le répertoire d’origine. Si ce répertoire a été supprimé ou déplacé, makit reconstruit le lien pour qu’une session Claude Code ne soit pas perdue.</li>
+        <li>Les sessions Claude Code, Codex et opencode sont listées et reprises de la même façon. L’état d’exécution s’affiche pour les trois : occupé pour Claude Code et opencode (Codex apparaît inactif). « Vous attend » et sa notification ne concernent pour l’instant que Claude Code.</li>
+      </ul>
+    </section>
+
+    <section id="search">
+      <h2>Rechercher et reprendre</h2>
+      <p>Appuyez sur <kbd>⌘K</kbd> pour ouvrir la palette de commandes. Cherchez dans tous les projets et toutes les tâches, affinez par projet, date ou état, puis appuyez sur Entrée pour ouvrir.</p>
+      <figure class="demo"><video src="../assets/demo/search.mp4" autoplay loop muted playsinline preload="metadata" aria-label="Rechercher dans toutes les sessions, reprendre en une frappe"></video><figcaption>Appuyez sur ⌘K, tapez quelques lettres, Entrée. La session s’ouvre dans un nouvel onglet, dans son répertoire d’origine.</figcaption></figure>
+    </section>
+
+    <section id="status">
+      <h2>Qui vous attend</h2>
+      <p>Chaque session porte une marque d’état dans la barre latérale et sur son onglet. C’est la forme qui porte le sens, donc elle se lit aussi sans les couleurs :</p>
+      <table><thead><tr><th>Marque</th><th>État</th></tr></thead><tbody>
+        <tr><td>Disque avec trois points</td><td><b>Vous attend</b> : une approbation ou une réponse est nécessaire</td></tr>
+        <tr><td>Anneau avec un arc</td><td>Occupée</td></tr>
+        <tr><td>Anneau avec une coche</td><td>Inactive</td></tr>
+        <tr><td>Anneau en pointillés</td><td>Arrêtée</td></tr>
+      </tbody></table>
+      <p>Quand une session se met à attendre, makit envoie aussi une notification de bureau et conserve l’entrée dans le centre de notifications (la cloche). Cela demande le hook de notification : ouvrez les Réglages et cliquez sur <b>Installer le hook</b>. C’est la seule fois où makit touche à <code>~/.claude/settings.json</code>.</p>
+      <figure class="demo"><video src="../assets/demo/wait.mp4" autoplay loop muted playsinline preload="metadata" aria-label="Savoir qui vous attend"></video><figcaption>Une session passe de « en cours » à « en attente d’approbation » : la marque change, la cloche s’allume, le centre de notifications garde l’entrée.</figcaption></figure>
+    </section>
+
+    <section id="archive">
+      <h2>Archiver en lot</h2>
+      <p>Archiver masque les sessions terminées sans les supprimer ; les fichiers restent là où Claude Code et Codex les ont écrits.</p>
+      <ul class="list">
+        <li><kbd>⌘</kbd>-clic sur une session pour l’ajouter à une sélection ou l’en retirer ; <kbd>⇧</kbd>-clic sélectionne une plage.</li>
+        <li>Clic droit sur une ligne sélectionnée : <b>Archiver la sélection (N)</b>, ou <b>Désarchiver la sélection (N)</b> quand toutes sont archivées.</li>
+      </ul>
+    </section>
+
+    <section id="fast">
+      <h2>Un terminal qui suit le rythme</h2>
+      <p>Le terminal est la moitié du produit. C’est une application native en Rust + GPUI, pas une page web déguisée : elle reste petite et rapide même avec des milliers de sessions sur le disque.</p>
+      <p class="small">Sessions synthétiques, Intel Core i7-1068NG7, build release, architecture unique. Les données complètes, la méthode et les limites figurent dans le README.</p>
+      <table><thead><tr><th>Mesure</th><th>Résultat</th></tr></thead><tbody>
+        <tr><td>Installeur (.dmg, architecture unique)</td><td>7,7 Mo</td></tr>
+        <tr><td>Liste des sessions prête, 5 000 sessions</td><td>0,6–0,9 s</td></tr>
+        <tr><td>Mémoire utilisée</td><td>55–75 Mo</td></tr>
+        <tr><td>Chaque nouvel enregistrement dans une longue conversation (5–200 Mo)</td><td>≈ 0,04 ms</td></tr>
+      </tbody></table>
+      <ul class="list">
+        <li>Volets en arbre et onglets déplaçables ; les onglets peuvent être épinglés ou arrêtés sans être fermés.</li>
+        <li>Sélection d’un mot par double-clic, zoom de la police, et liens et chemins sur lesquels vous pouvez faire <kbd>⌘</kbd>-clic.</li>
+        <li>Plusieurs beaux thèmes intégrés, avec import des thèmes iTerm2.</li>
+      </ul>
+    </section>
+
+    <section id="panes">
+      <h2>Volets et onglets</h2>
+      <p>Les terminaux sont organisés en volets en arbre : divisez un volet, faites glisser le séparateur pour le redimensionner, faites glisser un onglet vers un autre volet. Un seul écran peut garder un œil sur plusieurs sessions.</p>
+      <ul class="list">
+        <li>Clic droit sur un onglet → <b>Arrêter la session</b> met fin au processus et libère sa mémoire, mais garde l’onglet en place (y compris après un redémarrage). <b>Arrêter les autres onglets</b> fait de même pour les autres.</li>
+        <li>Un onglet dont le processus s’est terminé peut repartir sur place : appuyez sur <kbd>Entrée</kbd> dedans, ou clic droit → <b>Reprendre la session</b>.</li>
+        <li>Clic droit → <b>Épingler l’onglet</b> le garde en tête de son volet. <b>Fermer les autres</b> et <b>Fermer ceux de droite</b> laissent les onglets épinglés ouverts.</li>
+      </ul>
+    </section>
+
+    <section id="keys">
+      <h2>Raccourcis clavier</h2>
+      <table><thead><tr><th>Touches</th><th>Action</th></tr></thead><tbody>
+        <tr><td><kbd>⌘K</kbd></td><td>Palette de commandes : rechercher et ouvrir des sessions</td></tr>
+        <tr><td><kbd>⌘1</kbd>…<kbd>9</kbd></td><td>Changer d’onglet</td></tr>
+        <tr><td><kbd>⌥⌘1</kbd>…<kbd>9</kbd></td><td>Changer de volet</td></tr>
+        <tr><td><kbd>⌘</kbd>-clic</td><td>Ouvrir le lien ou le chemin sous le curseur</td></tr>
+      </tbody></table>
+      <figure class="demo"><video src="../assets/demo/switch.mp4" autoplay loop muted playsinline preload="metadata" aria-label="Passer d’une session à l’autre"></video><figcaption>Passez d’un volet à l’autre avec ⌥⌘1…9 et d’un onglet à l’autre avec ⌘1…9 ; ouvrez d’autres sessions avec ⌘K.</figcaption></figure>
+    </section>
+
+    <section id="links">
+      <h2>Liens et chemins</h2>
+      <p>Maintenez <kbd>⌘</kbd> et les URL et chemins de fichiers de la sortie du terminal se transforment en liens : <kbd>⌘</kbd>-clic les ouvre. Cela fonctionne aussi pour les chemins dont le nom contient des crochets pleine chasse, et pour un long chemin ou une longue URL qu’un programme a répartis sur plusieurs lignes, comme dans les réponses de Claude Code.</p>
+    </section>
+
+    <section id="reflow">
+      <h2>Relire avec remise en page</h2>
+      <p>Expérimental, désactivé par défaut. Une fois activé, l’historique d’une session est remis en page à partir du fichier de session quand vous redimensionnez la fenêtre ; la partie en direct, en bas, reste un vrai terminal. Activez-le dans les Réglages.</p>
+    </section>
+
+    <section id="themes">
+      <h2>Thèmes et langue</h2>
+      <p>Plusieurs beaux thèmes intégrés, avec import des thèmes iTerm2. Ils suivent le réglage clair / sombre du système. L’interface existe en chinois, anglais, japonais, coréen, espagnol, français, portugais, allemand et arabe : elle suit par défaut la langue du système, et vous pouvez en changer dans les Réglages (hors chinois et anglais, les textes sont traduits automatiquement, les corrections sont les bienvenues).</p>
+      <p>Trois d’entre eux, tels qu’ils apparaissent dans l’application :</p>
+      <div class="themes">
+        <figure><img src="../assets/catppuccin.jpg" alt="" loading="lazy"><figcaption>Catppuccin Mocha</figcaption></figure>
+        <figure><img src="../assets/light.jpg" alt="" loading="lazy"><figcaption>GitHub Light</figcaption></figure>
+        <figure><img src="../assets/dayfox.jpg" alt="" loading="lazy"><figcaption>Dayfox</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="update">
+      <h2>Mises à jour</h2>
+      <p>makit recherche une nouvelle version après le lancement, puis toutes les heures, et affiche une pastille <b>Mettre à jour x.y.z</b> dans la barre de titre. Son menu propose <b>Mettre à jour et redémarrer</b>, <b>Notes de version</b> et <b>Ignorer cette version</b>. L’installeur est vérifié par rapport à son SHA-256 publié avant que l’application ne soit remplacée, avec un retour en arrière si le remplacement échoue. Installé avec Homebrew ? Utilisez <code>brew upgrade --cask makit</code>. Seules les informations de version sont demandées.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>Confidentialité et données</h2>
+      <p>makit lit les fichiers de session sur votre machine. Pas de compte, pas de télémétrie, rien sur vos sessions, vos chemins ou vos projets n’est envoyé.</p>
+      <ul class="list">
+        <li>Lit : <code>~/.claude/projects</code>, <code>~/.claude/sessions</code>, <code>~/.codex/sessions</code>, et la base de données SQLite d’opencode (en lecture seule).</li>
+        <li>Écrit ses propres données dans <code>~/.claude/makit</code> (réglages, marques d’archivage, journaux).</li>
+        <li>Ne touche à <code>~/.claude/settings.json</code> que lorsque vous cliquez sur <b>Installer le hook</b>.</li>
+        <li>Supprimer makit ne supprime pas vos sessions ; elles appartiennent à Claude Code et à Codex.</li>
+      </ul>
+    </section>
+
+    <section id="trouble">
+      <h2>Quand quelque chose cloche</h2>
+      <p>Ouvrez Réglages → Diagnostic. <b>Vérifier l’environnement</b> examine les outils et leurs versions, le PATH, les variables de proxy, le hook de notification, ainsi que les dossiers de données et de sessions, et vous indique ce qu’il faut corriger. <b>Copier les informations de diagnostic</b> et <b>Ouvrir le dossier des journaux</b> aident lorsque vous signalez un problème ; les journaux sont conservés pendant 7 jours.</p>
+    </section>
+
+    <section id="faq">
+      <h2>FAQ</h2>
+      <div class="faq">
+        <details><summary>En quoi est-ce différent d’un terminal ou d’un multiplexeur ?</summary><p>makit inclut bien des terminaux en volets, mais il est organisé autour des sessions, pas des fenêtres : il liste les sessions lancées n’importe où, conserve leur historique et vous dit laquelle vous attend. Utilisez-le en complément du terminal que vous aimez.</p></details>
+        <details><summary>Quels agents sont pris en charge ?</summary><p>Claude Code, Codex et opencode. Les sessions des trois sont listées et peuvent être reprises. L’état « vous attend » et les notifications ne concernent pour l’instant que Claude Code.</p></details>
+        <details><summary>Mes sessions sont-elles envoyées quelque part ?</summary><p>Non. Il lit des fichiers locaux. La recherche de mises à jour ne demande que les informations de version ; rien sur vos sessions, vos chemins ou vos projets n’est envoyé.</p></details>
+        <details><summary>Si je supprime makit, est-ce que je perds mes sessions ?</summary><p>Non. Les sessions appartiennent à Claude Code et à Codex et restent où elles sont. Supprimer <code>~/.claude/makit</code> n’efface que les réglages propres à makit et les marques d’archivage.</p></details>
+        <details><summary>Est-il signé ?</summary><p>Oui, à partir de la 0.2.7 : signé avec un Apple Developer ID et notarisé par Apple. Il s’agit d’un compte de développeur individuel, donc le certificat porte le nom légal de l’auteur. Les versions antérieures à la 0.2.7 ne sont pas signées ; les étapes pour les ouvrir se trouvent dans « Téléchargement et installation ».</p></details>
+        <details><summary>Et Windows et Linux ?</summary><p>Windows dispose d’une version préliminaire (elle fonctionne, mais certaines fonctions ne sont que des espaces réservés). Linux est prévu pour la 0.3.</p></details>
+        <details><summary>Est-il gratuit ?</summary><p>Oui. Il est open source, sous double licence MIT ou Apache-2.0.</p></details>
+      </div>
+    </section>
+    <p class="small">Cette page a été traduite automatiquement et n’a pas encore été relue par des locuteurs natifs ; les corrections sont les bienvenues via les <a href="https://github.com/nicholas-hoult/makit/issues">GitHub Issues</a>.</p>
+  </main>
+</div>
+
+<footer>
+  <div class="row">
+    <span>makit · Double licence MIT ou Apache-2.0</span>
+    <span>
+      <a href="https://github.com/nicholas-hoult/makit/releases">Versions</a> ·
+      <a href="../en/changelog/">Journal des modifications</a> ·
+      <a href="https://github.com/nicholas-hoult/makit/issues">Issues</a>
+    </span>
+  </div>
+</footer>
+<script src="../assets/app.js" defer></script>
+</body>
+</html>
