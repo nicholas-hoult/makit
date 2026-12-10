@@ -19,7 +19,7 @@ pub struct RunningInfo {
 /// Claude Code writes `status: "waiting"`, `waitingFor: "input needed"` after every turn ends — it is
 /// just sitting at its prompt, not an actual permission dialog or question. Every consumer of a session's
 /// (status, waiting_for) must run the pair through this first, or "finished and idle" reads as "needs you":
-/// the write gate in `link::plan_input` rejected a reply at this point (zbot's UBot had already let a phone
+/// the write gate in `link::plan_input` rejected a reply at this point (another local agent had already let a phone
 /// reply through, since nothing about it looks blocked), and the sidebar label / notifications would have
 /// shown the same wrong "needs you" / "waiting for approval" too (#308).
 pub fn settle_prompt_wait<'a>(status: &'a str, waiting_for: &'a str) -> (&'a str, &'a str) {
