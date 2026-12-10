@@ -78,7 +78,7 @@ Tree-style splits you resize by dragging, so one screen keeps an eye on several 
 
 - **Light**: native Rust + GPUI, not a wrapped web page. 7.7 MB installer (single architecture), about 15 MB universal.
 - **Fast**: the session list is ready in about 0.6–0.9 s with up to 5,000 sessions; each new record in a very long conversation costs about 0.04 ms (data and method in "Performance" below).
-- **Eight languages**: Chinese, English, Japanese, Korean, Spanish, French, Portuguese and German. The interface follows the system language by default; switch in Settings. Apart from Chinese and English the texts are machine-translated and have not been checked by native speakers yet, so corrections are welcome.
+- **Nine languages**: Chinese, English, Japanese, Korean, Spanish, French, Portuguese, German and Arabic (laid out left to right for now). The interface follows the system language by default; switch in Settings. Apart from Chinese and English the texts are machine-translated and have not been checked by native speakers yet, so corrections are welcome.
 - **Beautiful**: Multiple beautiful built-in themes, with support for importing iTerm2 themes. They follow the system light / dark setting.
 - **Cross-platform**: macOS + Windows (preview), Linux coming in 0.3.
 

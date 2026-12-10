@@ -80,7 +80,7 @@ Des volets en arbre que vous redimensionnez par glisser-déposer, pour surveille
 
 - **Léger** : Rust natif + GPUI, pas une page web emballée. Installeur de 7,7 Mo (architecture unique), environ 15 Mo en universel.
 - **Rapide** : la liste des sessions est prête en 0,6 à 0,9 s avec jusqu'à 5 000 sessions ; chaque nouvel enregistrement dans une conversation très longue coûte environ 0,04 ms (données et méthode dans « Performances » ci-dessous).
-- **Huit langues** : chinois, anglais, japonais, coréen, espagnol, français, portugais et allemand. L'interface suit par défaut la langue du système ; changez-la dans les Réglages. Hormis le chinois et l'anglais, les textes sont traduits automatiquement et n'ont pas encore été relus par des locuteurs natifs ; les corrections sont donc les bienvenues.
+- **Neuf langues** : chinois, anglais, japonais, coréen, espagnol, français, portugais, allemand et arabe (mise en page de gauche à droite pour l'instant). L'interface suit par défaut la langue du système ; changez-la dans les Réglages. Hormis le chinois et l'anglais, les textes sont traduits automatiquement et n'ont pas encore été relus par des locuteurs natifs ; les corrections sont donc les bienvenues.
 - **Beau** : plusieurs beaux thèmes intégrés, avec prise en charge de l'import des thèmes iTerm2. Ils suivent le réglage clair / sombre du système.
 - **Multiplateforme** : macOS + Windows (préversion), Linux arrive dans la 0.3.
 

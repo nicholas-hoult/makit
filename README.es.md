@@ -80,7 +80,7 @@ Divisiones en forma de árbol que redimensionas arrastrando, para vigilar varias
 
 - **Ligero**: Rust nativo + GPUI, no una página web empaquetada. Instalador de 7.7 MB (una sola arquitectura), unos 15 MB el universal.
 - **Rápido**: la lista de sesiones está lista en unos 0.6–0.9 s con hasta 5,000 sesiones; cada registro nuevo en una conversación muy larga cuesta unos 0.04 ms (datos y método en «Rendimiento» más abajo).
-- **Ocho idiomas**: chino, inglés, japonés, coreano, español, francés, portugués y alemán. La interfaz sigue por defecto el idioma del sistema; cámbialo en Ajustes. Salvo el chino y el inglés, los textos están traducidos automáticamente y aún no han sido revisados por hablantes nativos, así que las correcciones son bienvenidas.
+- **Nueve idiomas**: chino, inglés, japonés, coreano, español, francés, portugués, alemán y árabe (por ahora maquetado de izquierda a derecha). La interfaz sigue por defecto el idioma del sistema; cámbialo en Ajustes. Salvo el chino y el inglés, los textos están traducidos automáticamente y aún no han sido revisados por hablantes nativos, así que las correcciones son bienvenidas.
 - **Bonito**: varios temas integrados muy cuidados, con compatibilidad para importar temas de iTerm2. Siguen el ajuste claro / oscuro del sistema.
 - **Multiplataforma**: macOS + Windows (versión preliminar); Linux llegará en la 0.3.
 

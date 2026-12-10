@@ -80,7 +80,7 @@ Baumartige Splits, deren Größe du per Ziehen änderst, sodass du auf einem Bil
 
 - **Leicht**: nativ in Rust + GPUI, keine eingepackte Webseite. 7,7-MB-Installer (eine Architektur), etwa 15 MB als Universal-Paket.
 - **Schnell**: Die Session-Liste steht bei bis zu 5.000 Sessions nach etwa 0,6–0,9 s bereit; jeder neue Eintrag in einer sehr langen Unterhaltung kostet etwa 0,04 ms (Daten und Methode unter „Performance“ weiter unten).
-- **Acht Sprachen**: Chinesisch, Englisch, Japanisch, Koreanisch, Spanisch, Französisch, Portugiesisch und Deutsch. Die Oberfläche folgt standardmäßig der Systemsprache; in den Einstellungen kannst du umschalten. Außer Chinesisch und Englisch sind die Texte maschinell übersetzt und noch nicht von Muttersprachlern geprüft, daher sind Korrekturen willkommen.
+- **Neun Sprachen**: Chinesisch, Englisch, Japanisch, Koreanisch, Spanisch, Französisch, Portugiesisch, Deutsch und Arabisch (vorerst von links nach rechts angeordnet). Die Oberfläche folgt standardmäßig der Systemsprache; in den Einstellungen kannst du umschalten. Außer Chinesisch und Englisch sind die Texte maschinell übersetzt und noch nicht von Muttersprachlern geprüft, daher sind Korrekturen willkommen.
 - **Schön**: Mehrere schöne integrierte Themes, mit Unterstützung für den Import von iTerm2-Themes. Sie folgen der hellen / dunklen Systemeinstellung.
 - **Plattformübergreifend**: macOS + Windows (Vorschau), Linux folgt in 0.3.
 
