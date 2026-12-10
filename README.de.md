@@ -84,11 +84,11 @@ Baumartige Splits, deren Größe du per Ziehen änderst, sodass du auf einem Bil
 - **Schön**: Mehrere schöne integrierte Themes, mit Unterstützung für den Import von iTerm2-Themes. Sie folgen der hellen / dunklen Systemeinstellung.
 - **Plattformübergreifend**: macOS + Windows (Vorschau), Linux folgt in 0.3.
 
-<p align="center"><img src="screenshots/demo-search.gif" alt="⌘K: alle Sessions durchsuchen und fortsetzen" width="720"><br><sub>⌘K: alle Sessions durchsuchen und fortsetzen</sub></p>
+<p align="center"><img src="screenshots/demo-search.de.gif" alt="⌘K: alle Sessions durchsuchen und fortsetzen" width="720"><br><sub>⌘K: alle Sessions durchsuchen und fortsetzen</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="Eine Session wechselt von „läuft“ zu „wartet auf Freigabe“" width="720"><br><sub>Eine Session wechselt von „läuft“ zu „wartet auf Freigabe“</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.gif" alt="Wechsel zwischen Panes und Tabs" width="720"><br><sub>Wechsel zwischen Panes und Tabs</sub></p>
+<p align="center"><img src="screenshots/demo-switch.de.gif" alt="Wechsel zwischen Panes und Tabs" width="720"><br><sub>Wechsel zwischen Panes und Tabs</sub></p>
 
 ### Screenshots
 

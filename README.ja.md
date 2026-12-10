@@ -84,11 +84,11 @@ Unix は、プロセスについて同じ問題をずっと前にジョブコン
 - **美しい**：美しい組み込みテーマを多数備え、iTerm2 テーマのインポートにも対応しています。システムのライト / ダーク設定に追従します。
 - **クロスプラットフォーム**：macOS + Windows（プレビュー）、Linux は 0.3 で対応予定です。
 
-<p align="center"><img src="screenshots/demo-search.gif" alt="⌘K：すべてのセッションを検索して再開" width="720"><br><sub>⌘K：すべてのセッションを検索して再開</sub></p>
+<p align="center"><img src="screenshots/demo-search.ja.gif" alt="⌘K：すべてのセッションを検索して再開" width="720"><br><sub>⌘K：すべてのセッションを検索して再開</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="セッションが実行中から承認待ちに変わる" width="720"><br><sub>セッションが実行中から承認待ちに変わる</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.gif" alt="ペインとタブの切り替え" width="720"><br><sub>ペインとタブの切り替え</sub></p>
+<p align="center"><img src="screenshots/demo-switch.ja.gif" alt="ペインとタブの切り替え" width="720"><br><sub>ペインとタブの切り替え</sub></p>
 
 ### スクリーンショット
 

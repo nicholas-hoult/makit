@@ -84,11 +84,11 @@ Divisões em árvore que você redimensiona arrastando, para que uma única tela
 - **Bonito**: vários temas internos bonitos, com suporte à importação de temas do iTerm2. Eles acompanham a configuração clara / escura do sistema.
 - **Multiplataforma**: macOS + Windows (prévia); Linux chega na 0.3.
 
-<p align="center"><img src="screenshots/demo-search.gif" alt="⌘K: pesquise todas as sessões e retome uma" width="720"><br><sub>⌘K: pesquise todas as sessões e retome uma</sub></p>
+<p align="center"><img src="screenshots/demo-search.pt.gif" alt="⌘K: pesquise todas as sessões e retome uma" width="720"><br><sub>⌘K: pesquise todas as sessões e retome uma</sub></p>
 
 <p align="center"><img src="screenshots/demo-wait.gif" alt="Uma sessão passa de em execução para aguardando aprovação" width="720"><br><sub>Uma sessão passa de em execução para aguardando aprovação</sub></p>
 
-<p align="center"><img src="screenshots/demo-switch.gif" alt="Alternando entre painéis e abas" width="720"><br><sub>Alternando entre painéis e abas</sub></p>
+<p align="center"><img src="screenshots/demo-switch.pt.gif" alt="Alternando entre painéis e abas" width="720"><br><sub>Alternando entre painéis e abas</sub></p>
 
 ### Capturas de tela
 
