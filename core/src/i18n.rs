@@ -6,7 +6,7 @@
 
 /// The interface languages, in the order the settings menu lists them. Each has `locales/<code>.json` in both crates
 /// (a test checks the files against this list). Adding a language = add the code here + the two files.
-pub const LOCALES: &[&str] = &["zh", "en", "ja", "ko", "es", "fr", "pt", "de"];
+pub const LOCALES: &[&str] = &["zh", "en", "ja", "ko", "es", "fr", "pt", "de", "ar"];
 
 /// The interface language for a system language tag such as `es-419` or `zh-Hant-TW`: the tag's primary subtag must
 /// be one of `LOCALES` (so `est-EE` is not Spanish). `None` = not supported.
@@ -121,6 +121,8 @@ mod tests {
         assert_eq!(f("de"), Some("de"));
         assert_eq!(f("ja-JP"), Some("ja"));
         assert_eq!(f("ko-KR"), Some("ko"));
+        assert_eq!(f("ar-EG"), Some("ar"));
+        assert_eq!(f("ar"), Some("ar"));
         assert_eq!(f("fr-CA"), Some("fr"));
         assert_eq!(f("est-EE"), None, "only the primary subtag counts: est is not es");
         assert_eq!(f("it-IT"), None);

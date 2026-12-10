@@ -10,6 +10,7 @@
   "settings.language.fr": "Français",
   "settings.language.pt": "Português",
   "settings.language.de": "Deutsch",
+  "settings.language.ar": "العربية",
   "settings.language.hint": "Standardmäßig wird die Systemsprache verwendet. Änderungen gelten sofort.",
   "settings.hover.always": "Immer anzeigen (400 ms Verzögerung)",
   "settings.hover.cmd": "Nur bei gedrückter ⌘-Taste",

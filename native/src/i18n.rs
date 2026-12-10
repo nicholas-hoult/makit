@@ -114,6 +114,8 @@ mod tests {
         assert_eq!(resolve("system", &langs(&["pt-BR"])), "pt");
         assert_eq!(resolve("system", &langs(&["de-AT"])), "de");
         assert_eq!(resolve("system", &langs(&["ko-KR"])), "ko");
+        assert_eq!(resolve("system", &langs(&["ar-SA"])), "ar");
+        assert_eq!(resolve("ar", &langs(&["zh-Hans-CN"])), "ar");
     }
 
     #[test]
@@ -127,7 +129,7 @@ mod tests {
     fn unknown_preference_behaves_like_system() {
         assert_eq!(resolve("xx", &langs(&["zh-Hans-CN"])), "zh");
         assert_eq!(resolve("", &langs(&["en-US"])), "en");
-        assert_eq!(resolve("ar", &langs(&["fr-FR"])), "fr", "a language we do not ship (yet) written by a newer version");
+        assert_eq!(resolve("xx", &langs(&["fr-FR"])), "fr", "a language we do not ship written by a newer version");
     }
 
     /// The menu shows every language under its own name, and that name is the same line in every language file
