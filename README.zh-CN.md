@@ -31,7 +31,7 @@
 ⭐ **觉得有用的话，欢迎 Star 和 Fork。** 用着不顺、想要什么功能，直接提 [Issue](https://github.com/nicholas-hoult/makit/issues) 就行；也欢迎 PR。
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit：左侧是按时间分组的会话列表，右侧是分屏终端" width="900">
+  <img src="screenshots/dark.zh.jpg" alt="makit：左侧是按时间分组的会话列表，右侧是分屏终端" width="900">
 </p>
 
 > **先说清楚三件事**

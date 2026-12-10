@@ -18,6 +18,6 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p site/assets
-cp screenshots/dark.jpg screenshots/light.jpg screenshots/catppuccin.jpg screenshots/dayfox.jpg site/assets/
+cp screenshots/dark*.jpg screenshots/light.jpg screenshots/catppuccin.jpg screenshots/dayfox.jpg site/assets/
 python3 scripts/extract-app-icon.py
 python3 scripts/render-site-changelog.py

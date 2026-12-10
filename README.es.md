@@ -34,7 +34,7 @@
 ⭐ **Si te resulta útil, una Star o un Fork serán muy bienvenidos.** Si algo no te convence o echas en falta una función, abre un [Issue](https://github.com/nicholas-hoult/makit/issues). Los PRs también son bienvenidos.
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit: a la izquierda, una lista de sesiones agrupadas por tiempo; a la derecha, terminales divididos" width="900">
+  <img src="screenshots/dark.es.jpg" alt="makit: a la izquierda, una lista de sesiones agrupadas por tiempo; a la derecha, terminales divididos" width="900">
 </p>
 
 > **Tres cosas por adelantado**

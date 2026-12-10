@@ -34,7 +34,7 @@
 ⭐ **Se você achou útil, uma Star ou um Fork será muito bem-vindo.** Se algo parecer estranho ou você quiser um recurso, é só abrir uma [Issue](https://github.com/nicholas-hoult/makit/issues). PRs também são bem-vindos.
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit: uma lista de sessões agrupadas por tempo à esquerda, terminais divididos à direita" width="900">
+  <img src="screenshots/dark.pt.jpg" alt="makit: uma lista de sessões agrupadas por tempo à esquerda, terminais divididos à direita" width="900">
 </p>
 
 > **Três coisas logo de início**

@@ -34,7 +34,7 @@
 ⭐ **役に立ったと感じたら、Star や Fork をいただけるととても嬉しいです。** 気になる点や欲しい機能があれば、お気軽に [Issue](https://github.com/nicholas-hoult/makit/issues) を立ててください。PR も歓迎します。
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit：左に時間でグループ化されたセッション一覧、右に分割されたターミナル" width="900">
+  <img src="screenshots/dark.ja.jpg" alt="makit：左に時間でグループ化されたセッション一覧、右に分割されたターミナル" width="900">
 </p>
 
 > **最初に知っておきたい 3 点**

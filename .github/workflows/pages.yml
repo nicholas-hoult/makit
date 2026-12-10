@@ -28,7 +28,7 @@ jobs:
       - name: Assemble the site
         run: |
           mkdir -p site/assets
-          cp screenshots/dark.jpg screenshots/light.jpg screenshots/catppuccin.jpg screenshots/dayfox.jpg site/assets/
+          cp screenshots/dark*.jpg screenshots/light.jpg screenshots/catppuccin.jpg screenshots/dayfox.jpg site/assets/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -34,7 +34,7 @@
 ⭐ **유용하다면 Star나 Fork를 주시면 큰 힘이 됩니다.** 이상한 점이 있거나 원하는 기능이 있으면 [Issue](https://github.com/nicholas-hoult/makit/issues)를 열어 주세요. PR도 환영합니다.
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit: 왼쪽에는 시간별로 묶인 세션 목록, 오른쪽에는 분할된 터미널" width="900">
+  <img src="screenshots/dark.ko.jpg" alt="makit: 왼쪽에는 시간별로 묶인 세션 목록, 오른쪽에는 분할된 터미널" width="900">
 </p>
 
 > **먼저 알아둘 세 가지**

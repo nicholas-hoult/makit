@@ -34,7 +34,7 @@
 ⭐ **Si makit vous est utile, un Star ou un Fork est le bienvenu.** Si quelque chose vous gêne ou si vous souhaitez une fonctionnalité, ouvrez simplement une [Issue](https://github.com/nicholas-hoult/makit/issues). Les PR sont également les bienvenues.
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit : une liste de sessions regroupées par date à gauche, des terminaux en volets à droite" width="900">
+  <img src="screenshots/dark.fr.jpg" alt="makit : une liste de sessions regroupées par date à gauche, des terminaux en volets à droite" width="900">
 </p>
 
 > **Trois choses à savoir d'emblée**

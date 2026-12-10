@@ -34,7 +34,7 @@
 ⭐ **Wenn es dir nützt, freuen wir uns sehr über einen Star oder einen Fork.** Wenn sich etwas falsch anfühlt oder du dir ein Feature wünschst, öffne einfach ein [Issue](https://github.com/nicholas-hoult/makit/issues). PRs sind ebenfalls willkommen.
 
 <p align="center">
-  <img src="screenshots/dark.jpg" alt="makit: links eine nach Zeit gruppierte Session-Liste, rechts geteilte Terminals" width="900">
+  <img src="screenshots/dark.de.jpg" alt="makit: links eine nach Zeit gruppierte Session-Liste, rechts geteilte Terminals" width="900">
 </p>
 
 > **Drei Dinge vorab**
