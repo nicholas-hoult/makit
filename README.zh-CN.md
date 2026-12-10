@@ -107,7 +107,7 @@ agent 的输出是按写入时的宽度硬换行的。在设置里打开可重�
 在 **1,200 个会话**（60 个项目 × 20 个会话）的侧栏：
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="1200 个会话的侧栏" width="640">
+  <img src="screenshots/stress-1200-sessions.zh.jpg" alt="1200 个会话的侧栏" width="640">
 </p>
 
 **体积**

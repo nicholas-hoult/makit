@@ -110,7 +110,7 @@ Divisões em árvore que você redimensiona arrastando, para que uma única tela
 Com uma barra lateral de **1.200 sessões** (60 projetos × 20 sessões):
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="Barra lateral com 1.200 sessões" width="640">
+  <img src="screenshots/stress-1200-sessions.pt.jpg" alt="Barra lateral com 1.200 sessões" width="640">
 </p>
 
 **Tamanho**

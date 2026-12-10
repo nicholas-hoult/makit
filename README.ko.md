@@ -110,7 +110,7 @@ Unix는 프로세스에 대해 같은 문제를 오래전에 작업 제어(job c
 사이드바에 **세션 1,200개**(프로젝트 60개 × 세션 20개)가 있을 때:
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="세션 1,200개가 있는 사이드바" width="640">
+  <img src="screenshots/stress-1200-sessions.ko.jpg" alt="세션 1,200개가 있는 사이드바" width="640">
 </p>
 
 **크기**

@@ -110,7 +110,7 @@ Des volets en arbre que vous redimensionnez par glisser-déposer, pour surveille
 Avec une barre latérale de **1 200 sessions** (60 projets × 20 sessions) :
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="Barre latérale avec 1 200 sessions" width="640">
+  <img src="screenshots/stress-1200-sessions.fr.jpg" alt="Barre latérale avec 1 200 sessions" width="640">
 </p>
 
 **Taille**

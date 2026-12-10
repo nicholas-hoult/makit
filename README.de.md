@@ -110,7 +110,7 @@ Baumartige Splits, deren Größe du per Ziehen änderst, sodass du auf einem Bil
 Mit einer Seitenleiste voller **1.200 Sessions** (60 Projekte × 20 Sessions):
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="Seitenleiste mit 1.200 Sessions" width="640">
+  <img src="screenshots/stress-1200-sessions.de.jpg" alt="Seitenleiste mit 1.200 Sessions" width="640">
 </p>
 
 **Größe**

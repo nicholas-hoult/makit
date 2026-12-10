@@ -110,7 +110,7 @@ Unix は、プロセスについて同じ問題をずっと前にジョブコン
 サイドバーに **1,200 セッション**（60 プロジェクト × 各 20 セッション）がある状態：
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="1,200 セッションのサイドバー" width="640">
+  <img src="screenshots/stress-1200-sessions.ja.jpg" alt="1,200 セッションのサイドバー" width="640">
 </p>
 
 **サイズ**

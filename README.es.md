@@ -110,7 +110,7 @@ Divisiones en forma de árbol que redimensionas arrastrando, para vigilar varias
 Con una barra lateral de **1,200 sesiones** (60 proyectos × 20 sesiones):
 
 <p align="center">
-  <img src="screenshots/stress-1200-sessions.jpg" alt="Barra lateral con 1,200 sesiones" width="640">
+  <img src="screenshots/stress-1200-sessions.es.jpg" alt="Barra lateral con 1,200 sesiones" width="640">
 </p>
 
 **Tamaño**
