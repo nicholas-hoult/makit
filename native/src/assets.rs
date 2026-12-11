@@ -35,6 +35,15 @@ const FILES: &[(&str, &[u8])] = &[
     asset!("icons/sidebar-gear.svg"),
     // pane card corners (#348)
     asset!("icons/pane-corner.svg"),
+    asset!("icons/pane-glyph-terminal.svg"),
+    asset!("icons/pane-glyph-code.svg"),
+    asset!("icons/pane-glyph-branch.svg"),
+    asset!("icons/pane-glyph-braces.svg"),
+    asset!("icons/pane-glyph-bug.svg"),
+    asset!("icons/pane-glyph-cpu.svg"),
+    asset!("icons/pane-glyph-binary.svg"),
+    asset!("icons/pane-glyph-regex.svg"),
+    asset!("icons/pane-glyph-command.svg"),
     asset!("icons/sidebar-expand-all.svg"),
     asset!("icons/sidebar-collapse-all.svg"),
     // 组 / 项目头的折叠箭头：TS 版是字符 › 转 90°，GPUI 转不了文字，照 › 的字形画成可旋转的 SVG

@@ -35,6 +35,15 @@ impl gpui::Global for PaneResizing {}
 
 #[cfg(test)]
 mod tests {
+    /// The grab handle is drawn inside the gap between two cards (#348). If it were thicker than the gap it would paint over the cards
+    /// (on screen: a fat accent bar eating into the terminal text), and if it were thinner than the hit area it would feel hard to find.
+    #[test]
+    fn split_handle_fits_inside_the_gap() {
+        use crate::workspace::{PANE_GAP, SPLIT_HANDLE_LEN, SPLIT_LINE_W};
+        assert!(SPLIT_LINE_W <= PANE_GAP, "handle {SPLIT_LINE_W} px must fit the {PANE_GAP} px gap");
+        assert!(SPLIT_HANDLE_LEN >= 24.0, "a handle shorter than that is hard to see");
+    }
+
     use super::*;
 
     #[test]

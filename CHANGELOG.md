@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tabs are rounder and softer: the active tab is a raised pill (a light card on light themes, a lifted tint on dark ones), inactive tabs light up on hover, and the close button only shows on the active or hovered tab. Tabs sit 4 px inside the strip on every side, with the same space between them, and the active tab of a pane that is not focused is dimmed (#348)
 - Panes are now rounded cards separated by a small gap instead of by lines; the sidebar, titlebar and gaps share one background. Hovering an inactive tab no longer paints a dark box (#348)
 - Settings, notifications and the session viewer follow the same rounded look: settings sections are cards, the viewer is an inset rounded panel, and buttons, inputs and menus are rounder. The expand/collapse-all button in the sidebar header has new icons and the header buttons are a little larger (#349)
+- Pane drop-point icons are redesigned: nine developer icons (terminal, </>, git branch, {}, bug, CPU, binary, regex, ⌘) drawn as vector art and tinted with the theme colours, and the card is now a soft card with an icon tile instead of a solid accent pill. The old emoji sets are gone (a stored choice falls back to the new icons; "None" still works). The keyboard shortcuts in Settings are a table, and hovering a split shows a short rounded grab handle that stretches into a full line while you drag (#349)
 
 ## [0.2.35] - 2026-12-12
 

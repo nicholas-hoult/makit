@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, App, AsyncApp, ClickEvent, Context, Entity, EventEmitter, FocusHandle, FontWeight, Global, PathPromptOptions,
+    div, prelude::*, svg, App, AsyncApp, ClickEvent, Context, Entity, EventEmitter, FocusHandle, FontWeight, Global, PathPromptOptions,
     PromptButton, PromptLevel, SharedString, Window,
 };
 // #277: design sizes follow the whole-interface scale; `open_theme_menu`'s own real-bounds math stays in real
@@ -410,14 +410,25 @@ fn doctor_results(theme: &Theme, checks: &[makit_core::doctor::Check]) -> gpui::
     }))
 }
 
-fn shortcut_row(theme: &Theme, r: &ShortcutRow) -> gpui::Div {
+fn shortcut_row(theme: &Theme, r: &ShortcutRow, last: bool) -> gpui::Div {
     let key = |k: &String| kbd(theme, k.clone(), theme.fg, 6.0);
     let keys = if r.range {
         div().flex().items_center().justify_end().gap(px(3.0)).child(key(&r.keys[0])).child(div().opacity(0.45).text_size(px(10.0)).child("–")).child(key(&r.keys[1]))
     } else {
         div().flex().flex_wrap().items_center().justify_end().gap(px(3.0)).children(r.keys.iter().map(key))
     };
-    div().flex().items_center().gap(px(8.0)).text_size(px(12.0)).text_color(theme.fg_muted).child(keys.w(px(104.0)).flex_none()).child(r.desc.clone())
+    // One table row (#349): the action on the left, its key caps right-aligned in their own column, a hairline between rows.
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .px(px(12.0))
+        .py(px(6.0))
+        .text_size(px(12.0))
+        .text_color(theme.fg)
+        .when(!last, |d| d.border_b_1().border_color(theme.border.opacity(0.6)))
+        .child(div().flex_1().min_w_0().child(r.desc.clone()))
+        .child(keys.w(px(148.0)).flex_none())
 }
 
 impl Render for SettingsView {
@@ -448,11 +459,31 @@ impl Render for SettingsView {
 
         let groups = shortcut_groups(&keymap());
         let shortcut_groups_el = groups.iter().enumerate().map(|(i, g)| {
+            let n = g.rows.len();
             div()
-                .when(i + 1 < groups.len(), |d| d.mb(px(12.0)))
-                .child(div().text_size(px(10.0)).text_color(accent_text).font_weight(FontWeight::MEDIUM).mb(px(6.0)).child(ts!(g.title)))
-                .child(div().flex().flex_col().gap(px(6.0)).children(g.rows.iter().map(|r| shortcut_row(&theme, r))))
+                .when(i + 1 < groups.len(), |d| d.mb(px(14.0)))
+                .child(div().text_size(px(11.0)).text_color(accent_text).font_weight(FontWeight::MEDIUM).mb(px(6.0)).child(ts!(g.title)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .rounded(px(RADIUS))
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.bg_soft)
+                        .children(g.rows.iter().enumerate().map(|(k, r)| shortcut_row(&theme, r, k + 1 == n))),
+                )
         });
+        // Column captions of the table, shown once above all groups
+        let shortcut_head = div()
+            .flex()
+            .gap(px(12.0))
+            .px(px(12.0))
+            .mb(px(8.0))
+            .text_size(px(10.0))
+            .text_color(theme.fg_muted)
+            .child(div().flex_1().child(tr!("settings.shortcuts.col_action")))
+            .child(div().w(px(148.0)).flex_none().flex().justify_end().child(tr!("settings.shortcuts.col_keys")));
 
         div()
             .id("settings-backdrop")
@@ -581,7 +612,10 @@ impl Render for SettingsView {
                                                 .flex_col()
                                                 .items_center()
                                                 .gap(px(1.0))
-                                                .child(div().text_size(px(17.0)).line_height(px(19.0)).child(*ic))
+                                                .child(match crate::workspace::flash::glyph_asset(ic) {
+                                                    Some(path) => div().h(px(19.0)).flex().items_center().child(svg().path(path).size(px(15.0)).text_color(theme.ansi[crate::workspace::flash::GLYPH_ANSI[i]])),
+                                                    None => div().text_size(px(17.0)).line_height(px(19.0)).child(*ic),
+                                                })
                                                 .child(div().text_size(px(9.0)).text_color(theme.fg_muted).child((i + 1).to_string()))
                                         }))
                                     })
@@ -769,7 +803,7 @@ impl Render for SettingsView {
                                     .child(hint(&tr!("settings.hover.hint"))),
                             )
                             // 快捷键（读唯一的快捷键表）
-                            .child(div().px(px(16.0)).py(px(12.0)).child(label(&tr!("settings.shortcuts.title"))).children(shortcut_groups_el))
+                            .child(section().child(label(&tr!("settings.shortcuts.title"))).child(shortcut_head).children(shortcut_groups_el))
                             )
                             .child(self.scrollbar.clone()),
                     ),
@@ -786,8 +820,8 @@ mod tests {
         for s in PANE_ICON_SETS {
             assert!(s.icons.len() == 9 || (s.id == "none" && s.icons.is_empty()), "{}", s.id);
         }
-        assert_eq!(pane_icons_for("fruits")[0], "🍎");
-        assert_eq!(pane_icons_for("???")[0], "🐉", "认不出的回到默认套");
+        assert_eq!(pane_icons_for("code")[0], "glyph:terminal");
+        assert_eq!(pane_icons_for("???")[0], "glyph:terminal", "认不出的回到默认套");
     }
 
     #[test]

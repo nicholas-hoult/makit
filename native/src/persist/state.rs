@@ -25,7 +25,7 @@ pub struct NativeState {
     pub session_cwd_overrides: BTreeMap<String, String>,
     pub sidebar: SidebarPrefs,
     pub theme: ThemePrefs,
-    /// `makit-pane-icons`：beasts / flowers / fruits / dots / none
+    /// `makit-pane-icons`：code / none（0.2.36 之前还有 beasts / flowers / fruits 等表情套，已去掉，旧值回退到 code）
     pub pane_icons: String,
     /// 对话视图：false = 终端（默认，和原来一样）；true = 可重排（历史来自会话文件，活动区来自真终端，#231）。全局，所有绑定了会话的标签一起跟着变
     pub reflow_view: bool,
@@ -82,7 +82,7 @@ impl Default for NativeState {
             session_cwd_overrides: BTreeMap::new(),
             sidebar: SidebarPrefs::default(),
             theme: ThemePrefs::default(),
-            pane_icons: "beasts".into(),
+            pane_icons: "code".into(),
             reflow_view: false,
             link_enabled: false,
             link_write_enabled: false,

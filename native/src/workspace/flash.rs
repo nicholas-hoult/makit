@@ -17,15 +17,21 @@ pub struct PaneIconSet {
 }
 
 pub const PANE_ICON_SETS: &[PaneIconSet] = &[
-    PaneIconSet { id: "beasts", name: "settings.icons.set.beasts", icons: &["🐉", "🐯", "🦊", "🐳", "🦉", "🐝", "🦄", "🐙", "🐺"] },
-    PaneIconSet { id: "flowers", name: "settings.icons.set.flowers", icons: &["🌸", "🌹", "🌻", "🌷", "🌺", "🌼", "🪷", "💐", "🌾"] },
-    PaneIconSet { id: "fruits", name: "settings.icons.set.fruits", icons: &["🍎", "🍊", "🍋", "🍇", "🍓", "🍑", "🥝", "🍒", "🥭"] },
-    PaneIconSet { id: "dots", name: "settings.icons.set.dots", icons: &["🔴", "🟠", "🟡", "🟢", "🔵", "🟣", "🟤", "⚫️", "⚪️"] },
-    PaneIconSet { id: "cosmos", name: "settings.icons.set.cosmos", icons: &["🚀", "🛸", "🪐", "🌌", "☄️", "🌋", "🌪️", "⚡️", "🔥"] },
-    PaneIconSet { id: "arms", name: "settings.icons.set.arms", icons: &["⚔️", "🛡️", "🏹", "🔱", "🪓", "🗡️", "👑", "💎", "🔮"] },
-    PaneIconSet { id: "wild", name: "settings.icons.set.wild", icons: &["🤯", "🥶", "🥵", "😈", "👻", "🤡", "💀", "👽", "🤖"] },
+    // Nine developer-flavoured line icons (terminal, </>, branch, {}, bug, CPU, binary, regex, ⌘), drawn as SVG and tinted with the
+    // theme colours at draw time, so they look the same on every macOS version and follow the theme (#349). The earlier emoji sets
+    // are gone; a stored id that no longer exists falls back to this one. `glyph:<name>` maps to `icons/pane-glyph-<name>.svg`.
+    PaneIconSet { id: "code", name: "settings.icons.set.code", icons: &["glyph:terminal", "glyph:code", "glyph:branch", "glyph:braces", "glyph:bug", "glyph:cpu", "glyph:binary", "glyph:regex", "glyph:command"] },
     PaneIconSet { id: "none", name: "settings.icons.set.none", icons: &[] },
 ];
+
+/// The embedded asset behind a `glyph:<name>` icon token; `None` for an ordinary (emoji) icon.
+pub fn glyph_asset(icon: &str) -> Option<String> {
+    icon.strip_prefix("glyph:").map(|name| format!("icons/pane-glyph-{name}.svg"))
+}
+
+/// Index into the theme's ANSI palette for the glyph of pane `number` (1-9). Red, yellow, green, cyan, blue, magenta first, then
+/// bright variants so the nine stay apart; the shape already tells them apart, the colour is only a second cue.
+pub const GLYPH_ANSI: [usize; 9] = [2, 6, 5, 3, 1, 4, 10, 13, 12];
 
 /// 闪牌总时长。比 TS 版的 700ms 长一点，给「弹出 → 回弹 → 光晕散开」留够时间（#201）
 pub const FLASH_MS: u64 = 850;
@@ -97,20 +103,24 @@ mod tests {
 
     #[test]
     fn icon_follows_pane_index() {
-        assert_eq!(flash_icon("beasts", 0), Some("🐉"), "第 1 个 pane = 第 1 个图标");
-        assert_eq!(flash_icon("beasts", 8), Some("🐺"));
-        assert_eq!(flash_icon("fruits", 1), Some("🍊"));
+        assert_eq!(flash_icon("code", 0), Some("glyph:terminal"), "第 1 个 pane = 第 1 个图标");
+        assert_eq!(flash_icon("code", 1), Some("glyph:code"));
+        assert_eq!(flash_icon("code", 8), Some("glyph:command"));
     }
 
     #[test]
     fn no_icon_beyond_nine_panes_or_for_none() {
-        assert_eq!(flash_icon("beasts", 9), None, "超过 9 个 pane 没有 ⌥⌘N，图标留空");
+        assert_eq!(flash_icon("code", 9), None, "超过 9 个 pane 没有 ⌥⌘N，图标留空");
         assert_eq!(flash_icon("none", 0), None, "「不显示」那套是空数组");
     }
 
     #[test]
-    fn unknown_set_falls_back_to_beasts() {
-        assert_eq!(flash_icon("没有这套", 0), Some("🐉"));
+    fn unknown_set_falls_back_to_the_code_set() {
+        assert_eq!(flash_icon("没有这套", 0), Some("glyph:terminal"), "未知 id 回退到第一套");
+        // sets that existed before #349 (emoji beasts, flowers, fruits, ...) are gone; a user who had one stored lands here
+        for old in ["beasts", "flowers", "fruits", "dots", "cosmos", "arms", "wild", "glyphs"] {
+            assert_eq!(flash_icon(old, 0), Some("glyph:terminal"), "{old}");
+        }
     }
 
     #[test]
@@ -170,15 +180,30 @@ mod tests {
         assert_eq!(ring_opacity(1.0), 0.0);
     }
 
+    /// Every glyph token must point at an embedded asset, and each colour index must exist in a 16-colour palette; a missing asset
+    /// would draw nothing at all on the drop-point card.
     #[test]
-    fn new_icon_sets_exist_and_are_distinct() {
-        for id in ["cosmos", "arms", "wild"] {
-            assert_eq!(pane_icons_for(id).len(), 9, "{id}");
+    fn glyph_tokens_map_to_embedded_assets_and_palette_slots() {
+        use gpui::AssetSource;
+        let set = pane_icons_for("glyphs");
+        assert_eq!(set.len(), 9);
+        for ic in set {
+            let path = glyph_asset(ic).unwrap_or_else(|| panic!("{ic} is not a glyph token"));
+            assert!(crate::assets::Assets.load(&path).unwrap().is_some(), "{path} is not embedded");
         }
-        let mut all: Vec<&str> = PANE_ICON_SETS.iter().flat_map(|s| s.icons.iter().copied()).collect();
-        let n = all.len();
+        assert!(glyph_asset("🐉").is_none(), "emoji icons are not glyph tokens");
+        assert!(GLYPH_ANSI.iter().all(|i| *i < 16));
+        let mut seen = GLYPH_ANSI.to_vec();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 9, "nine different colours");
+    }
+
+    #[test]
+    fn the_nine_icons_are_distinct() {
+        let mut all: Vec<&str> = pane_icons_for("code").to_vec();
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), n, "各套之间不重复，不然换套看不出区别");
+        assert_eq!(all.len(), 9, "九个图标互不相同");
     }
 }

@@ -67,6 +67,9 @@ pub const TAB_BAR_H: f32 = 32.0;
 /// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
 pub const PANE_GAP: f32 = 6.0;
 pub const PANE_RADIUS: f32 = 8.0;
+/// Split grab handle: thickness (fits inside the gap) and, while only hovering, its length (#348)
+pub(crate) const SPLIT_LINE_W: f32 = 4.0;
+pub(crate) const SPLIT_HANDLE_LEN: f32 = 56.0;
 /// Space between a tab pill and the strip's edges, and between neighbouring pills (the same number on purpose)
 pub const TAB_INSET: f32 = 4.0;
 
@@ -813,15 +816,17 @@ impl WorkspaceView {
         let (ra, rb) = (s.ratio as f32, 1.0 - s.ratio as f32);
         let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
-        // 可见的线画在边界「前一个」pane 那一侧 1px（App.css `.pane-resizer-v::before` 的 translateX(-100%)）；
-        // Cards are separated by their gap (#348), so nothing is drawn at rest; hover / drag lights up a 2px accent line
-        // centred in the gap
-        let line_color = if hot { Some(theme.accent) } else { None };
-        let line = match dir {
-            Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-1.0)).w(px(2.0)),
-            Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-1.0)).h(px(2.0)),
+        // The gap between two cards is the divider (#348). Hovering it shows a short rounded grab handle centred in the gap; once
+        // the drag starts it stretches into a full-length rounded line, so you can see exactly where the cards will be cut.
+        let dragging = self.split_drag.as_ref().is_some_and(|d| d.id == id);
+        let line = match (dir, dragging) {
+            (Dir::V, false) => div().absolute().top(relative(0.5)).mt(px(-SPLIT_HANDLE_LEN / 2.0)).h(px(SPLIT_HANDLE_LEN)).left(relative(ra)).ml(px(-SPLIT_LINE_W / 2.0)).w(px(SPLIT_LINE_W)),
+            (Dir::V, true) => div().absolute().top(px(2.0)).bottom(px(2.0)).left(relative(ra)).ml(px(-SPLIT_LINE_W / 2.0)).w(px(SPLIT_LINE_W)),
+            (Dir::H, false) => div().absolute().left(relative(0.5)).ml(px(-SPLIT_HANDLE_LEN / 2.0)).w(px(SPLIT_HANDLE_LEN)).top(relative(ra)).mt(px(-SPLIT_LINE_W / 2.0)).h(px(SPLIT_LINE_W)),
+            (Dir::H, true) => div().absolute().left(px(2.0)).right(px(2.0)).top(relative(ra)).mt(px(-SPLIT_LINE_W / 2.0)).h(px(SPLIT_LINE_W)),
         }
-        .when_some(line_color, |d, c| d.bg(c));
+        .rounded_full()
+        .when(hot, |d| d.bg(theme.accent.opacity(if dragging { 0.9 } else { 0.6 })));
         // 抓取盒：左右分时 10px 宽、从标签条下面开始（TS 里标签条 z-index 高过分割线，标签条那一截点不到分割线）；
         // 上下分时只有边界上方 5px（下方 5px 被下面 pane 的标签条盖住，同 TS）
         let half = (HIT_PX / 2.0) as f32;
@@ -1437,43 +1442,53 @@ fn render_status_icon(st: crate::sidebar::groups::RunState, theme: &Theme) -> An
 /// 卡片外圈光晕向外扩散并淡掉、右下角提示 ⌥⌘N。全是一次性动画，只在 `FLASH_MS` 内逐帧重绘，结束后零开销。
 /// 图标放在固定大小的格子里，弹出时只变字号，不引起卡片尺寸抖动
 fn render_flash(f: &Flash, theme: &Theme) -> AnyElement {
-    const ICON_PX: f32 = 46.0;
-    const ICON_BOX: f32 = 62.0;
+    const ICON_PX: f32 = 30.0;
+    const TILE: f32 = 56.0;
     let ms = Duration::from_millis(flash::FLASH_MS);
     let key = |what: &str| SharedString::from(format!("flash-{what}-{}", f.seq));
     let (accent, shadow_c) = (theme.accent, theme.var("--shadow-strong"));
+    // The drop-point card (#349): a soft card on the chrome colour with a tinted icon tile on the left, the pane's name and its
+    // shortcut on the right. It used to be a solid accent pill; the accent now only lives in the glow and the pane outline.
+    let tint = theme.ansi[flash::GLYPH_ANSI[f.number.unwrap_or(1).clamp(1, 9) - 1]];
 
     let label = div()
         .min_w_0()
         .flex()
         .flex_col()
+        .gap(px(2.0))
         .child(div().truncate().text_size(px(15.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child(f.name.clone()))
-        .when_some(f.number, |d, n| d.child(div().text_size(px(10.5)).line_height(px(14.0)).opacity(0.75).child(format!("⌥⌘{n}"))));
+        .when_some(f.number, |d, n| d.child(div().text_size(px(11.0)).line_height(px(14.0)).text_color(theme.fg_muted).child(format!("⌥⌘{n}"))));
 
     let card = div()
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(12.0))
         .max_w(relative(0.8))
-        .pl(px(12.0))
+        .pl(px(10.0))
         .pr(px(20.0))
         .py(px(10.0))
-        .rounded(px(26.0))
-        .bg(accent)
-        .text_color(theme.accent_fg)
+        .rounded(px(22.0))
+        .bg(theme.bg_soft)
+        .border_1()
+        .border_color(theme.border_strong)
+        .text_color(theme.fg)
         .when_some(f.icon, |d, icon| {
-            d.child(
-                div()
-                    .flex_none()
-                    .size(px(ICON_BOX))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().child(icon).with_animation(key("icon"), Animation::new(ms), |d, t| {
-                        let px_size = ICON_PX * flash::punch_scale(t);
+            let glyph = flash::glyph_asset(icon);
+            let tile_tint = if glyph.is_some() { tint } else { accent };
+            let icon_el = match glyph {
+                Some(path) => div()
+                    .child(svg().path(path).size_full().text_color(tint))
+                    .with_animation(key("icon"), Animation::new(ms), |d, t| d.size(px(ICON_PX * flash::punch_scale(t))).opacity((t / 0.12).min(1.0)))
+                    .into_any_element(),
+                None => div()
+                    .child(icon)
+                    .with_animation(key("icon"), Animation::new(ms), |d, t| {
+                        let px_size = (ICON_PX + 10.0) * flash::punch_scale(t);
                         d.text_size(px(px_size)).line_height(px(px_size)).opacity((t / 0.12).min(1.0))
-                    })),
-            )
+                    })
+                    .into_any_element(),
+            };
+            d.child(div().flex_none().size(px(TILE)).rounded(px(16.0)).bg(tile_tint.opacity(0.18)).flex().items_center().justify_center().child(icon_el))
         })
         .child(label)
         .with_animation(key("card"), Animation::new(ms), move |d, t| {
