@@ -845,12 +845,8 @@ impl WorkspaceView {
         let ratio = s.ratio;
         let attach = |el: gpui::Stateful<gpui::Div>, tag: &str, cx: &mut Context<Self>| {
             let (id1, id2, id3) = (id.clone(), id.clone(), id.clone());
-            let is_chip = tag == "chip";
+            let _ = tag;
             el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                // The drawn handle is the pointer while the real pointer is over it: hide the system one so they do not stack
-                if is_chip {
-                    crate::cursor::set_hidden(*hovered);
-                }
                 let next = if *hovered { Some(id1.clone()) } else { None };
                 if *hovered || this.hover_split.as_deref() == Some(id1.as_str()) {
                     this.hover_split = next;
@@ -873,9 +869,6 @@ impl WorkspaceView {
         };
         let handle = attach(handle.id(SharedString::from(format!("resizer-{id}"))), "bar", cx);
         let (fg, accent, bg_soft, border) = (theme.fg, theme.accent, theme.bg_soft, theme.border_strong);
-        if !hot {
-            crate::cursor::set_hidden(false); // the handle is gone: never leave the system pointer hidden
-        }
         let chip = hot.then(|| {
             let el = chip
                 .id(SharedString::from(format!("resizer-chip-{id}")))
@@ -1603,9 +1596,6 @@ impl Render for WorkspaceView {
         self.shutdown_tabs(&dead, cx);
         self.tab_scroll.retain(|cid, _| find_container(&ws.root, cid).is_some());
         self.sync_focus(window, cx);
-        if !window.is_window_active() {
-            crate::cursor::set_hidden(false); // switching away must give the pointer back
-        }
         let size = self.size.clone();
         div()
             .id("workspace")
