@@ -121,6 +121,9 @@ pub struct WorkspaceView {
     size: Rc<Cell<Size<Pixels>>>,
     split_drag: Option<SplitDragStart>,
     hover_split: Option<String>,
+    /// The floating resize handle has its own hover: the pointer going from the thin grab strip onto the handle fires the strip's
+    /// "left" and the handle's "entered" in an unspecified order, so one shared flag could end up cleared and make the handle blink
+    hover_split_chip: Option<String>,
     /// 拖到哪个 pane 的哪一侧（落点浮层）
     hover_drop: Option<(String, Dir, Side)>,
     /// 标签拖到哪个 container 的第几个位置（插入线）
@@ -166,6 +169,7 @@ impl WorkspaceView {
             size: Rc::new(Cell::new(Size { width: px(1000.0), height: px(600.0) })),
             split_drag: None,
             hover_split: None,
+            hover_split_chip: None,
             hover_drop: None,
             tab_drop: None,
             dragging_tab: None,
@@ -817,7 +821,7 @@ impl WorkspaceView {
         let theme = cx.theme().clone();
         let id = split_id(s);
         let (ra, rb) = (s.ratio as f32, 1.0 - s.ratio as f32);
-        let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
+        let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.hover_split_chip.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
         // The gap between two cards is the divider (#348). Nothing is drawn at rest. Hovering it floats a resize handle (two arrows
         // around a rounded grip) in the middle of the split; while dragging, the handle turns accent-coloured and the two sides are
@@ -847,13 +851,14 @@ impl WorkspaceView {
             let (id1, id2, id3) = (id.clone(), id.clone(), id.clone());
             let is_chip = tag == "chip";
             el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                // The drawn handle is the pointer while the real pointer is over it: hide the system one so they do not stack
                 if is_chip {
-                    crate::cursor::set_hidden(*hovered);
-                }
-                let next = if *hovered { Some(id1.clone()) } else { None };
-                if *hovered || this.hover_split.as_deref() == Some(id1.as_str()) {
-                    this.hover_split = next;
+                    // (the system pointer is hidden / shown in one place, `render`, from this flag)
+                    if *hovered || this.hover_split_chip.as_deref() == Some(id1.as_str()) {
+                        this.hover_split_chip = hovered.then(|| id1.clone());
+                        cx.notify();
+                    }
+                } else if *hovered || this.hover_split.as_deref() == Some(id1.as_str()) {
+                    this.hover_split = hovered.then(|| id1.clone());
                     cx.notify();
                 }
             }))
@@ -873,9 +878,6 @@ impl WorkspaceView {
         };
         let handle = attach(handle.id(SharedString::from(format!("resizer-{id}"))), "bar", cx);
         let (fg, accent, bg_soft, border) = (theme.fg, theme.accent, theme.bg_soft, theme.border_strong);
-        if !hot {
-            crate::cursor::set_hidden(false); // the handle is gone: never leave the system pointer hidden
-        }
         let chip = hot.then(|| {
             let el = chip
                 .id(SharedString::from(format!("resizer-chip-{id}")))
@@ -1603,9 +1605,10 @@ impl Render for WorkspaceView {
         self.shutdown_tabs(&dead, cx);
         self.tab_scroll.retain(|cid, _| find_container(&ws.root, cid).is_some());
         self.sync_focus(window, cx);
-        if !window.is_window_active() {
-            crate::cursor::set_hidden(false); // switching away must give the pointer back
-        }
+        // The drawn resize handle is the pointer while the real pointer is over it: hide the system one so the two do not stack. Decided
+        // here, once per frame from the one flag, so several splits can never undo each other; a window that is not active, or a handle
+        // that is gone, always gives the pointer back.
+        crate::cursor::set_hidden(self.hover_split_chip.is_some() && window.is_window_active());
         let size = self.size.clone();
         div()
             .id("workspace")
