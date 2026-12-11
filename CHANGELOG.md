@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-12-12
+
+### Changed
+
+- The button at the top of the sidebar that opens the display options (and Settings) now shows a gear instead of sliders (#347)
+
+### Removed
+
+- The collapsed-sidebar capsule that arrived in 0.2.34 is gone again: collapsing the sidebar leaves the whole window to the terminals, as before (#347)
+
 ## [0.2.34] - 2026-12-11
 
 ### Changed

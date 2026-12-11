@@ -211,8 +211,6 @@ impl Render for Root {
                     .min_h_0()
                     .w_full()
                     .when(!collapsed, |d| d.child(self.sidebar.clone()))
-                    // Collapsed: keep a narrow strip with the capsule rail instead of losing the whole column (#347)
-                    .when(collapsed, |d| d.child(crate::rail::render(&theme, &self.workspace)))
                     .child(div().flex_1().min_w_0().h_full().child(self.workspace.clone())),
             )
             // E 通知：⌘I 抽屉 + 窗口闪一下（deferred 浮层）

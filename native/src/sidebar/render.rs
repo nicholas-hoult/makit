@@ -439,7 +439,7 @@ impl SidebarView {
                     .hover(|s| s.bg(t.bg_hover))
                     .when(open, |d| d.bg(t.bg_hover))
                     .tooltip(tip(tr!("sidebar.tooltip.options")))
-                    .child(svg().path("icons/sidebar-options.svg").size(px(14.)).text_color(if changed { t.var("--accent-text") } else { t.fg_muted }))
+                    .child(svg().path("icons/sidebar-gear.svg").size(px(14.)).text_color(if changed { t.var("--accent-text") } else { t.fg_muted }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
