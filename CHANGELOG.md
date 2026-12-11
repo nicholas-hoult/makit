@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Tabs are rounder and softer: the active tab is a raised pill (a light card on light themes, a lifted tint on dark ones), inactive tabs light up on hover, and the close button only shows on the active or hovered tab. Tabs have a little space between them, and the active tab of a pane that is not focused is dimmed (#348)
+- Tabs are rounder and softer: the active tab is a raised pill (a light card on light themes, a lifted tint on dark ones), inactive tabs light up on hover, and the close button only shows on the active or hovered tab. Tabs sit 4 px inside the strip on every side, with the same space between them, and the active tab of a pane that is not focused is dimmed (#348)
 - Top/bottom splits now draw the same 1px divider as left/right ones (#348)
 
 ## [0.2.35] - 2026-12-12

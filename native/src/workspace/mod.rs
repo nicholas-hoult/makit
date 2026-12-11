@@ -62,7 +62,10 @@ use model::{
 use splitter::{drag_ratio, PaneResizing, HIT_PX};
 
 /// 标签条高度（`.container-tab-bar { flex: 0 0 28px }`）
-pub const TAB_BAR_H: f32 = 28.0;
+/// Tab strip height. 32 = the titlebar height; the tab pills sit TAB_INSET inside it on every side (#348)
+pub const TAB_BAR_H: f32 = 32.0;
+/// Space between a tab pill and the strip's edges, and between neighbouring pills (the same number on purpose)
+pub const TAB_INSET: f32 = 4.0;
 
 struct Term {
     view: Entity<TerminalView>,
@@ -971,8 +974,8 @@ impl WorkspaceView {
                     .flex_none()
                     .items_center()
                     .h_full()
-                    .px(px(2.0))
-                    .py(px(3.0))
+                    .px(px(TAB_INSET / 2.0))
+                    .py(px(TAB_INSET))
                     .cursor_pointer()
                     .when(dragging, |d| d.opacity(0.4))
                     .when(before, |d| d.child(marker(div()).left(px(-1.0))))
@@ -986,14 +989,22 @@ impl WorkspaceView {
                             .gap(px(5.0))
                             .px(px(10.0))
                             .h_full()
-                            .rounded(px(7.0))
+                            .rounded(px(8.0))
                             .text_size(px(12.0))
                             .whitespace_nowrap()
                             // Active = a raised pill: a soft card with a shadow on light themes, a lifted tint on dark ones
                             // (same recipe as the open session in the sidebar). Inactive tabs are plain until hovered.
                             .when(active, |d| {
                                 let d = d.text_color(if accent_top { theme.fg } else { theme.fg_muted }).font_weight(FontWeight::MEDIUM);
-                                if theme.light { d.bg(theme.bg).shadow_sm() } else { d.bg(theme.bg_active) }
+                                // Focus is shown by colour, not a line: the active tab of the focused pane gets a soft accent tint,
+                                // the active tab of any other pane stays neutral.
+                                if accent_top {
+                                    d.bg(theme.accent.opacity(if theme.light { 0.16 } else { 0.22 }))
+                                } else if theme.light {
+                                    d.bg(theme.bg).shadow_sm()
+                                } else {
+                                    d.bg(theme.bg_active)
+                                }
                             })
                             .when(!active, |d| d.text_color(theme.fg_muted).hover(|s| s.bg(theme.bg_hover).text_color(theme.fg)))
                             .child({
@@ -1161,7 +1172,7 @@ impl WorkspaceView {
             .flex_none()
             .gap(px(6.0))
             .h(px(TAB_BAR_H))
-            .pr(px(4.0))
+            .pr(px(TAB_INSET))
             .overflow_hidden()
             .bg(theme.bg_soft)
             .child(
@@ -1171,7 +1182,7 @@ impl WorkspaceView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .pl(px(4.0))
+                    .pl(px(TAB_INSET / 2.0))
                     .overflow_x_scroll()
                     .track_scroll(&handle)
                     .children(tabs),
