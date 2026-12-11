@@ -63,13 +63,18 @@ CI 的「Verify signing and notarization」步骤对每个 .dmg 做同样的检�
 
 1. 改版本号：`native/Cargo.toml`、`core/Cargo.toml`（两处保持一致），更新 `CHANGELOG.md`（英文，Release 说明从它生成）和 `CHANGELOG.zh-CN.md`（中文，CI 会附在英文后面）
 2. 跑测试：`cargo test --manifest-path native/Cargo.toml`
-3. 提交并**先推送 main**，再打 tag 并推送 tag。只推 tag、不推 main 时，GitHub 上的 `main` 不会更新，Cloudflare Pages 官网（跟 `main` 走）也不会跟上：
+3. 提交并**先把 `main` 和 `master` 一起推到 GitHub**，再打 tag 并推送 tag。GitHub 的默认分支是 `main`（README、官网都跟它走），本地开发用 `master`，两边必须始终指向同一个提交；只推 tag、不推 `main` 时，GitHub 上看到的 README 和官网都是旧的（2026-12-11 踩过：一直推的是 `master`，`main` 落后 45 个提交，用户看到的全是旧图）：
 
    ```bash
-   git push origin main
+   # 在要发布的那个提交上（通常是 master 的最新提交）：
+   git push github HEAD:main HEAD:master     # GitHub：默认分支 main 和镜像的 master，一条命令同一个提交
+   git push origin HEAD:master               # Gitee
    git tag v0.1.1
+   git push github v0.1.1
    git push origin v0.1.1
    ```
+
+   这两个分支只做快进。`sync-site-changelog.yml` 会往 `main` 推更新日志提交，所以推之前先 `git fetch github`，`main` 如果比 `master` 多了提交，先合进来再推，别强制推。
 
 4. `.github/workflows/release.yml` 先查官网更新日志（`site/changelog`、`site/en/changelog`）是否跟上了已发布的 Release——落后（通常是上一次忘了第 6 步）就直接失败，不会继续；查过之后在 macOS 上跑测试、打通用包和 .dmg，测试通过后**直接发布** Release（说明取自 CHANGELOG；测试或打包失败不会发布）
 5. 发布后在 Releases 页下载 .dmg 装一遍确认；有问题可以在页面上编辑说明或设为预发布
@@ -79,7 +84,7 @@ CI 的「Verify signing and notarization」步骤对每个 .dmg 做同样的检�
    python3 scripts/render-site-changelog.py
    ```
 
-   确认 `git diff --stat site/changelog site/en/changelog` 只多了这个新版本，提交并推送到 **main**（不要只推 tag）。漏了这一步，下次发版会被第 4 步的检查挡住（检查读的是 GitHub 上 `main` / 该 tag 提交里的已提交页面）。
+   确认 `git diff --stat site/changelog site/en/changelog` 只多了这个新版本，提交并推送到 **`main` 和 `master`**（同第 3 步，不要只推 tag）。漏了这一步，下次发版会被第 4 步的检查挡住：它在**那个 tag 指向的提交**里重新生成日志页再对比，所以日志同步提交必须在下一个 tag **之前**就在 `main` 上，并且被那个 tag 包含。已经打了 tag 才发现没同步时，这个 tag 要挪到同步提交之后（先确认它还没生成 Release），不要跳版本号。
 
 第一次建议先在 Actions 页用 `workflow_dispatch` 手动试跑，确认构建能过，再打 tag。
 
