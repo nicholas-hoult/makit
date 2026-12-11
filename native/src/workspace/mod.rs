@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     canvas, div, point, prelude::*, relative, svg, Animation, AnimationExt, AnyElement, App, BoxShadow, ClickEvent, Context,
     DragMoveEvent, Empty, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight, MouseButton,
-    MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Size, Subscription, WeakEntity, Window,
+    MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Size, Subscription, Transformation, WeakEntity, Window,
 };
 use crate::ui_scale::px;
 
@@ -64,6 +64,9 @@ use splitter::{drag_ratio, PaneResizing, HIT_PX};
 /// 标签条高度（`.container-tab-bar { flex: 0 0 28px }`）
 /// Tab strip height. 32 = the titlebar height; the tab pills sit TAB_INSET inside it on every side (#348)
 pub const TAB_BAR_H: f32 = 32.0;
+/// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
+pub const PANE_GAP: f32 = 6.0;
+pub const PANE_RADIUS: f32 = 8.0;
 /// Space between a tab pill and the strip's edges, and between neighbouring pills (the same number on purpose)
 pub const TAB_INSET: f32 = 4.0;
 
@@ -811,19 +814,19 @@ impl WorkspaceView {
         let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
         // 可见的线画在边界「前一个」pane 那一侧 1px（App.css `.pane-resizer-v::before` 的 translateX(-100%)）；
-        // Both directions draw the same 1px divider (#348); before, top/bottom splits relied on the tab bar's shade alone.
-        // hover / drag lights it up in the accent colour
-        let line_color = if hot { Some(theme.accent) } else { Some(theme.divider) };
+        // Cards are separated by their gap (#348), so nothing is drawn at rest; hover / drag lights up a 2px accent line
+        // centred in the gap
+        let line_color = if hot { Some(theme.accent) } else { None };
         let line = match dir {
-            Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-1.0)).w(px(1.0)),
-            Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-1.0)).h(px(1.0)),
+            Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-1.0)).w(px(2.0)),
+            Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-1.0)).h(px(2.0)),
         }
         .when_some(line_color, |d, c| d.bg(c));
         // 抓取盒：左右分时 10px 宽、从标签条下面开始（TS 里标签条 z-index 高过分割线，标签条那一截点不到分割线）；
         // 上下分时只有边界上方 5px（下方 5px 被下面 pane 的标签条盖住，同 TS）
         let half = (HIT_PX / 2.0) as f32;
         let handle = match dir {
-            Dir::V => div().absolute().top(px(TAB_BAR_H)).bottom_0().left(relative(ra)).ml(px(-half)).w(px(HIT_PX as f32)).cursor_ew_resize(),
+            Dir::V => div().absolute().top(px(TAB_BAR_H + PANE_GAP / 2.0)).bottom_0().left(relative(ra)).ml(px(-half)).w(px(HIT_PX as f32)).cursor_ew_resize(),
             Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-half)).h(px(half)).cursor_ns_resize(),
         };
         let (id1, id2, id3) = (id.clone(), id.clone(), id.clone());
@@ -910,20 +913,42 @@ impl WorkspaceView {
         let body = self.render_body(c, &theme, window, cx);
         let cid = c.id.clone();
         let (rects, rect_id) = (self.pane_bounds.clone(), c.id.clone());
-        div()
-            .id(SharedString::from(format!("pane-{}", c.id)))
-            .child(canvas(move |b, _, _| { rects.borrow_mut().insert(rect_id, b); }, |_, _, _, _| {}).absolute().size_full())
+        // The visible pane is a rounded card (tab strip + body) inside a padded box: the padding of two neighbours adds up to the
+        // gap. GPUI cannot clip children to a rounded rect, so the four corners are covered by small gap-coloured shapes.
+        let gap_color = theme.bg_soft;
+        let corner = move |rot: f32, d: gpui::Div| {
+            d.child(
+                svg()
+                    .path("icons/pane-corner.svg")
+                    .size(px(PANE_RADIUS))
+                    .text_color(gap_color)
+                    .with_transformation(Transformation::rotate(gpui::radians(rot * std::f32::consts::FRAC_PI_2))),
+            )
+        };
+        let card = div()
             .relative()
             .flex()
             .flex_col()
             .size_full()
-            .group(SharedString::from(format!("pane-{}", c.id)))
+            .rounded(px(PANE_RADIUS))
+            .bg(theme.bg)
+            .child(canvas(move |b, _, _| { rects.borrow_mut().insert(rect_id, b); }, |_, _, _, _| {}).absolute().size_full())
             .child(tab_bar)
             .child(body)
+            .when_some(self.flash.as_ref().filter(|f| f.container_id == c.id), |d, f| d.child(render_flash(f, &theme)))
+            .child(corner(0.0, div().absolute().top_0().left_0()))
+            .child(corner(1.0, div().absolute().top_0().right_0()))
+            .child(corner(2.0, div().absolute().bottom_0().right_0()))
+            .child(corner(3.0, div().absolute().bottom_0().left_0()));
+        div()
+            .id(SharedString::from(format!("pane-{}", c.id)))
+            .size_full()
+            .p(px(PANE_GAP / 2.0))
+            .group(SharedString::from(format!("pane-{}", c.id)))
+            .child(card)
             .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 this.set_active(&cid, cx);
             }))
-            .when_some(self.flash.as_ref().filter(|f| f.container_id == c.id), |d, f| d.child(render_flash(f, &theme)))
             .into_any_element()
     }
 
@@ -1000,13 +1025,11 @@ impl WorkspaceView {
                                 // the active tab of any other pane stays neutral.
                                 if accent_top {
                                     d.bg(theme.accent.opacity(if theme.light { 0.16 } else { 0.22 }))
-                                } else if theme.light {
-                                    d.bg(theme.bg).shadow_sm()
                                 } else {
-                                    d.bg(theme.bg_active)
+                                    d.bg(theme.bg_soft)
                                 }
                             })
-                            .when(!active, |d| d.text_color(theme.fg_muted).hover(|s| s.bg(theme.bg_hover).text_color(theme.fg)))
+                            .when(!active, |d| d.text_color(theme.fg_muted).hover(|s| s.bg(theme.fg.opacity(0.07)).text_color(theme.fg)))
                             .child({
                                 let (cid, tid) = (cid.clone(), tid.clone());
                                 div()
@@ -1035,7 +1058,7 @@ impl WorkspaceView {
                                 let (cid, tid) = (cid.clone(), tid.clone());
                                 // The close button is a small round target. Inactive tabs show it only while hovered, which keeps
                                 // a row of tabs calm; the space is always reserved so hovering never shifts the title.
-                                let hover_bg = theme.bg_hover;
+                                let hover_bg = theme.fg.opacity(0.12);
                                 div()
                                     .id(SharedString::from(format!("tab-close-{}", t.id)))
                                     .flex()
@@ -1174,7 +1197,7 @@ impl WorkspaceView {
             .h(px(TAB_BAR_H))
             .pr(px(TAB_INSET))
             .overflow_hidden()
-            .bg(theme.bg_soft)
+            .bg(theme.bg)
             .child(
                 div()
                     .id(SharedString::from(format!("tabs-{}", c.id)))
@@ -1527,7 +1550,8 @@ impl Render for WorkspaceView {
             }))
             .relative()
             .size_full()
-            .bg(cx.theme().bg)
+            .p(px(PANE_GAP / 2.0))
+            .bg(cx.theme().bg_soft)
             .child(canvas(move |b, _, _| size.set(b.size), |_, _, _, _| {}).absolute().size_full())
             .child(content)
     }

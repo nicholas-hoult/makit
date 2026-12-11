@@ -94,13 +94,12 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
                 .flex_none()
                 .h_full()
                 .w(if collapsed { px(TRAFFIC_LIGHTS_W) } else { gpui::px(sidebar_w) })
-                .when(!collapsed, |d| d.bg(t.bg_soft).border_r_1().border_color(t.divider))
-                .when(collapsed, |d| d.bg(t.bg)),
+                .bg(t.bg_soft),
         )
         .when(!collapsed, |d| d.child(div().flex_none().w(px(2.0)).h_full().when(hot, |d| d.bg(t.accent))))
         // 工作区段：标题居中
         .child(
-            div().flex_1().min_w_0().h_full().flex().items_center().justify_center().bg(t.bg).child(
+            div().flex_1().min_w_0().h_full().flex().items_center().justify_center().bg(t.bg_soft).child(
                 div()
                     .px(px(12.0))
                     .max_w_full()

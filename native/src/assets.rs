@@ -33,6 +33,8 @@ const FILES: &[(&str, &[u8])] = &[
     asset!("icons/status-stopped.svg"),
     asset!("icons/tab-pin.svg"),
     asset!("icons/sidebar-gear.svg"),
+    // pane card corners (#348)
+    asset!("icons/pane-corner.svg"),
     asset!("icons/sidebar-expand-all.svg"),
     asset!("icons/sidebar-collapse-all.svg"),
     // 组 / 项目头的折叠箭头：TS 版是字符 › 转 90°，GPUI 转不了文字，照 › 的字形画成可旋转的 SVG

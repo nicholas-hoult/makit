@@ -583,8 +583,6 @@ impl Render for SidebarView {
             .flex_col()
             .overflow_hidden()
             .bg(theme.bg_soft)
-            .border_r_1()
-            .border_color(theme.divider)
             .child(self.render_header(&theme, cx))
             .child(body)
             .children(popups);

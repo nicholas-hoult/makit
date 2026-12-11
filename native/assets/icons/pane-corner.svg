@@ -1,0 +1,3 @@
+<!-- Pane cards (#348): the area of an 8x8 square that lies outside a circle of radius 8 centred on the opposite corner. Painted in the
+     gap colour over each corner of a pane to give it rounded corners (GPUI cannot clip children to a rounded rect). Rotated for the other corners. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8" fill="currentColor"><path d="M0 0H8A8 8 0 0 0 0 8Z"/></svg>
