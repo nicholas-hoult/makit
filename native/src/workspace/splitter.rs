@@ -35,14 +35,16 @@ impl gpui::Global for PaneResizing {}
 
 #[cfg(test)]
 mod tests {
-    /// The grab handle is drawn inside the gap between two cards (#348). If it were thicker than the gap it would paint over the cards
-    /// (on screen: a fat accent bar eating into the terminal text), and if it were thinner than the hit area it would feel hard to find.
+    /// Split highlight (#348): hovering must be quieter than dragging, and none of it may be near opaque: a strong tint would hide the
+    /// card edges it points at, and a wash over the terminals above ~10% starts to change how the text reads.
     #[test]
-    fn split_handle_fits_inside_the_gap() {
-        use crate::workspace::{PANE_GAP, SPLIT_HANDLE_LEN, SPLIT_LINE_W};
-        assert!(SPLIT_LINE_W <= PANE_GAP, "handle {SPLIT_LINE_W} px must fit the {PANE_GAP} px gap");
-        assert!(SPLIT_HANDLE_LEN >= 24.0, "a handle shorter than that is hard to see");
+    fn split_highlight_grows_from_hover_to_drag() {
+        use crate::workspace::{SPLIT_BAND_DRAG, SPLIT_BAND_HOVER, SPLIT_TINT};
+        assert!(SPLIT_BAND_HOVER > 0.05 && SPLIT_BAND_HOVER < SPLIT_BAND_DRAG);
+        assert!(SPLIT_BAND_DRAG <= 0.5);
+        assert!(SPLIT_TINT > 0.0 && SPLIT_TINT <= 0.1);
     }
+
 
     use super::*;
 

@@ -67,9 +67,10 @@ pub const TAB_BAR_H: f32 = 32.0;
 /// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
 pub const PANE_GAP: f32 = 6.0;
 pub const PANE_RADIUS: f32 = 8.0;
-/// Split grab handle: thickness (fits inside the gap) and, while only hovering, its length (#348)
-pub(crate) const SPLIT_LINE_W: f32 = 4.0;
-pub(crate) const SPLIT_HANDLE_LEN: f32 = 56.0;
+/// Split highlight (#348): opacity of the accent tint over the gap while hovering / dragging, and of the wash over the two sides
+pub(crate) const SPLIT_BAND_HOVER: f32 = 0.14;
+pub(crate) const SPLIT_BAND_DRAG: f32 = 0.32;
+pub(crate) const SPLIT_TINT: f32 = 0.07;
 /// Space between a tab pill and the strip's edges, and between neighbouring pills (the same number on purpose)
 pub const TAB_INSET: f32 = 4.0;
 
@@ -816,17 +817,24 @@ impl WorkspaceView {
         let (ra, rb) = (s.ratio as f32, 1.0 - s.ratio as f32);
         let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
-        // The gap between two cards is the divider (#348). Hovering it shows a short rounded grab handle centred in the gap; once
-        // the drag starts it stretches into a full-length rounded line, so you can see exactly where the cards will be cut.
+        // The gap between two cards is the divider (#348). No crisp lines (they looked ugly): hovering lays a faint tint over the gap;
+        // while dragging, the two sides are washed with a light accent tint like picked-up cards and the gap glows softly.
         let dragging = self.split_drag.as_ref().is_some_and(|d| d.id == id);
-        let line = match (dir, dragging) {
-            (Dir::V, false) => div().absolute().top(relative(0.5)).mt(px(-SPLIT_HANDLE_LEN / 2.0)).h(px(SPLIT_HANDLE_LEN)).left(relative(ra)).ml(px(-SPLIT_LINE_W / 2.0)).w(px(SPLIT_LINE_W)),
-            (Dir::V, true) => div().absolute().top(px(2.0)).bottom(px(2.0)).left(relative(ra)).ml(px(-SPLIT_LINE_W / 2.0)).w(px(SPLIT_LINE_W)),
-            (Dir::H, false) => div().absolute().left(relative(0.5)).ml(px(-SPLIT_HANDLE_LEN / 2.0)).w(px(SPLIT_HANDLE_LEN)).top(relative(ra)).mt(px(-SPLIT_LINE_W / 2.0)).h(px(SPLIT_LINE_W)),
-            (Dir::H, true) => div().absolute().left(px(2.0)).right(px(2.0)).top(relative(ra)).mt(px(-SPLIT_LINE_W / 2.0)).h(px(SPLIT_LINE_W)),
+        let band = match dir {
+            Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-PANE_GAP / 2.0)).w(px(PANE_GAP)),
+            Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-PANE_GAP / 2.0)).h(px(PANE_GAP)),
         }
-        .rounded_full()
-        .when(hot, |d| d.bg(theme.accent.opacity(if dragging { 0.9 } else { 0.6 })));
+        .rounded(px(PANE_GAP / 2.0))
+        .when(hot, |d| d.bg(theme.accent.opacity(if dragging { SPLIT_BAND_DRAG } else { SPLIT_BAND_HOVER })))
+        .when(dragging, |d| {
+            d.shadow(vec![BoxShadow { color: theme.accent.opacity(0.35), offset: point(px(0.0), px(0.0)), blur_radius: px(16.0), spread_radius: px(1.0) }])
+        });
+        // A wash over one side of the split (a card, or a whole group of cards), flush with the card edges
+        let wash = |wrap: gpui::Div| wrap.p(px(PANE_GAP / 2.0)).child(div().size_full().rounded(px(PANE_RADIUS)).bg(theme.accent.opacity(SPLIT_TINT)));
+        let outlines = dragging.then(|| match dir {
+            Dir::V => (wash(div().absolute().top_0().left_0().h_full().w(relative(ra))), wash(div().absolute().top_0().right_0().h_full().w(relative(rb)))),
+            Dir::H => (wash(div().absolute().top_0().left_0().w_full().h(relative(ra))), wash(div().absolute().bottom_0().left_0().w_full().h(relative(rb)))),
+        });
         // 抓取盒：左右分时 10px 宽、从标签条下面开始（TS 里标签条 z-index 高过分割线，标签条那一截点不到分割线）；
         // 上下分时只有边界上方 5px（下方 5px 被下面 pane 的标签条盖住，同 TS）
         let half = (HIT_PX / 2.0) as f32;
@@ -890,7 +898,8 @@ impl WorkspaceView {
                 .child(div().w_full().h(relative(ra)).min_h_0().overflow_hidden().child(a))
                 .child(div().w_full().h(relative(rb)).min_h_0().overflow_hidden().child(b)),
         }
-        .when(!maximized, |d| d.child(line).child(handle))
+        .when(!maximized, |d| d.child(band).child(handle))
+        .when_some(outlines, |d, (a, b)| d.child(a).child(b))
         .into_any_element()
     }
 
