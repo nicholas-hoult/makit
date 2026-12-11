@@ -35,13 +35,13 @@ impl gpui::Global for PaneResizing {}
 
 #[cfg(test)]
 mod tests {
-    /// Split highlight (#348): hovering must be quieter than dragging, and none of it may be near opaque: a strong tint would hide the
-    /// card edges it points at, and a wash over the terminals above ~10% starts to change how the text reads.
+    /// Split drag feedback (#348, #349): the accent line must fit inside the gap between the cards (a wider one would paint over the
+    /// terminals), stay thin enough to look like a line, and the wash over the two sides faint (above ~10% it changes how text reads).
     #[test]
-    fn split_highlight_grows_from_hover_to_drag() {
-        use crate::workspace::{SPLIT_BAND_DRAG, SPLIT_BAND_HOVER, SPLIT_TINT};
-        assert!(SPLIT_BAND_HOVER > 0.05 && SPLIT_BAND_HOVER < SPLIT_BAND_DRAG);
-        assert!(SPLIT_BAND_DRAG <= 0.5);
+    fn split_line_fits_the_gap_and_the_wash_is_faint() {
+        use crate::workspace::{PANE_GAP, SPLIT_LINE_OPACITY, SPLIT_LINE_W, SPLIT_TINT};
+        assert!(SPLIT_LINE_W >= 1.5 && SPLIT_LINE_W < PANE_GAP);
+        assert!(SPLIT_LINE_OPACITY > 0.5 && SPLIT_LINE_OPACITY <= 1.0);
         assert!(SPLIT_TINT > 0.0 && SPLIT_TINT <= 0.1);
     }
 

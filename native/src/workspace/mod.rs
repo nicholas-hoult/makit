@@ -68,8 +68,8 @@ pub const TAB_BAR_H: f32 = 32.0;
 pub const PANE_GAP: f32 = 6.0;
 pub const PANE_RADIUS: f32 = 8.0;
 /// Split highlight (#348): opacity of the accent tint over the gap while hovering / dragging, and of the wash over the two sides
-pub(crate) const SPLIT_BAND_HOVER: f32 = 0.14;
-pub(crate) const SPLIT_BAND_DRAG: f32 = 0.32;
+pub(crate) const SPLIT_LINE_W: f32 = 2.0;
+pub(crate) const SPLIT_LINE_OPACITY: f32 = 0.9;
 pub(crate) const SPLIT_TINT: f32 = 0.07;
 /// Space between a tab pill and the strip's edges, and between neighbouring pills (the same number on purpose)
 pub const TAB_INSET: f32 = 4.0;
@@ -817,17 +817,18 @@ impl WorkspaceView {
         let (ra, rb) = (s.ratio as f32, 1.0 - s.ratio as f32);
         let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
-        // The gap between two cards is the divider (#348). No crisp lines (they looked ugly): hovering lays a faint tint over the gap;
-        // while dragging, the two sides are washed with a light accent tint like picked-up cards and the gap glows softly.
+        // The gap between two cards is the divider (#348). The drag feedback is one crisp accent line centred in the gap (the look of a
+        // native resize: a clear line next to the system's resize pointer). While dragging, the line gets a faint glow and the two sides
+        // are washed with a light accent tint, like picked-up cards.
         let dragging = self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let band = match dir {
-            Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-PANE_GAP / 2.0)).w(px(PANE_GAP)),
-            Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-PANE_GAP / 2.0)).h(px(PANE_GAP)),
+            Dir::V => div().absolute().top(px(PANE_GAP / 2.0)).bottom(px(PANE_GAP / 2.0)).left(relative(ra)).ml(px(-SPLIT_LINE_W / 2.0)).w(px(SPLIT_LINE_W)),
+            Dir::H => div().absolute().left(px(PANE_GAP / 2.0)).right(px(PANE_GAP / 2.0)).top(relative(ra)).mt(px(-SPLIT_LINE_W / 2.0)).h(px(SPLIT_LINE_W)),
         }
-        .rounded(px(PANE_GAP / 2.0))
-        .when(hot, |d| d.bg(theme.accent.opacity(if dragging { SPLIT_BAND_DRAG } else { SPLIT_BAND_HOVER })))
+        .rounded_full()
+        .when(hot, |d| d.bg(theme.accent.opacity(SPLIT_LINE_OPACITY)))
         .when(dragging, |d| {
-            d.shadow(vec![BoxShadow { color: theme.accent.opacity(0.35), offset: point(px(0.0), px(0.0)), blur_radius: px(16.0), spread_radius: px(1.0) }])
+            d.shadow(vec![BoxShadow { color: theme.accent.opacity(0.4), offset: point(px(0.0), px(0.0)), blur_radius: px(8.0), spread_radius: px(0.0) }])
         });
         // A wash over one side of the split (a card, or a whole group of cards), flush with the card edges
         let wash = |wrap: gpui::Div| wrap.p(px(PANE_GAP / 2.0)).child(div().size_full().rounded(px(PANE_RADIUS)).bg(theme.accent.opacity(SPLIT_TINT)));
