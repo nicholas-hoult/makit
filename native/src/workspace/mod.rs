@@ -971,7 +971,7 @@ impl WorkspaceView {
                     .flex_none()
                     .items_center()
                     .h_full()
-                    .px(px(1.0))
+                    .px(px(2.0))
                     .py(px(3.0))
                     .cursor_pointer()
                     .when(dragging, |d| d.opacity(0.4))
@@ -992,14 +992,10 @@ impl WorkspaceView {
                             // Active = a raised pill: a soft card with a shadow on light themes, a lifted tint on dark ones
                             // (same recipe as the open session in the sidebar). Inactive tabs are plain until hovered.
                             .when(active, |d| {
-                                let d = d.text_color(theme.fg).font_weight(FontWeight::MEDIUM);
+                                let d = d.text_color(if accent_top { theme.fg } else { theme.fg_muted }).font_weight(FontWeight::MEDIUM);
                                 if theme.light { d.bg(theme.bg).shadow_sm() } else { d.bg(theme.bg_active) }
                             })
                             .when(!active, |d| d.text_color(theme.fg_muted).hover(|s| s.bg(theme.bg_hover).text_color(theme.fg)))
-                            // Focus signal: a short accent bar under the title of the active tab of the focused pane
-                            .when(accent_top, |d| {
-                                d.child(div().absolute().bottom(px(1.0)).left(px(10.0)).right(px(10.0)).h(px(2.0)).rounded_full().bg(theme.accent))
-                            })
                             .child({
                                 let (cid, tid) = (cid.clone(), tid.clone());
                                 div()
@@ -1168,9 +1164,6 @@ impl WorkspaceView {
             .pr(px(4.0))
             .overflow_hidden()
             .bg(theme.bg_soft)
-            // hairline under the strip so the raised tab pills have a ground to sit on (#348)
-            .border_b_1()
-            .border_color(theme.divider)
             .child(
                 div()
                     .id(SharedString::from(format!("tabs-{}", c.id)))
