@@ -416,6 +416,7 @@
   "common.copy": "コピー",
   "terminal.menu.search_selection": "選択範囲を検索",
   "titlebar.collapse_sidebar": "サイドバーを折りたたむ (⌘B)",
+  "titlebar.expand_sidebar": "サイドバーを展開 (⌘B)",
   "workspace.new_session_label": "新しいセッション",
   "theme.import.no_plist": "plist のルートノードがありません",
   "theme.import.xml_failed": "XML を解析できませんでした",

@@ -416,6 +416,7 @@
   "common.copy": "Kopieren",
   "terminal.menu.search_selection": "Nach Auswahl suchen",
   "titlebar.collapse_sidebar": "Seitenleiste einklappen (⌘B)",
+  "titlebar.expand_sidebar": "Seitenleiste ausklappen (⌘B)",
   "workspace.new_session_label": "Neue Sitzung",
   "theme.import.no_plist": "Der Wurzelknoten der plist fehlt",
   "theme.import.xml_failed": "XML konnte nicht gelesen werden",

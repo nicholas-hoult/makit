@@ -416,6 +416,7 @@
   "common.copy": "Copy",
   "terminal.menu.search_selection": "Search for the selection",
   "titlebar.collapse_sidebar": "Collapse sidebar (⌘B)",
+  "titlebar.expand_sidebar": "Expand sidebar (⌘B)",
   "workspace.new_session_label": "New session",
   "theme.import.no_plist": "The plist root node is missing",
   "theme.import.xml_failed": "Failed to parse the XML",

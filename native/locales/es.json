@@ -416,6 +416,7 @@
   "common.copy": "Copiar",
   "terminal.menu.search_selection": "Buscar la selección",
   "titlebar.collapse_sidebar": "Contraer barra lateral (⌘B)",
+  "titlebar.expand_sidebar": "Expandir barra lateral (⌘B)",
   "workspace.new_session_label": "Nueva sesión",
   "theme.import.no_plist": "Falta el nodo raíz del plist",
   "theme.import.xml_failed": "Error al analizar el XML",

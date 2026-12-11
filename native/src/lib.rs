@@ -31,6 +31,7 @@ pub mod overlays;
 pub mod perf;
 pub mod persist;
 pub mod pulse;
+pub mod rail;
 pub mod scrollbar;
 pub mod search_index;
 pub mod selftest;

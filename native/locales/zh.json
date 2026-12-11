@@ -416,6 +416,7 @@
   "common.copy": "复制",
   "terminal.menu.search_selection": "搜索选中内容",
   "titlebar.collapse_sidebar": "折叠侧栏 (⌘B)",
+  "titlebar.expand_sidebar": "展开侧栏 (⌘B)",
   "workspace.new_session_label": "新会话",
   "theme.import.no_plist": "plist 根节点缺失",
   "theme.import.xml_failed": "XML 解析失败",

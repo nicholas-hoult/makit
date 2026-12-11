@@ -416,6 +416,7 @@
   "common.copy": "복사",
   "terminal.menu.search_selection": "선택 항목 검색",
   "titlebar.collapse_sidebar": "사이드바 접기(⌘B)",
+  "titlebar.expand_sidebar": "사이드바 펼치기(⌘B)",
   "workspace.new_session_label": "새 세션",
   "theme.import.no_plist": "plist 루트 노드가 없습니다",
   "theme.import.xml_failed": "XML을 해석하지 못했습니다",

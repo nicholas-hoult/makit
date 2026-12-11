@@ -24,6 +24,8 @@ const FILES: &[(&str, &[u8])] = &[
     asset!("icons/container-restore.svg"),
     asset!("icons/titlebar-sidebar-toggle.svg"),
     asset!("icons/titlebar-bell.svg"),
+    // collapsed-sidebar capsule rail (#347)
+    asset!("icons/rail-settings.svg"),
     // ---- B 侧栏（SessionTree.tsx）----
     // 头部两个按钮（#238 重新设计，不再照搬 TS 版的三横线和文字符号）：显示选项 = 滑块；展开 / 折叠全部 = 两个 chevron
     // state icons shared by sidebar rows and tabs (#290): one silhouette per state, see sidebar/status_icon.rs

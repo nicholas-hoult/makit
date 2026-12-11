@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.34] - 2026-12-11
+
+### Changed
+
+- Collapsing the sidebar no longer makes the whole column disappear: a narrow strip stays on the left with a rounded capsule (expand the sidebar, new terminal, search) and the settings button on its own at the bottom-left. The buttons do exactly what ⌘B, ⌘T, ⌘K and ⌘, do, and their tooltips show those shortcuts (#347)
+
 ## [0.2.33] - 2026-12-10
 
 ### Added
