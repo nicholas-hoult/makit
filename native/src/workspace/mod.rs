@@ -1473,22 +1473,34 @@ fn render_flash(f: &Flash, theme: &Theme) -> AnyElement {
         .border_color(theme.border_strong)
         .text_color(theme.fg)
         .when_some(f.icon, |d, icon| {
-            let glyph = flash::glyph_asset(icon);
-            let tile_tint = if glyph.is_some() { tint } else { accent };
-            let icon_el = match glyph {
-                Some(path) => div()
+            // Every token kind (line icon, text badge, plain text) sits in the same tinted tile
+            let icon_el = match flash::icon_kind(icon) {
+                flash::IconKind::Glyph(path) => div()
                     .child(svg().path(path).size_full().text_color(tint))
                     .with_animation(key("icon"), Animation::new(ms), |d, t| d.size(px(ICON_PX * flash::punch_scale(t))).opacity((t / 0.12).min(1.0)))
                     .into_any_element(),
-                None => div()
-                    .child(icon)
+                flash::IconKind::Text(txt) => {
+                    let base = flash::text_badge_px(flash::badge_units(&txt));
+                    div()
+                        .font(crate::overlays::style::mono_font())
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tint)
+                        .child(txt)
+                        .with_animation(key("icon"), Animation::new(ms), move |d, t| {
+                            let px_size = base * flash::punch_scale(t);
+                            d.text_size(px(px_size)).line_height(px(px_size * 1.1)).opacity((t / 0.12).min(1.0))
+                        })
+                        .into_any_element()
+                }
+                flash::IconKind::Plain(txt) => div()
+                    .child(txt)
                     .with_animation(key("icon"), Animation::new(ms), |d, t| {
                         let px_size = (ICON_PX + 10.0) * flash::punch_scale(t);
                         d.text_size(px(px_size)).line_height(px(px_size)).opacity((t / 0.12).min(1.0))
                     })
                     .into_any_element(),
             };
-            d.child(div().flex_none().size(px(TILE)).rounded(px(16.0)).bg(tile_tint.opacity(0.18)).flex().items_center().justify_center().child(icon_el))
+            d.child(div().flex_none().size(px(TILE)).rounded(px(16.0)).bg(tint.opacity(0.18)).flex().items_center().justify_center().child(icon_el))
         })
         .child(label)
         .with_animation(key("card"), Animation::new(ms), move |d, t| {

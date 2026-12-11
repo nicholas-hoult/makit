@@ -607,14 +607,19 @@ impl Render for SettingsView {
                                     } else {
                                         div().flex().flex_wrap().gap(px(8.0)).mt(px(6.0)).children(icons.iter().enumerate().map(|(i, ic)| {
                                             div()
-                                                .w(px(24.0))
+                                                .w(px(30.0))
                                                 .flex()
                                                 .flex_col()
                                                 .items_center()
                                                 .gap(px(1.0))
-                                                .child(match crate::workspace::flash::glyph_asset(ic) {
-                                                    Some(path) => div().h(px(19.0)).flex().items_center().child(svg().path(path).size(px(15.0)).text_color(theme.ansi[crate::workspace::flash::GLYPH_ANSI[i]])),
-                                                    None => div().text_size(px(17.0)).line_height(px(19.0)).child(*ic),
+                                                .child({
+                                                    use crate::workspace::flash::{icon_kind, IconKind, GLYPH_ANSI};
+                                                    let tint = theme.ansi[GLYPH_ANSI[i]];
+                                                    match icon_kind(ic) {
+                                                        IconKind::Glyph(path) => div().h(px(19.0)).flex().items_center().child(svg().path(path).size(px(16.0)).text_color(tint)),
+                                                        IconKind::Text(t) => div().h(px(19.0)).flex().items_center().font(mono_font()).font_weight(FontWeight::BOLD).text_size(px(10.0)).text_color(tint).child(t),
+                                                        IconKind::Plain(t) => div().text_size(px(17.0)).line_height(px(19.0)).child(t),
+                                                    }
                                                 })
                                                 .child(div().text_size(px(9.0)).text_color(theme.fg_muted).child((i + 1).to_string()))
                                         }))

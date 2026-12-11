@@ -17,10 +17,19 @@ pub struct PaneIconSet {
 }
 
 pub const PANE_ICON_SETS: &[PaneIconSet] = &[
-    // Nine developer-flavoured line icons (terminal, </>, branch, {}, bug, CPU, binary, regex, ⌘), drawn as SVG and tinted with the
-    // theme colours at draw time, so they look the same on every macOS version and follow the theme (#349). The earlier emoji sets
-    // are gone; a stored id that no longer exists falls back to this one. `glyph:<name>` maps to `icons/pane-glyph-<name>.svg`.
+    // Icon tokens (#349): `glyph:<name>` is a line icon, `icons/pane-glyph-<name>.svg`; `text:<chars>` is a short monospace badge
+    // (language names, status codes, commands). Both are tinted with theme colours at draw time, so they look the same on every
+    // macOS version and follow the theme. The earlier emoji sets are gone; a stored id that no longer exists falls back to the first set.
     PaneIconSet { id: "code", name: "settings.icons.set.code", icons: &["glyph:terminal", "glyph:code", "glyph:branch", "glyph:braces", "glyph:bug", "glyph:cpu", "glyph:binary", "glyph:regex", "glyph:command"] },
+    // The jokes: coffee keeps you alive, the rubber duck is the best debugger, a zombie process, rm -rf, a Friday release, "this is
+    // fine", ship it, the celebration, and the 3 a.m. moon.
+    PaneIconSet { id: "daily", name: "settings.icons.set.daily", icons: &["glyph:coffee", "glyph:duck", "glyph:ghost", "glyph:skull", "glyph:bomb", "glyph:flame", "glyph:rocket", "glyph:beer", "glyph:moon"] },
+    PaneIconSet { id: "langs", name: "settings.icons.set.langs", icons: &["text:Rs", "text:Go", "text:Py", "text:TS", "text:JS", "text:C++", "text:Rb", "text:Sw", "text:Kt"] },
+    PaneIconSet { id: "http", name: "settings.icons.set.http", icons: &["text:200", "text:404", "text:418", "text:500", "text:502", "text:503", "text:301", "text:403", "text:429"] },
+    PaneIconSet { id: "shell", name: "settings.icons.set.shell", icons: &["text:ls", "text:cd", "text:rm", "text:git", "text:vim", "text:ssh", "text:sudo", "text:cat", "text:top"] },
+    // Corporate buzzwords, each language with its own (the text comes from the locale files: `i18n:<key>` tokens). No company logos:
+    // real brand marks do not belong in a public repository.
+    PaneIconSet { id: "jargon", name: "settings.icons.set.jargon", icons: &["i18n:settings.icons.jargon.1", "i18n:settings.icons.jargon.2", "i18n:settings.icons.jargon.3", "i18n:settings.icons.jargon.4", "i18n:settings.icons.jargon.5", "i18n:settings.icons.jargon.6", "i18n:settings.icons.jargon.7", "i18n:settings.icons.jargon.8", "i18n:settings.icons.jargon.9"] },
     PaneIconSet { id: "none", name: "settings.icons.set.none", icons: &[] },
 ];
 
@@ -28,6 +37,58 @@ pub const PANE_ICON_SETS: &[PaneIconSet] = &[
 pub fn glyph_asset(icon: &str) -> Option<String> {
     icon.strip_prefix("glyph:").map(|name| format!("icons/pane-glyph-{name}.svg"))
 }
+
+/// What an icon token draws.
+#[derive(Debug, PartialEq, Eq)]
+pub enum IconKind {
+    /// Embedded SVG path
+    Glyph(String),
+    /// Short monospace badge text (`text:<chars>` as is, `i18n:<key>` looked up in the current language)
+    Text(String),
+    /// Anything else is drawn as plain text (kept so an unexpected token still shows something)
+    Plain(String),
+}
+
+impl IconKind {
+    pub fn text(self) -> Option<String> {
+        match self {
+            IconKind::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+}
+
+pub fn icon_kind(icon: &str) -> IconKind {
+    if let Some(path) = glyph_asset(icon) {
+        IconKind::Glyph(path)
+    } else if let Some(t) = icon.strip_prefix("text:") {
+        IconKind::Text(t.to_string())
+    } else if let Some(key) = icon.strip_prefix("i18n:") {
+        IconKind::Text(crate::ts!(key))
+    } else {
+        IconKind::Plain(icon.to_string())
+    }
+}
+
+/// Display width of a badge text in "units": an ASCII character is one, anything else (CJK) is two, so two Chinese characters
+/// count like four Latin ones.
+pub fn badge_units(text: &str) -> usize {
+    text.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
+}
+
+/// Font size (px) of a text badge at rest, by its width in units: short tokens are big, the longest still fits the 56 px tile.
+pub fn text_badge_px(units: usize) -> f32 {
+    match units {
+        0..=2 => 26.0,
+        3 => 22.0,
+        4 => 20.0,
+        5..=6 => 14.0,
+        _ => 11.0,
+    }
+}
+
+/// Longest badge text (in units) that still fits the tile at the smallest font size.
+pub const MAX_BADGE_UNITS: usize = 9;
 
 /// Index into the theme's ANSI palette for the glyph of pane `number` (1-9). Red, yellow, green, cyan, blue, magenta first, then
 /// bright variants so the nine stay apart; the shape already tells them apart, the colour is only a second cue.
@@ -180,18 +241,35 @@ mod tests {
         assert_eq!(ring_opacity(1.0), 0.0);
     }
 
-    /// Every glyph token must point at an embedded asset, and each colour index must exist in a 16-colour palette; a missing asset
-    /// would draw nothing at all on the drop-point card.
+    /// Every glyph token in every set must point at an embedded asset (a missing one draws nothing on the card), text badges must fit
+    /// the tile, and every set is nine different icons: the pane number is the icon's identity.
     #[test]
-    fn glyph_tokens_map_to_embedded_assets_and_palette_slots() {
+    fn every_token_in_every_set_is_drawable_and_unique() {
         use gpui::AssetSource;
-        let set = pane_icons_for("glyphs");
-        assert_eq!(set.len(), 9);
-        for ic in set {
-            let path = glyph_asset(ic).unwrap_or_else(|| panic!("{ic} is not a glyph token"));
-            assert!(crate::assets::Assets.load(&path).unwrap().is_some(), "{path} is not embedded");
+        for set in PANE_ICON_SETS.iter().filter(|s| !s.icons.is_empty()) {
+            assert_eq!(set.icons.len(), 9, "{}", set.id);
+            for ic in set.icons {
+                match icon_kind(ic) {
+                    IconKind::Glyph(path) => assert!(crate::assets::Assets.load(&path).unwrap().is_some(), "{path} is not embedded ({})", set.id),
+                    IconKind::Text(_) => {
+                        // every language: the text exists (not the raw key) and fits the tile
+                        for loc in makit_core::i18n::LOCALES {
+                            let text = match ic.strip_prefix("i18n:") {
+                                Some(key) => crate::ts!(key, locale = loc),
+                                None => icon_kind(ic).text().unwrap_or_default(),
+                            };
+                            assert!(!text.is_empty() && !text.starts_with("settings."), "{ic} missing in {loc}");
+                            assert!((1..=MAX_BADGE_UNITS).contains(&badge_units(&text)), "{ic} in {loc}: {text:?} does not fit the tile");
+                        }
+                    }
+                    IconKind::Plain(p) => panic!("{} has a plain token {p}", set.id),
+                }
+            }
+            let mut v = set.icons.to_vec();
+            v.sort();
+            v.dedup();
+            assert_eq!(v.len(), 9, "{}: nine different icons", set.id);
         }
-        assert!(glyph_asset("🐉").is_none(), "emoji icons are not glyph tokens");
         assert!(GLYPH_ANSI.iter().all(|i| *i < 16));
         let mut seen = GLYPH_ANSI.to_vec();
         seen.sort();
@@ -200,10 +278,12 @@ mod tests {
     }
 
     #[test]
-    fn the_nine_icons_are_distinct() {
-        let mut all: Vec<&str> = pane_icons_for("code").to_vec();
-        all.sort();
-        all.dedup();
-        assert_eq!(all.len(), 9, "九个图标互不相同");
+    fn badge_text_gets_smaller_as_it_gets_longer() {
+        assert!(text_badge_px(2) > text_badge_px(3) && text_badge_px(3) > text_badge_px(4));
+        assert_eq!(badge_units("赋能"), 4, "两个汉字 = 4 个单位");
+        assert_eq!(badge_units("sudo"), 4);
+        assert_eq!(icon_kind("text:404"), IconKind::Text("404".into()));
+        assert_eq!(icon_kind("glyph:bug"), IconKind::Glyph("icons/pane-glyph-bug.svg".into()));
+        assert_eq!(icon_kind("🐉"), IconKind::Plain("🐉".into()));
     }
 }
