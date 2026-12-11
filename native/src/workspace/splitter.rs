@@ -35,14 +35,13 @@ impl gpui::Global for PaneResizing {}
 
 #[cfg(test)]
 mod tests {
-    /// Split drag feedback (#348, #349). The floating handle has to be bigger than the gap it sits in (it floats over the cards, and the
-    /// whole point is a target that is easy to see and to hit), but not so big that it covers a terminal; the wash over the two sides
-    /// stays faint, because above ~10% it starts to change how the text reads.
+    /// Split highlight (#348): hovering must be quieter than dragging, and none of it may be near opaque: a strong tint would hide the
+    /// card edges it points at, and a wash over the terminals above ~10% starts to change how the text reads.
     #[test]
-    fn split_handle_is_bigger_than_the_gap_but_not_huge() {
-        use crate::workspace::{PANE_GAP, SPLIT_CHIP_H, SPLIT_CHIP_W, SPLIT_TINT};
-        assert!(SPLIT_CHIP_H > PANE_GAP * 3.0, "handle must stand out from the {PANE_GAP} px gap");
-        assert!(SPLIT_CHIP_W >= SPLIT_CHIP_H * 1.5 && SPLIT_CHIP_W <= 110.0);
+    fn split_highlight_grows_from_hover_to_drag() {
+        use crate::workspace::{SPLIT_BAND_DRAG, SPLIT_BAND_HOVER, SPLIT_TINT};
+        assert!(SPLIT_BAND_HOVER > 0.05 && SPLIT_BAND_HOVER < SPLIT_BAND_DRAG);
+        assert!(SPLIT_BAND_DRAG <= 0.5);
         assert!(SPLIT_TINT > 0.0 && SPLIT_TINT <= 0.1);
     }
 

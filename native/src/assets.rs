@@ -35,7 +35,6 @@ const FILES: &[(&str, &[u8])] = &[
     asset!("icons/sidebar-gear.svg"),
     // pane card corners (#348)
     asset!("icons/pane-corner.svg"),
-    asset!("icons/split-resize.svg"),
     asset!("icons/pane-glyph-terminal.svg"),
     asset!("icons/pane-glyph-code.svg"),
     asset!("icons/pane-glyph-branch.svg"),

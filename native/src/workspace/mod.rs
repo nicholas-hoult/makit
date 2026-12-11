@@ -67,12 +67,10 @@ pub const TAB_BAR_H: f32 = 32.0;
 /// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
 pub const PANE_GAP: f32 = 6.0;
 pub const PANE_RADIUS: f32 = 8.0;
-/// Split drag feedback (#348, #349): opacity of the accent wash over the two sides while dragging
+/// Split highlight (#348): opacity of the accent tint over the gap while hovering / dragging, and of the wash over the two sides
+pub(crate) const SPLIT_BAND_HOVER: f32 = 0.14;
+pub(crate) const SPLIT_BAND_DRAG: f32 = 0.32;
 pub(crate) const SPLIT_TINT: f32 = 0.07;
-/// The floating resize handle: pill size (long side x short side) and the arrow icon's width inside it
-pub(crate) const SPLIT_CHIP_W: f32 = 72.0;
-pub(crate) const SPLIT_CHIP_H: f32 = 36.0;
-const SPLIT_ICON_W: f32 = 52.0;
 /// Space between a tab pill and the strip's edges, and between neighbouring pills (the same number on purpose)
 pub const TAB_INSET: f32 = 4.0;
 
@@ -819,10 +817,19 @@ impl WorkspaceView {
         let (ra, rb) = (s.ratio as f32, 1.0 - s.ratio as f32);
         let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
-        // The gap between two cards is the divider (#348). Nothing is drawn at rest. Hovering it floats a resize handle (two arrows
-        // around a rounded grip) in the middle of the split; while dragging, the handle turns accent-coloured and the two sides are
-        // washed with a light accent tint, like picked-up cards.
+        // The gap between two cards is the divider (#348). No crisp lines (they looked ugly): hovering lays a faint tint over the gap;
+        // while dragging, the two sides are washed with a light accent tint like picked-up cards and the gap glows softly.
         let dragging = self.split_drag.as_ref().is_some_and(|d| d.id == id);
+        let band = match dir {
+            Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-PANE_GAP / 2.0)).w(px(PANE_GAP)),
+            Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-PANE_GAP / 2.0)).h(px(PANE_GAP)),
+        }
+        .rounded(px(PANE_GAP / 2.0))
+        .when(hot, |d| d.bg(theme.accent.opacity(if dragging { SPLIT_BAND_DRAG } else { SPLIT_BAND_HOVER })))
+        .when(dragging, |d| {
+            d.shadow(vec![BoxShadow { color: theme.accent.opacity(0.35), offset: point(px(0.0), px(0.0)), blur_radius: px(16.0), spread_radius: px(1.0) }])
+        });
+        // A wash over one side of the split (a card, or a whole group of cards), flush with the card edges
         let wash = |wrap: gpui::Div| wrap.p(px(PANE_GAP / 2.0)).child(div().size_full().rounded(px(PANE_RADIUS)).bg(theme.accent.opacity(SPLIT_TINT)));
         let outlines = dragging.then(|| match dir {
             Dir::V => (wash(div().absolute().top_0().left_0().h_full().w(relative(ra))), wash(div().absolute().top_0().right_0().h_full().w(relative(rb)))),
@@ -835,18 +842,11 @@ impl WorkspaceView {
             Dir::V => div().absolute().top(px(TAB_BAR_H + PANE_GAP / 2.0)).bottom_0().left(relative(ra)).ml(px(-half)).w(px(HIT_PX as f32)).cursor_ew_resize(),
             Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-half)).h(px(half)).cursor_ns_resize(),
         };
-        // The floating handle is part of the grab area too: it sits over the cards, so the pointer on it must keep the split "hot" and
-        // pressing it must start the same drag.
-        let (chip_w, chip_h) = if dir == Dir::V { (SPLIT_CHIP_W, SPLIT_CHIP_H) } else { (SPLIT_CHIP_H, SPLIT_CHIP_W) };
-        let chip = match dir {
-            Dir::V => div().absolute().left(relative(ra)).ml(px(-chip_w / 2.0)).top(relative(0.5)).mt(px(-chip_h / 2.0)).cursor_ew_resize(),
-            Dir::H => div().absolute().top(relative(ra)).mt(px(-chip_h / 2.0)).left(relative(0.5)).ml(px(-chip_w / 2.0)).cursor_ns_resize(),
-        };
+        let (id1, id2, id3) = (id.clone(), id.clone(), id.clone());
         let ratio = s.ratio;
-        let attach = |el: gpui::Stateful<gpui::Div>, tag: &str, cx: &mut Context<Self>| {
-            let (id1, id2, id3) = (id.clone(), id.clone(), id.clone());
-            let _ = tag;
-            el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+        let handle = handle
+            .id(SharedString::from(format!("resizer-{id}")))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 let next = if *hovered { Some(id1.clone()) } else { None };
                 if *hovered || this.hover_split.as_deref() == Some(id1.as_str()) {
                     this.hover_split = next;
@@ -865,32 +865,7 @@ impl WorkspaceView {
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_split_drag(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_split_drag(cx)))
-            .on_drag(SplitDrag { id: id3 }, |_, _, _, cx| cx.new(|_| gpui::EmptyView))
-        };
-        let handle = attach(handle.id(SharedString::from(format!("resizer-{id}"))), "bar", cx);
-        let (fg, accent, bg_soft, border) = (theme.fg, theme.accent, theme.bg_soft, theme.border_strong);
-        let chip = hot.then(|| {
-            let el = chip
-                .id(SharedString::from(format!("resizer-chip-{id}")))
-                .w(px(chip_w))
-                .h(px(chip_h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(if dragging { accent.opacity(0.22) } else { bg_soft })
-                .border_1()
-                .border_color(if dragging { accent } else { border })
-                .shadow(vec![BoxShadow { color: theme.shadow, offset: point(px(0.0), px(2.0)), blur_radius: px(10.0), spread_radius: px(0.0) }])
-                .child(
-                    // the wrapper has the icon's footprint (turned the other way for a top/bottom split), so nothing squeezes the svg
-                    div().flex_none().w(px(if dir == Dir::V { SPLIT_ICON_W } else { SPLIT_ICON_W / 2.0 })).h(px(if dir == Dir::V { SPLIT_ICON_W / 2.0 } else { SPLIT_ICON_W })).flex().items_center().justify_center().child({
-                        let icon = svg().path("icons/split-resize.svg").flex_none().w(px(SPLIT_ICON_W)).h(px(SPLIT_ICON_W / 2.0)).text_color(if dragging { accent } else { fg });
-                        if dir == Dir::H { icon.with_transformation(Transformation::rotate(gpui::radians(std::f32::consts::FRAC_PI_2))) } else { icon }
-                    }),
-                );
-            attach(el, "chip", cx)
-        });
+            .on_drag(SplitDrag { id: id3 }, |_, _, _, cx| cx.new(|_| gpui::EmptyView));
         let id4 = id.clone();
         let base = div()
             .id(SharedString::from(format!("split-{id}")))
@@ -923,9 +898,8 @@ impl WorkspaceView {
                 .child(div().w_full().h(relative(ra)).min_h_0().overflow_hidden().child(a))
                 .child(div().w_full().h(relative(rb)).min_h_0().overflow_hidden().child(b)),
         }
-        .when(!maximized, |d| d.child(handle))
+        .when(!maximized, |d| d.child(band).child(handle))
         .when_some(outlines, |d, (a, b)| d.child(a).child(b))
-        .when_some(chip.filter(|_| !maximized), |d, c| d.child(c))
         .into_any_element()
     }
 
