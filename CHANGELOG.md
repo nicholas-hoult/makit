@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Tabs are rounder and softer: the active tab is a raised pill (a light card on light themes, a lifted tint on dark ones), inactive tabs light up on hover, and the close button only shows on the active or hovered tab. The focused pane's active tab carries a short accent bar under its title (#348)
+- Lines are consistent: the tab strip has a hairline under it, and top/bottom splits now draw the same 1px divider as left/right ones (#348)
+
 ## [0.2.35] - 2026-12-12
 
 ### Changed

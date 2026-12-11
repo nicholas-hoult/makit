@@ -808,8 +808,9 @@ impl WorkspaceView {
         let hot = self.hover_split.as_deref() == Some(id.as_str()) || self.split_drag.as_ref().is_some_and(|d| d.id == id);
         let dir = s.dir;
         // 可见的线画在边界「前一个」pane 那一侧 1px（App.css `.pane-resizer-v::before` 的 translateX(-100%)）；
-        // 上下分常态不画线（分界靠标签条的色阶），hover / 拖动时两个方向都亮 accent
-        let line_color = if hot { Some(theme.accent) } else if dir == Dir::V { Some(theme.divider) } else { None };
+        // Both directions draw the same 1px divider (#348); before, top/bottom splits relied on the tab bar's shade alone.
+        // hover / drag lights it up in the accent colour
+        let line_color = if hot { Some(theme.accent) } else { Some(theme.divider) };
         let line = match dir {
             Dir::V => div().absolute().top_0().bottom_0().left(relative(ra)).ml(px(-1.0)).w(px(1.0)),
             Dir::H => div().absolute().left_0().right_0().top(relative(ra)).mt(px(-1.0)).h(px(1.0)),
@@ -948,7 +949,6 @@ impl WorkspaceView {
             .enumerate()
             .map(|(idx, t)| {
                 let active = t.id == c.active_tab_id;
-                let prev_active = idx > 0 && c.tabs[idx - 1].id == c.active_tab_id;
                 let title = self.title_of(t, cx);
                 let status = {
                     let s = self.state.read(cx);
@@ -961,71 +961,93 @@ impl WorkspaceView {
                 let this = cx.entity().downgrade();
                 let drag = TabDrag { container_id: c.id.clone(), tab_id: t.id.clone(), title: title.clone() };
                 let marker = |d: gpui::Div| d.absolute().top(px(2.0)).bottom(px(2.0)).w(px(2.0)).rounded(px(1.0)).bg(theme.accent);
+                // Outer box = the hit target (full bar height, also carries the drop markers); the visible tab is the rounded
+                // pill inside it, inset 3px top and bottom (#348)
+                let pill_group = SharedString::from(format!("tab-pill-{}", t.id));
                 div()
                     .id(SharedString::from(format!("tab-{}", t.id)))
                     .relative()
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(4.0))
-                    .px(px(9.0))
                     .h_full()
-                    .text_size(px(11.0))
-                    .whitespace_nowrap()
+                    .px(px(1.0))
+                    .py(px(3.0))
                     .cursor_pointer()
-                    .when(active, |d| d.bg(theme.bg).text_color(theme.fg).font_weight(FontWeight::MEDIUM))
-                    .when(!active, |d| d.text_color(theme.fg_muted).hover(|s| s.bg(theme.bg_hover)))
                     .when(dragging, |d| d.opacity(0.4))
-                    // active 指示：顶部 2px（当前 pane 且窗口聚焦时是 accent，否则 border-strong）
-                    .when(active, |d| {
-                        d.child(div().absolute().top_0().left_0().right_0().h(px(2.0)).bg(if accent_top { theme.accent } else { theme.border_strong }))
-                    })
-                    // 两侧都不是 active 的缝里画一根 12px 的短竖线
-                    .when(idx > 0 && !active && !prev_active, |d| {
-                        d.child(div().absolute().left_0().top(relative(0.5)).mt(px(-6.0)).w(px(1.0)).h(px(12.0)).bg(theme.border))
-                    })
-                    .when(before, |d| d.child(marker(div()).left(px(-2.0))))
-                    .when(after, |d| d.child(marker(div()).right(px(-2.0))))
-                    .child({
-                        let (cid, tid) = (cid.clone(), tid.clone());
+                    .when(before, |d| d.child(marker(div()).left(px(-1.0))))
+                    .when(after, |d| d.child(marker(div()).right(px(-1.0))))
+                    .child(
                         div()
-                            .id(SharedString::from(format!("tab-icon-{}", t.id)))
-                            .text_size(px(9.0))
-                            .opacity(0.7)
-                            .child(kind_icon(t.kind))
-                            .tooltip(crate::tooltip::tip(tr!("workspace.tooltip.locate")))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                // 先切到这个标签，再让侧栏定位「当前会话」（B 包的 RevealActive）
-                                this.update_ws(cx, |w| {
-                                    w.tab_click(&cid, &tid);
-                                    vec![]
-                                });
-                                window.dispatch_action(Box::new(crate::actions::sidebar::RevealActive), cx);
-                            }))
-                    })
-                    // Pinned tab (#295): a small pin in front of the title
-                    .when(t.pinned, |d| {
-                        d.child(svg().path("icons/tab-pin.svg").size(px(11.0)).flex_none().text_color(theme.fg_muted))
-                    })
-                    .child(div().min_w(px(20.0)).max_w(px(180.0)).truncate().child(title))
-                    .when_some(status.filter(|st| crate::sidebar::status_icon::shown(*st)), |d, st| d.child(render_status_icon(st, theme)))
-                    .child({
-                        let (cid, tid) = (cid.clone(), tid.clone());
-                        div()
-                            .id(SharedString::from(format!("tab-close-{}", t.id)))
+                            .group(pill_group.clone())
+                            .relative()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .px(px(10.0))
+                            .h_full()
+                            .rounded(px(7.0))
                             .text_size(px(12.0))
-                            .line_height(px(12.0))
-                            .px(px(2.0))
-                            .rounded(px(2.0))
-                            .opacity(0.5)
-                            .hover(|s| s.opacity(1.0).bg(theme.bg_hover))
-                            .child("×")
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.close_tab(&cid, &tid, cx);
-                            }))
-                    })
+                            .whitespace_nowrap()
+                            // Active = a raised pill: a soft card with a shadow on light themes, a lifted tint on dark ones
+                            // (same recipe as the open session in the sidebar). Inactive tabs are plain until hovered.
+                            .when(active, |d| {
+                                let d = d.text_color(theme.fg).font_weight(FontWeight::MEDIUM);
+                                if theme.light { d.bg(theme.bg).shadow_sm() } else { d.bg(theme.bg_active) }
+                            })
+                            .when(!active, |d| d.text_color(theme.fg_muted).hover(|s| s.bg(theme.bg_hover).text_color(theme.fg)))
+                            // Focus signal: a short accent bar under the title of the active tab of the focused pane
+                            .when(accent_top, |d| {
+                                d.child(div().absolute().bottom(px(1.0)).left(px(10.0)).right(px(10.0)).h(px(2.0)).rounded_full().bg(theme.accent))
+                            })
+                            .child({
+                                let (cid, tid) = (cid.clone(), tid.clone());
+                                div()
+                                    .id(SharedString::from(format!("tab-icon-{}", t.id)))
+                                    .text_size(px(9.0))
+                                    .opacity(0.7)
+                                    .child(kind_icon(t.kind))
+                                    .tooltip(crate::tooltip::tip(tr!("workspace.tooltip.locate")))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        // 先切到这个标签，再让侧栏定位「当前会话」（B 包的 RevealActive）
+                                        this.update_ws(cx, |w| {
+                                            w.tab_click(&cid, &tid);
+                                            vec![]
+                                        });
+                                        window.dispatch_action(Box::new(crate::actions::sidebar::RevealActive), cx);
+                                    }))
+                            })
+                            // Pinned tab (#295): a small pin in front of the title
+                            .when(t.pinned, |d| {
+                                d.child(svg().path("icons/tab-pin.svg").size(px(11.0)).flex_none().text_color(theme.fg_muted))
+                            })
+                            .child(div().min_w(px(20.0)).max_w(px(220.0)).truncate().child(title))
+                            .when_some(status.filter(|st| crate::sidebar::status_icon::shown(*st)), |d, st| d.child(render_status_icon(st, theme)))
+                            .child({
+                                let (cid, tid) = (cid.clone(), tid.clone());
+                                // The close button is a small round target. Inactive tabs show it only while hovered, which keeps
+                                // a row of tabs calm; the space is always reserved so hovering never shifts the title.
+                                let hover_bg = theme.bg_hover;
+                                div()
+                                    .id(SharedString::from(format!("tab-close-{}", t.id)))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(15.0))
+                                    .rounded_full()
+                                    .text_size(px(13.0))
+                                    .line_height(px(13.0))
+                                    .opacity(if active { 0.55 } else { 0.0 })
+                                    .when(!active, |d| d.group_hover(pill_group.clone(), |s| s.opacity(0.55)))
+                                    .hover(move |s| s.opacity(1.0).bg(hover_bg))
+                                    .child("×")
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.close_tab(&cid, &tid, cx);
+                                    }))
+                            }),
+                    )
                     .on_click({
                         let (cid, tid) = (cid.clone(), tid.clone());
                         cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1146,6 +1168,9 @@ impl WorkspaceView {
             .pr(px(4.0))
             .overflow_hidden()
             .bg(theme.bg_soft)
+            // hairline under the strip so the raised tab pills have a ground to sit on (#348)
+            .border_b_1()
+            .border_color(theme.divider)
             .child(
                 div()
                     .id(SharedString::from(format!("tabs-{}", c.id)))
@@ -1153,6 +1178,7 @@ impl WorkspaceView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .pl(px(4.0))
                     .overflow_x_scroll()
                     .track_scroll(&handle)
                     .children(tabs),
