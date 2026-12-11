@@ -208,7 +208,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
         .bg(theme.bg_soft)
         .border_1()
         .border_color(theme.border.opacity(0.7))
-        .rounded(px(8.0))
+        .rounded(px(crate::overlays::style::RADIUS_LG))
         .shadow(vec![
             BoxShadow { color: theme.var("--shadow-strong"), offset: point(px(0.0), px(12.0)), blur_radius: px(48.0), spread_radius: px(0.0) },
             BoxShadow { color: theme.shadow, offset: point(px(0.0), px(2.0)), blur_radius: px(8.0), spread_radius: px(0.0) },

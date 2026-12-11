@@ -289,6 +289,7 @@ impl Render for DetailView {
             .bg(theme.var("--shadow-strong"))
             .flex()
             .justify_end()
+            .p(px(8.0))
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(DetailEvent::Close)))
             .child(
@@ -298,6 +299,9 @@ impl Render for DetailView {
                     .w((vp.width * 0.5).min(px(720.0)))
                     .h_full()
                     .bg(theme.bg)
+                    .rounded(px(RADIUS_LG))
+                    .border_1()
+                    .border_color(theme.border)
                     .flex()
                     .flex_col()
                     .shadow(vec![shadow_xy(-8.0, 0.0, 24.0, theme.shadow)])
@@ -312,6 +316,7 @@ impl Render for DetailView {
                             .border_b_1()
                             .border_color(theme.border)
                             .bg(theme.bg_soft)
+                            .rounded_t(px(RADIUS_LG))
                             .child(
                                 div()
                                     .flex_1()

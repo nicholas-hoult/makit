@@ -8,13 +8,13 @@ use crate::ui_scale::px;
 use crate::theme::Theme;
 
 /// `--radius-sm`：徽章、键帽
-pub const RADIUS_SM: f32 = 3.0;
-/// `--radius`：按钮、输入框、列表项
-pub const RADIUS: f32 = 4.0;
-/// `--radius-md`：浮层、菜单
-pub const RADIUS_MD: f32 = 6.0;
-/// `--radius-lg`：命令面板、模态框
-pub const RADIUS_LG: f32 = 8.0;
+pub const RADIUS_SM: f32 = 4.0;
+/// `--radius`：按钮、输入框、列表项（#349：和窗格卡片、标签胶囊同一族，原来是 4）
+pub const RADIUS: f32 = 6.0;
+/// `--radius-md`：浮层、菜单、设置里的分区卡片（原来是 6）
+pub const RADIUS_MD: f32 = 10.0;
+/// `--radius-lg`：命令面板、模态框（原来是 8）
+pub const RADIUS_LG: f32 = 14.0;
 
 /// 界面等宽字体的主字体：和终端同一个（JetBrains Mono，随程序打包）。
 /// **不能用 Menlo**：实测（2026-10-02，`MAKIT_NATIVE_SELFTEST=fonts`）基础字体是 Menlo 时，中文那段会被 GPUI 绑到一个错的

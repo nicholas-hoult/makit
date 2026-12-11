@@ -368,13 +368,13 @@ fn select_box(theme: &Theme, id: &'static str, label: impl Into<SharedString>) -
         .flex()
         .items_center()
         .justify_between()
-        .bg(theme.bg)
+        .bg(theme.bg_soft)
         .text_color(theme.fg)
         .border_1()
         .border_color(theme.border)
         .rounded(px(RADIUS))
-        .px(px(8.0))
-        .py(px(6.0))
+        .px(px(10.0))
+        .py(px(7.0))
         .text_size(px(12.0))
         .cursor_pointer()
         .child(label.into())
@@ -427,7 +427,8 @@ impl Render for SettingsView {
         let vp = window.viewport_size();
         let label = |t: &str| div().text_size(px(11.0)).text_color(theme.fg_muted).mb(px(8.0)).font_weight(FontWeight::MEDIUM).child(t.to_string());
         let hint = |t: &str| div().text_size(px(11.0)).text_color(theme.fg_muted).mt(px(6.0)).child(t.to_string());
-        let section = || div().px(px(16.0)).py(px(12.0)).border_b_1().border_color(theme.border);
+        // Each section is a rounded card on the modal's chrome colour (#349); inputs inside use the chrome colour so they read as inset
+        let section = || div().mx(px(12.0)).mb(px(8.0)).px(px(14.0)).py(px(12.0)).rounded(px(RADIUS_MD)).bg(theme.bg);
         let toggle = |id: &'static str, on: bool, text: gpui::SharedString| {
             div().id(id).flex().items_center().gap(px(8.0)).text_size(px(13.0)).cursor_pointer().child(check_box(&theme, on, false, 16.0)).child(text)
         };
@@ -485,12 +486,11 @@ impl Render for SettingsView {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .px(px(16.0))
-                            .py(px(12.0))
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::MEDIUM)
+                            .px(px(18.0))
+                            .pt(px(14.0))
+                            .pb(px(10.0))
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(tr!("settings.title"))
                             .child(
                                 div()
@@ -522,7 +522,8 @@ impl Render for SettingsView {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
-                            .py(px(8.0))
+                            .pt(px(2.0))
+                            .pb(px(6.0))
                             // Language (#71)
                             .child(
                                 section()
