@@ -4,9 +4,11 @@
 //! 红绿灯留在系统原位，内容从 y=0 画起，标题栏这一条由这里画。
 //!
 //! ```text
-//! | 左段：宽 = 侧栏宽（折叠时 78）| 2px 分隔 | 工作区段：标题居中「项目 · 分支」 |
-//!          ↑ x=78 起绝对定位：[折叠侧栏按钮][铃铛挂点]
+//! 侧栏展开：| 宽 = 侧栏宽 + 2px 分隔 |（只在侧栏上方）；工作区一直顶到窗口上沿（#350）
+//! 侧栏折叠：| 全宽，左边留给红绿灯和按钮，右边是空的底色 |
+//!          ↑ x=78 起绝对定位：[折叠侧栏按钮][铃铛挂点][dev 实例名字标签]
 //! ```
+//! 原来右半边居中的「项目 · 分支」标题和右上角的更新药丸：标题去掉了，更新药丸跟着条走（在侧栏上方 / 折叠时的全宽条的右端）。
 //! - 拖动窗口：macOS 原生（全尺寸内容视图下标题栏条带仍由 AppKit 负责拖动）。GPUI 的 `start_window_move`
 //!   在 mac 上是空操作，所以不像 TS 版那样显式调
 //! - 双击：`titlebar_double_click`（按系统「双击标题栏」设置，默认缩放 = TS 的 toggleMaximize）；点在按钮上不算
@@ -23,7 +25,6 @@ use gpui::{div, prelude::*, svg, AnyElement, App, ClickEvent, Entity, Global, Wi
 // (the user's own resize drag, already in physical pixels) and stays on `gpui::px`, same split as sidebar/render.rs.
 use crate::ui_scale::px;
 
-use super::labels::titlebar_text;
 use crate::actions::app as app_act;
 use crate::state::AppState;
 use crate::theme::ActiveTheme;
@@ -69,9 +70,6 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
     let s = state.read(cx);
     let collapsed = s.prefs.sidebar.collapsed;
     let sidebar_w = s.prefs.sidebar.width;
-    let tab = s.workspace.active_tab();
-    let meta = tab.and_then(|t| t.session_id.as_deref()).and_then(|id| s.session(id));
-    let title = titlebar_text(tab, meta);
     let hot = cx.try_global::<TitlebarResizerHot>().map(|h| h.0).unwrap_or(false);
     let bell = crate::notify::bell(cx);
     let _fullscreen = window.is_fullscreen(); // 全屏时 TS 只去掉 `.tab` 的装饰线，工作区这边没有对应的线，不用改
@@ -82,7 +80,10 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
         .flex()
         .flex_none()
         .h(px(TITLEBAR_H))
-        .w_full()
+        // Expanded: only the strip above the sidebar (the workspace goes all the way up, #350). Collapsed: the whole width, so the
+        // traffic lights and the buttons are not drawn over a card.
+        .when(collapsed, |d| d.w_full())
+        .when(!collapsed, |d| d.w(gpui::px(sidebar_w + 2.0)))
         .on_click(|ev: &ClickEvent, window, _| {
             if ev.click_count() == 2 {
                 window.titlebar_double_click();
@@ -97,32 +98,25 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
                 .bg(t.bg_soft),
         )
         .when(!collapsed, |d| d.child(div().flex_none().w(px(2.0)).h_full().when(hot, |d| d.bg(t.accent))))
-        // 工作区段：标题居中
-        .child(
-            div().flex_1().min_w_0().h_full().flex().items_center().justify_center().bg(t.bg_soft).child(
-                div()
-                    .px(px(12.0))
-                    .max_w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    // dev 实例（dev.sh 传了 MAKIT_APP_NAME）：标题前面挂一个醒目的名字标签，免得和线上的窗口关错（#242）
-                    .when(crate::app::is_dev_instance(), |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .px(px(6.0))
-                                .rounded(px(4.0))
-                                .bg(t.warning)
-                                .text_color(t.bg)
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .child(crate::app::app_name()),
-                        )
-                    })
-                    .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(t.fg_muted).opacity(0.7).child(title)),
-            ),
-        )
+        // Collapsed: the rest of the bar is just chrome. The "project · branch" title that used to be centred here is gone (#350): the
+        // tab strip and the sidebar already say it.
+        .when(collapsed, |d| d.child(div().flex_1().min_w_0().h_full().bg(t.bg_soft)))
+        // dev instance (dev.sh passes MAKIT_APP_NAME): a loud name tag next to the buttons, so a dev window is never mistaken for the real one (#242)
+        .when(crate::app::is_dev_instance(), |d| {
+            d.child(
+                div().absolute().left(px(BELL_LEFT + ICON_BTN_W + 14.0)).top_0().h(px(TITLEBAR_H)).flex().items_center().child(
+                    div()
+                        .flex_none()
+                        .px(px(6.0))
+                        .rounded(px(4.0))
+                        .bg(t.warning)
+                        .text_color(t.bg)
+                        .text_size(px(11.0))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child(crate::app::app_name()),
+                ),
+            )
+        })
         // Update pill (#200): right end of the titlebar, only while a newer release is waiting
         .when_some(crate::update::available(cx), |d, release| {
             let busy = matches!(crate::update::status(cx), crate::update::Status::Installing(_));

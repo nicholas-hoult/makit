@@ -203,16 +203,26 @@ impl Render for Root {
                         .child(ts!("app.load_failed", error = e)),
                 )
             })
-            .child(titlebar)
-            .child(
+            // Collapsed sidebar: a full-width titlebar over the workspace (the traffic lights must not sit on a card).
+            // Expanded: the titlebar is only the strip above the sidebar and the workspace runs all the way to the top (#350).
+            .child(if collapsed {
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(titlebar)
+                    .child(div().flex_1().min_h_0().w_full().child(self.workspace.clone()))
+            } else {
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .when(!collapsed, |d| d.child(self.sidebar.clone()))
-                    .child(div().flex_1().min_w_0().h_full().child(self.workspace.clone())),
-            )
+                    .child(div().flex_none().h_full().flex().flex_col().child(titlebar).child(div().flex_1().min_h_0().child(self.sidebar.clone())))
+                    .child(div().flex_1().min_w_0().h_full().child(self.workspace.clone()))
+            })
             // E 通知：⌘I 抽屉 + 窗口闪一下（deferred 浮层）
             .child(crate::notify::layer(window, cx))
             .child(self.overlays.clone())
