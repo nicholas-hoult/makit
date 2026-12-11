@@ -170,24 +170,91 @@ pub fn settings_path(home: &Path) -> PathBuf {
     home.join(".claude").join("makit").join("statusline-settings.json")
 }
 
-pub fn settings_json(helper: &Path) -> String {
-    json!({ "statusLine": { "type": "command", "command": helper.to_string_lossy() } }).to_string()
+/// What a session gets besides the status line when it is started from a makit terminal (#351).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SessionExtras {
+    /// Carry the notification hooks (`hook::HOOK_EVENTS`) in the session itself, so makit's notifications work without the
+    /// hook having been installed into the user's global `~/.claude/settings.json`. Skipped when it is installed there (the same
+    /// events would fire twice and every notification would show up twice).
+    pub hooks: bool,
+    /// A `SessionStart` hook that hands Claude a short note about makit ([`SESSION_CONTEXT`]). Off unless the user turns it on.
+    pub context: bool,
 }
 
-/// Write the settings file for the helper next to the app. Returns the file's path, or `None` when the helper is not there
-/// (a development build): without the helper nothing may point at it.
-pub fn install_settings(home: &Path, app_exe: &Path) -> Option<PathBuf> {
-    let helper = app_exe.parent()?.join(makit_statusline::guard::BIN_NAME);
+/// The note the optional `SessionStart` hook adds to the session's context. Facts only: nothing here may promise a feature makit
+/// does not have, because the model will repeat it to the user.
+pub const SESSION_CONTEXT: &str = "This session runs inside makit, a desktop app that lists and manages Claude Code sessions (terminals, split panes, live status). \
+Useful facts: if the environment variable MAKIT_SESSION_ID is set it holds this session's id. makit shows the session's state \
+(running, waiting for approval, idle) and notifies the user when it needs approval or an answer and when it finishes, so you do not \
+need to announce either. The user can resume this session later from makit's sidebar, so when you finish a long task end with one \
+line saying where things stand. The terminal you run in is owned by makit: do not close or kill its process.";
+
+/// `~/.claude/makit/session-context.json`: what the `SessionStart` hook prints (Claude Code reads `additionalContext` from it).
+pub fn context_path(home: &Path) -> PathBuf {
+    home.join(".claude").join("makit").join("session-context.json")
+}
+
+pub fn context_json() -> String {
+    json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": SESSION_CONTEXT } }).to_string()
+}
+
+/// Single-quote a path for the shell command Claude Code runs a hook with.
+fn sh_quote(p: &Path) -> String {
+    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+}
+
+/// The settings file's content: the status line (when the helper is there) and the hooks asked for.
+pub fn settings_json(helper: Option<&Path>, hook_cmd: Option<&str>, context_cmd: Option<&str>) -> String {
+    let mut v = json!({});
+    if let Some(h) = helper {
+        v["statusLine"] = json!({ "type": "command", "command": h.to_string_lossy() });
+    }
+    let mut hooks = serde_json::Map::new();
+    if let Some(cmd) = hook_cmd {
+        for ev in crate::hook::HOOK_EVENTS {
+            hooks.insert(ev.to_string(), json!([{ "hooks": [{ "type": "command", "command": cmd }] }]));
+        }
+    }
+    if let Some(cmd) = context_cmd {
+        hooks.insert("SessionStart".into(), json!([{ "hooks": [{ "type": "command", "command": cmd }] }]));
+    }
+    if !hooks.is_empty() {
+        v["hooks"] = Value::Object(hooks);
+    }
+    v.to_string()
+}
+
+/// Is makit's hook already in the user's global Claude Code settings (installed from Settings, #215)?
+fn global_hook_installed(home: &Path) -> bool {
+    let raw = std::fs::read_to_string(home.join(".claude").join("settings.json")).ok();
+    matches!(crate::doctor::hook_config_of(raw.as_deref()), crate::doctor::HookConfig::Installed(n) if n > 0)
+}
+
+/// Write the settings file `claude --settings` is given in makit terminals. Returns the file's path, or `None` when there is nothing to
+/// put in it. The status line needs the helper next to the app (a development build has none: nothing may point at a missing
+/// program); the hooks do not need it, they run the app itself.
+pub fn install_settings(home: &Path, app_exe: &Path, extras: SessionExtras) -> Option<PathBuf> {
     let path = settings_path(home);
-    if !helper.is_file() {
+    let helper = app_exe.parent().map(|d| d.join(makit_statusline::guard::BIN_NAME)).filter(|h| h.is_file());
+    let sock = home.join(".claude").join("makit").join("hook.sock");
+    // `|| echo '{}'`: a hook that cannot reach makit must still look like it ran fine to Claude Code
+    let hook_cmd = (extras.hooks && !global_hook_installed(home)).then(|| format!("{} hook {} || echo '{{}}'", sh_quote(app_exe), sh_quote(&sock)));
+    let context_cmd = extras.context.then(|| format!("cat {}", sh_quote(&context_path(home))));
+    if helper.is_none() && hook_cmd.is_none() && context_cmd.is_none() {
         let _ = std::fs::remove_file(&path); // a stale file from an earlier install must not point at a missing program
         return None;
     }
-    let text = settings_json(&helper);
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if context_cmd.is_some() {
+        let ctx = context_json();
+        if std::fs::read_to_string(context_path(home)).ok().as_deref() != Some(ctx.as_str()) {
+            std::fs::write(context_path(home), ctx).ok()?;
         }
+    }
+    let text = settings_json(helper.as_deref(), hook_cmd.as_deref(), context_cmd.as_deref());
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
         std::fs::write(&path, text).ok()?;
     }
     Some(path)
@@ -293,17 +360,64 @@ mod tests {
         let home = tmp("settings-home");
         let app = tmp("settings-app");
         let exe = app.join("makit-native");
-        // development build: no helper beside the executable -> nothing is written, a stale file is removed
+        let none = SessionExtras::default();
+        // development build, nothing else asked for: nothing is written, a stale file is removed
         std::fs::create_dir_all(settings_path(&home).parent().unwrap()).unwrap();
         std::fs::write(settings_path(&home), "stale").unwrap();
-        assert_eq!(install_settings(&home, &exe), None);
+        assert_eq!(install_settings(&home, &exe, none), None);
         assert!(!settings_path(&home).exists());
         // packaged build
         let helper = app.join("makit-statusline");
         std::fs::write(&helper, "x").unwrap();
-        let p = install_settings(&home, &exe).expect("helper is there");
+        let p = install_settings(&home, &exe, none).expect("helper is there");
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
         assert_eq!(v["statusLine"]["type"], "command");
         assert_eq!(v["statusLine"]["command"], helper.to_string_lossy().as_ref());
+        assert!(v.get("hooks").is_none(), "no hooks unless asked for");
+    }
+
+    /// Why test: a session started from makit should notify without the user having installed the global hook; but when the global hook
+    /// is there too, the same event would reach makit twice (two banners for one approval request).
+    #[test]
+    fn sessions_carry_the_notification_hooks_unless_they_are_installed_globally() {
+        let home = tmp("hooks-home");
+        let exe = tmp("hooks-app").join("makit-native");
+        let on = SessionExtras { hooks: true, context: false };
+        let p = install_settings(&home, &exe, on).expect("hooks need no helper, so a development build gets them too");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert!(v.get("statusLine").is_none(), "no helper, no status line");
+        for ev in crate::hook::HOOK_EVENTS {
+            let cmd = v["hooks"][ev][0]["hooks"][0]["command"].as_str().unwrap_or_else(|| panic!("{ev} missing"));
+            assert!(cmd.contains(" hook ") && cmd.contains("hook.sock") && cmd.ends_with("|| echo '{}'"), "{cmd}");
+        }
+        // the user already installed the hook globally: do not add it again
+        let g = home.join(".claude").join("settings.json");
+        std::fs::create_dir_all(g.parent().unwrap()).unwrap();
+        let hooks: Value = crate::hook::HOOK_EVENTS.iter().map(|e| (e.to_string(), json!([{ "hooks": [{ "type": "command", "command": "/h/.claude/hooks/makit-hook.sh" }] }]))).collect::<serde_json::Map<_, _>>().into();
+        std::fs::write(&g, json!({ "hooks": hooks }).to_string()).unwrap();
+        assert_eq!(install_settings(&home, &exe, on), None, "nothing left to write: no helper, hooks already global");
+    }
+
+    /// Why test: the context note is opt-in, and when it is on the SessionStart hook has to print JSON Claude Code understands, from a
+    /// file that exists. A wrong shape is silently ignored, so the user would think it is on and nothing would happen.
+    #[test]
+    fn the_context_note_is_opt_in_and_printed_as_session_start_context() {
+        let home = tmp("ctx-home");
+        let exe = tmp("ctx-app").join("makit-native");
+        let off = SessionExtras { hooks: true, context: false };
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(install_settings(&home, &exe, off).unwrap()).unwrap()).unwrap();
+        assert!(v["hooks"].get("SessionStart").is_none() && !context_path(&home).exists());
+        let on = SessionExtras { hooks: true, context: true };
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(install_settings(&home, &exe, on).unwrap()).unwrap()).unwrap();
+        let cmd = v["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap();
+        assert!(cmd.starts_with("cat '") && cmd.contains("session-context.json"), "{cmd}");
+        let printed: Value = serde_json::from_str(&std::fs::read_to_string(context_path(&home)).unwrap()).unwrap();
+        assert_eq!(printed["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        assert!(printed["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("makit"));
+    }
+
+    #[test]
+    fn paths_with_quotes_are_shell_quoted() {
+        assert_eq!(sh_quote(Path::new("/a b/it's")), "'/a b/it'\\''s'");
     }
 }

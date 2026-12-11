@@ -31,6 +31,8 @@ pub struct NativeState {
     pub reflow_view: bool,
     /// 本机会话接口（#299）：让本机别的程序能看会话和对话。**默认关**，设置里开。旧状态文件没有这一项时按关处理
     pub link_enabled: bool,
+    /// 给 makit 里开出来的会话注入一段 makit 使用说明（SessionStart 钩子，#351）。**默认关**；旧状态文件没有这一项时按关处理
+    pub session_context: bool,
     /// 本机会话接口允许写入（回话、批准、拒绝，#299 二期）。**默认关**，和只读开关分开；只读开关关着时不起作用
     pub link_write_enabled: bool,
     /// Whole-interface scale (#277): one of `ui_scale::STEPS`, 1.0 = design size. The terminal font zoom is separate
@@ -85,6 +87,7 @@ impl Default for NativeState {
             pane_icons: "code".into(),
             reflow_view: false,
             link_enabled: false,
+            session_context: false,
             link_write_enabled: false,
             ui_scale: 1.0,
             language: crate::i18n::PREF_SYSTEM.into(),

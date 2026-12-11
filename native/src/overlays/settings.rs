@@ -759,6 +759,16 @@ impl Render for SettingsView {
                                     .child(toggle("link-write-enabled", prefs.link_write_enabled, tr!("settings.link.write_toggle")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.link_write_enabled = !p.link_write_enabled)))))
                                     .child(hint(&tr!("settings.link.write_hint"))),
                             )
+                            // Sessions started from makit (#351): an opt-in note about makit for their context
+                            .child(
+                                section()
+                                    .child(label(&tr!("settings.session.title")))
+                                    .child(toggle("session-context", prefs.session_context, tr!("settings.session.toggle")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.session_context = !p.session_context));
+                                        crate::app::refresh_session_settings(&this.state, cx);
+                                    })))
+                                    .child(hint(&tr!("settings.session.hint"))),
+                            )
                             // 会话资源上限 + 置换策略（#316/#D-2090）
                             .child({
                                 let cap = prefs.capacity.clone();

@@ -229,6 +229,16 @@ impl Render for Root {
     }
 }
 
+/// (Re)write the settings file the `claude` function in makit terminals passes with `--settings` (#340, #351): the status line, the
+/// notification hooks, and the optional makit note for the session's context. Called at startup and when the note's switch changes;
+/// sessions started afterwards pick it up.
+pub fn refresh_session_settings(state: &Entity<AppState>, cx: &App) {
+    let extras = makit_core::statusline_store::SessionExtras { hooks: true, context: state.read(cx).prefs.session_context };
+    if let (Some(home), Ok(exe)) = (dirs::home_dir(), std::env::current_exe()) {
+        makit_core::statusline_store::install_settings(&home, &exe, extras);
+    }
+}
+
 fn zoom_active(ws: &Entity<WorkspaceView>, z: crate::terminal::zoom::Zoom, cx: &mut App) {
     if let Some(t) = ws.read(cx).active_terminal(cx) {
         t.update(cx, |t, cx| t.zoom(z, cx));
@@ -442,9 +452,7 @@ pub fn run() {
         .detach();
         // The shells opened from now on get `claude --settings <this file>` (shell integration, #340); written before the first
         // terminal exists. Nothing is written when the helper is not next to the executable (development builds).
-        if let (Some(home), Ok(exe)) = (dirs::home_dir(), std::env::current_exe()) {
-            makit_core::statusline_store::install_settings(&home, &exe);
-        }
+        refresh_session_settings(&state, cx);
         crate::notify::Notifier::init(state.clone(), cx);
         // 本机会话接口（#299）：默认关，设置里开；开关即时生效
         let link_writes = crate::link_switch::init(&state, cx);
