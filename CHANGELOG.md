@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sessions started from a makit terminal now carry makit's notification hooks themselves, so approval / finished notifications work without installing the hook into Claude Code's global settings first (when it is installed there already, nothing is added, so you never get a notification twice). New in Settings: an opt-in switch (off by default) that gives new sessions a short note about makit through a SessionStart hook (#351)
+
 ### Changed
 
 - The bar at the top of the window is gone from the workspace side: with the sidebar open the panes now run all the way to the top edge, and only the strip above the sidebar keeps the window buttons, the sidebar toggle and the bell. The centred "project · branch" title is removed. With the sidebar collapsed the bar stays full width so the window buttons are not drawn over a pane (#350)
