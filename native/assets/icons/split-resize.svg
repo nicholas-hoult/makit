@@ -1,0 +1,2 @@
+<!-- Split drag handle (#349): two arrows with a rounded grip between them, the classic "resize" look. 48x24 grid; rotated for top/bottom splits -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24" viewBox="0 0 48 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 5.5 3 12l9 6.5Z"/><rect x="20" y="3" width="8" height="18" rx="4"/><path d="M36 5.5 45 12l-9 6.5Z"/></svg>
