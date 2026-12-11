@@ -27,6 +27,7 @@ pub mod i18n;
 pub mod link_switch;
 pub mod logging;
 pub mod notify;
+pub mod cursor;
 pub mod overlays;
 pub mod perf;
 pub mod persist;
