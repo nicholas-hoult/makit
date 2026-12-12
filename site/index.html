@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>makit — 跑 AI 会话的高性能终端</title>
-<meta name="description" content="makit 是专门跑 AI 编程会话的高性能终端：Claude Code、Codex、opencode 分屏多标签同时跑，以前开过的会话在侧栏里点一下接着聊，在等你的会标出来。原生 Rust，安装包 7.7 MB。">
+<meta name="description" content="makit 是专门跑 AI 编程会话的高性能终端：Claude Code、Codex、OpenCode 分屏多标签同时跑，以前开过的会话在侧栏里点一下接着聊，在等你的会标出来。原生 Rust，安装包 7.7 MB。">
 <meta property="og:title" content="makit — 跑 AI 会话的高性能终端">
-<meta property="og:description" content="makit 是专门跑 AI 编程会话的高性能终端：Claude Code、Codex、opencode 分屏多标签同时跑，以前开过的会话在侧栏里点一下接着聊，在等你的会标出来。原生 Rust，安装包 7.7 MB。">
+<meta property="og:description" content="makit 是专门跑 AI 编程会话的高性能终端：Claude Code、Codex、OpenCode 分屏多标签同时跑，以前开过的会话在侧栏里点一下接着聊，在等你的会标出来。原生 Rust，安装包 7.7 MB。">
 <meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
 <link rel="canonical" href="https://makit.unitysight.com/">
 <link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
@@ -75,9 +75,9 @@
 
   <main>
     <section id="intro">
-      <p class="kicker">Claude Code · Codex · opencode</p>
+      <p class="kicker">Claude Code · Codex · OpenCode</p>
       <h1>跑 AI 会话的<br>高性能终端。</h1>
-      <p class="lead">makit 是专为 AI 编程会话设计的终端，采用原生实现，体积小、响应快。Claude Code、Codex、opencode 可在其中分屏、多标签并行运行。makit 同时记录全部历史会话：无论会话最初在哪个终端中启动，都能在侧栏中找到，并一键继续对话；正在等待您操作的会话会被明确标出。</p>
+      <p class="lead">makit 是专为 AI 编程会话设计的终端，采用原生实现，体积小、响应快。Claude Code、Codex、OpenCode 可在其中分屏、多标签并行运行。makit 同时记录全部历史会话：无论会话最初在哪个终端中启动，都能在侧栏中找到，并一键继续对话；正在等待您操作的会话会被明确标出。</p>
       <p class="fine"><b>支持 macOS、Windows 预览版，Linux 将在 0.3 推出。</b></p>
       <div class="cta">
         <a class="btn primary" data-dmg data-hero-btn data-win-text="下载 Windows 版（预览）" data-linux-text="Linux 版计划于 0.3 提供" data-mobile-text="请在电脑上下载" href="https://github.com/nicholas-hoult/makit/releases/latest">下载 macOS 版</a>
@@ -97,7 +97,7 @@
 
     <section id="why">
       <h2>会话是对象，不是窗口</h2>
-      <p>AI 编程会话本质上是一段保存在终端窗口里的对话。窗口关闭、目录改名或电脑重启之后，对话记录仍保存在磁盘上，但已没有入口可以找到它。makit 改变了管理的单位：<b>以会话本身为对象，而不是以窗口为对象。</b>它直接读取 Claude Code、Codex、opencode 写在磁盘上的会话记录，因此无论会话最初在哪个终端中启动，都会列在这里。</p>
+      <p>AI 编程会话本质上是一段保存在终端窗口里的对话。窗口关闭、目录改名或电脑重启之后，对话记录仍保存在磁盘上，但已没有入口可以找到它。makit 改变了管理的单位：<b>以会话本身为对象，而不是以窗口为对象。</b>它直接读取 Claude Code、Codex、OpenCode 写在磁盘上的会话记录，因此无论会话最初在哪个终端中启动，都会列在这里。</p>
       <table><thead><tr><th>Unix 作业控制</th><th>makit</th></tr></thead><tbody>
         <tr><td><code>jobs</code>：列出作业和状态</td><td>会话列表：运行中 / 等待操作 / 空闲 / 已停止 / 已归档</td></tr>
         <tr><td><code>Stopped (tty input)</code>：停在那里等待输入</td><td><b>等待审批 / 等待回答</b>，并通知</td></tr>
@@ -112,7 +112,7 @@
       <h2>快速上手</h2>
       <ol class="steps">
         <li><b>安装并打开 makit。</b>下载 <code>.dmg</code>，将 makit 拖入「应用程序」文件夹后打开。0.2.7 之前的版本没有签名，首次打开多一个步骤（详见<a href="#install">下载与安装</a>）。</li>
-        <li><b>查看侧栏。</b>您已有的 Claude Code、Codex、opencode 会话会自动列出，并按时间分组。选择任一会话，即可在原工作目录中继续对话。</li>
+        <li><b>查看侧栏。</b>您已有的 Claude Code、Codex、OpenCode 会话会自动列出，并按时间分组。选择任一会话，即可在原工作目录中继续对话。</li>
         <li><b>按 <kbd>⌘K</kbd>。</b>输入项目名或任务关键字，按回车，会话将在新标签中打开。</li>
         <li><b>开启通知</b>（Claude Code）：在设置中安装 hook。此后会话需要审批或等待回答时，系统会弹出桌面通知。</li>
       </ol>
@@ -134,11 +134,11 @@
 
     <section id="sessions">
       <h2>找到所有会话</h2>
-      <p>makit 扫描 <code>~/.claude</code> 和 <code>~/.codex</code>（以及 opencode 的数据库），并列出找到的全部会话，不论其最初在哪个终端中启动。侧栏支持按时间、项目或状态分组，会话增减时列表会自动更新。</p>
+      <p>makit 扫描 <code>~/.claude</code> 和 <code>~/.codex</code>（以及 OpenCode 的数据库），并列出找到的全部会话，不论其最初在哪个终端中启动。侧栏支持按时间、项目或状态分组，会话增减时列表会自动更新。</p>
       <ul class="list">
         <li>点击会话即可恢复。若该会话已处于打开状态，makit 会切换到对应标签，不会重复打开。</li>
         <li>会话在原工作目录中恢复。若该目录已被删除或移动，makit 会重建关联，Claude Code 的会话不会丢失。</li>
-        <li>Claude Code、Codex、opencode 的会话以相同方式列出和恢复。三者均可显示运行状态；「忙碌」状态支持 Claude Code 和 opencode（Codex 显示为空闲）；「等待操作」状态及对应通知目前仅支持 Claude Code。</li>
+        <li>Claude Code、Codex、OpenCode 的会话以相同方式列出和恢复。三者均可显示运行状态；「忙碌」状态支持 Claude Code 和 OpenCode（Codex 显示为空闲）；「等待操作」状态及对应通知目前仅支持 Claude Code。</li>
       </ul>
     </section>
 
@@ -238,10 +238,10 @@
       <h2>隐私与数据</h2>
       <p>makit 仅读取本机的会话文件。无需账号，无遥测，不会上传任何会话内容、路径或项目名称。</p>
       <ul class="list">
-        <li>读取：<code>~/.claude/projects</code>、<code>~/.claude/sessions</code>、<code>~/.codex/sessions</code>，以及 opencode 的 SQLite 数据库（只读）。</li>
+        <li>读取：<code>~/.claude/projects</code>、<code>~/.claude/sessions</code>、<code>~/.codex/sessions</code>，以及 OpenCode 的 SQLite 数据库（只读）。</li>
         <li>自身数据写入 <code>~/.claude/makit</code>（设置、归档标记、日志）。</li>
         <li>仅当您点击<b>安装 hook</b> 时，才会修改 <code>~/.claude/settings.json</code>。</li>
-        <li>卸载 makit 不会删除会话；会话归 Claude Code、Codex、opencode 所有。</li>
+        <li>卸载 makit 不会删除会话；会话归 Claude Code、Codex、OpenCode 所有。</li>
       </ul>
     </section>
 
@@ -254,7 +254,7 @@
       <h2>常见问题</h2>
       <div class="faq">
         <details><summary>和终端、终端复用器有什么不同？</summary><p>makit 自带分屏终端，但它围绕会话而非窗口来组织：无论会话在哪里启动都会列出，保留其历史，并标明哪一个在等待操作。也可以与您习惯的终端搭配使用。</p></details>
-        <details><summary>支持哪些 agent？</summary><p>Claude Code、Codex 和 opencode。三者的会话均可列出和恢复；「等待操作」状态及通知目前仅支持 Claude Code。</p></details>
+        <details><summary>支持哪些 agent？</summary><p>Claude Code、Codex 和 OpenCode。三者的会话均可列出和恢复；「等待操作」状态及通知目前仅支持 Claude Code。</p></details>
         <details><summary>会上传我的会话吗？</summary><p>不会。它仅读取本地文件。检查更新时只请求版本信息，不会发送任何会话内容、路径或项目名称。</p></details>
         <details><summary>删掉 makit，会话会丢吗？</summary><p>不会。会话归 Claude Code、Codex 所有，保留在原位置。删除 <code>~/.claude/makit</code> 只会清除 makit 自身的设置和归档标记。</p></details>
         <details><summary>有没有签名？</summary><p>有，0.2.7 起：用 Apple Developer ID 签名并经 Apple 公证。因为是个人开发者账号，证书上显示的是作者的法定姓名。0.2.7 之前的版本没有签名，打开步骤见「下载与安装」。</p></details>

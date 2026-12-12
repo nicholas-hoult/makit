@@ -2,7 +2,7 @@
 
 <p align="center"><b>A high-performance terminal for AI sessions.</b></p>
 
-<h2 align="center">Claude Code, Codex and opencode in one terminal.</h2>
+<h2 align="center">Claude Code, Codex and OpenCode in one terminal.</h2>
 
 <p align="center">
   makit is a terminal built for AI coding sessions. It is native and light.<br>
@@ -27,7 +27,7 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-**Native, light (7.7 MB installer).** Multiple beautiful built-in themes, with support for importing iTerm2 themes. Rust + GPUI, not a web page in disguise. Local only, nothing uploaded. **macOS + Windows (preview), Linux coming in 0.3.** Supports **Claude Code**, **Codex** and **opencode**.
+**Native, light (7.7 MB installer).** Multiple beautiful built-in themes, with support for importing iTerm2 themes. Rust + GPUI, not a web page in disguise. Local only, nothing uploaded. **macOS + Windows (preview), Linux coming in 0.3.** Supports **Claude Code**, **Codex** and **OpenCode**.
 
 ⭐ **If you find it useful, a Star or a Fork is very welcome.** If something feels off or you want a feature, just open an [Issue](https://github.com/nicholas-hoult/makit/issues). PRs are welcome too.
 
@@ -38,7 +38,7 @@
 > **Three things up front**
 > - macOS is the main build (a universal package for Intel + Apple Silicon). Windows is a preview; Linux is planned for 0.3.
 > - **Signed and notarized** (from 0.2.7): it opens with a double-click. Versions before 0.2.7 are unsigned; see "First launch" below.
-> - You need Claude Code, Codex or opencode already installed on your machine. makit does not replace them; it only manages their sessions.
+> - You need Claude Code, Codex or OpenCode already installed on your machine. makit does not replace them; it only manages their sessions.
 
 ---
 
@@ -46,7 +46,7 @@
 
 An AI coding session is a conversation that lives in a terminal window. Close the window, rename the folder, restart the Mac, and the conversation is still on disk, but nothing points at it any more. With a few projects going at once you cannot tell which window is waiting for you, and last Tuesday's session is "somewhere".
 
-makit changes the unit: **the session is the object, not the window.** It reads the session records that Claude Code, Codex and opencode already write, so every session is listed whichever terminal it was started in, with its project, state and history, and it stays listed after the window is gone.
+makit changes the unit: **the session is the object, not the window.** It reads the session records that Claude Code, Codex and OpenCode already write, so every session is listed whichever terminal it was started in, with its project, state and history, and it stays listed after the window is gone.
 
 Unix solved the same problem for processes long ago with job control. This is that, for AI sessions:
 
@@ -212,7 +212,7 @@ makit manages AI CLIs **you have already installed**, so you need at least one o
 
 - [Claude Code](https://claude.ai/code)
 - [Codex](https://github.com/openai/codex)
-- [opencode](https://opencode.ai)
+- [OpenCode](https://opencode.ai)
 
 If none of them is installed, makit will be empty when it opens.
 
@@ -294,7 +294,7 @@ The full list is in the app's Settings panel.
 
 Three, but **their capabilities differ**, so please read this before installing:
 
-| | Claude Code | Codex | opencode |
+| | Claude Code | Codex | OpenCode |
 |---|---|---|---|
 | Scan existing sessions on this machine | ✅ | ✅ | ✅ |
 | Resume past sessions | ✅ | ✅ | ✅ |
@@ -306,9 +306,9 @@ Three, but **their capabilities differ**, so please read this before installing:
 | Hover detail card (directory, branch, first / last topic) | ✅ | ✅ | not verified |
 | Resume after the launch directory was deleted | ✅ | N/A (Codex does not index sessions by directory) | not verified |
 
-**Why the asymmetry**: Claude Code writes its live state to `~/.claude/sessions/<pid>.json`, which makit reads. Codex has no equivalent, so makit only sees whether a codex process has the session open: running or idle, never busy or waiting. opencode keeps its sessions in a SQLite database, which makit reads read-only (through the system SQLite library) to show running and busy.
+**Why the asymmetry**: Claude Code writes its live state to `~/.claude/sessions/<pid>.json`, which makit reads. Codex has no equivalent, so makit only sees whether a codex process has the session open: running or idle, never busy or waiting. OpenCode keeps its sessions in a SQLite database, which makit reads read-only (through the system SQLite library) to show running and busy.
 
-The Codex and opencode paths have had less real-machine testing than Claude Code; treat their state display as best-effort.
+The Codex and OpenCode paths have had less real-machine testing than Claude Code; treat their state display as best-effort.
 
 Other CLIs (Gemini, etc.) are not supported for now.
 
@@ -320,7 +320,7 @@ An app that reads `~/.claude` — you have the right to know exactly what it doe
 
 **Reads**
 
-- `~/.claude/projects/`, `~/.claude/sessions/`, `~/.codex/sessions/`, and opencode's SQLite database (read-only) — scans existing sessions to build the list and states
+- `~/.claude/projects/`, `~/.claude/sessions/`, `~/.codex/sessions/`, and OpenCode's SQLite database (read-only) — scans existing sessions to build the list and states
 
 **Writes**
 
@@ -350,7 +350,7 @@ An app that reads `~/.claude` — you have the right to know exactly what it doe
 makit does include split terminals, but it is organised around sessions, not windows: it lists sessions started anywhere, keeps their history, and tells you which one is waiting. Use it alongside the terminal you like.
 
 ### Which agents are supported?
-Claude Code, Codex and opencode. Sessions of all three can be listed and resumed. The "waiting for you" state and notifications are Claude Code only for now.
+Claude Code, Codex and OpenCode. Sessions of all three can be listed and resumed. The "waiting for you" state and notifications are Claude Code only for now.
 
 ### Does it upload my sessions?
 No. It reads local files. The update check only requests version information; nothing about your sessions, paths or projects is sent.

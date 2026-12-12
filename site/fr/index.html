@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>makit — Un terminal haute performance pour les sessions d’IA</title>
-<meta name="description" content="makit est un terminal haute performance conçu pour les sessions de programmation avec l’IA : Claude Code, Codex et opencode côte à côte, en volets et en onglets, chaque session passée à portée d’un clic, celles qui vous attendent signalées. Rust natif, installeur de 7,7 Mo.">
+<meta name="description" content="makit est un terminal haute performance conçu pour les sessions de programmation avec l’IA : Claude Code, Codex et OpenCode côte à côte, en volets et en onglets, chaque session passée à portée d’un clic, celles qui vous attendent signalées. Rust natif, installeur de 7,7 Mo.">
 <meta property="og:title" content="makit — Un terminal haute performance pour les sessions d’IA">
-<meta property="og:description" content="makit est un terminal haute performance conçu pour les sessions de programmation avec l’IA : Claude Code, Codex et opencode côte à côte, en volets et en onglets, chaque session passée à portée d’un clic, celles qui vous attendent signalées. Rust natif, installeur de 7,7 Mo.">
+<meta property="og:description" content="makit est un terminal haute performance conçu pour les sessions de programmation avec l’IA : Claude Code, Codex et OpenCode côte à côte, en volets et en onglets, chaque session passée à portée d’un clic, celles qui vous attendent signalées. Rust natif, installeur de 7,7 Mo.">
 <meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
 <link rel="canonical" href="https://makit.unitysight.com/fr/">
 <link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
@@ -65,9 +65,9 @@
 
   <main>
     <section id="intro">
-      <p class="kicker">Claude Code · Codex · opencode</p>
+      <p class="kicker">Claude Code · Codex · OpenCode</p>
       <h1>Un terminal haute performance<br>pour les sessions d’IA.</h1>
-      <p class="lead">makit est un terminal conçu pour les sessions de programmation avec l’IA. Il est natif et léger, et Claude Code, Codex et opencode s’y exécutent côte à côte, en volets et en onglets. Il se souvient aussi de chaque session à votre place : où que vous l’ayez lancée, elle figure dans la barre latérale, à un clic de l’endroit où vous vous étiez arrêté, et celles qui vous attendent sont signalées.</p>
+      <p class="lead">makit est un terminal conçu pour les sessions de programmation avec l’IA. Il est natif et léger, et Claude Code, Codex et OpenCode s’y exécutent côte à côte, en volets et en onglets. Il se souvient aussi de chaque session à votre place : où que vous l’ayez lancée, elle figure dans la barre latérale, à un clic de l’endroit où vous vous étiez arrêté, et celles qui vous attendent sont signalées.</p>
       <p class="fine"><b>macOS + Windows (préversion), Linux arrive avec la 0.3.</b></p>
       <div class="cta">
         <a class="btn primary" data-dmg data-hero-btn data-win-text="Télécharger pour Windows (préversion)" data-linux-text="Linux est prévu pour la 0.3" data-mobile-text="À télécharger sur un ordinateur" href="https://github.com/nicholas-hoult/makit/releases/latest">Télécharger pour macOS</a>
@@ -124,11 +124,11 @@
 
     <section id="sessions">
       <h2>Retrouver chaque session</h2>
-      <p>makit analyse <code>~/.claude</code> et <code>~/.codex</code> (ainsi que la base de données d’opencode) et liste toutes les sessions qu’il trouve, quel que soit le terminal qui les a lancées. La barre latérale les regroupe par date, par projet ou par état ; la liste se met à jour au fil des sessions qui apparaissent et disparaissent.</p>
+      <p>makit analyse <code>~/.claude</code> et <code>~/.codex</code> (ainsi que la base de données d’OpenCode) et liste toutes les sessions qu’il trouve, quel que soit le terminal qui les a lancées. La barre latérale les regroupe par date, par projet ou par état ; la liste se met à jour au fil des sessions qui apparaissent et disparaissent.</p>
       <ul class="list">
         <li>Cliquez sur une session pour la reprendre. Si elle est déjà ouverte, makit bascule vers cet onglet au lieu d’en ouvrir un second.</li>
         <li>La reprise se fait dans le répertoire d’origine. Si ce répertoire a été supprimé ou déplacé, makit reconstruit le lien pour qu’une session Claude Code ne soit pas perdue.</li>
-        <li>Les sessions Claude Code, Codex et opencode sont listées et reprises de la même façon. L’état d’exécution s’affiche pour les trois : occupé pour Claude Code et opencode (Codex apparaît inactif). « Vous attend » et sa notification ne concernent pour l’instant que Claude Code.</li>
+        <li>Les sessions Claude Code, Codex et OpenCode sont listées et reprises de la même façon. L’état d’exécution s’affiche pour les trois : occupé pour Claude Code et OpenCode (Codex apparaît inactif). « Vous attend » et sa notification ne concernent pour l’instant que Claude Code.</li>
       </ul>
     </section>
 
@@ -228,7 +228,7 @@
       <h2>Confidentialité et données</h2>
       <p>makit lit les fichiers de session sur votre machine. Pas de compte, pas de télémétrie, rien sur vos sessions, vos chemins ou vos projets n’est envoyé.</p>
       <ul class="list">
-        <li>Lit : <code>~/.claude/projects</code>, <code>~/.claude/sessions</code>, <code>~/.codex/sessions</code>, et la base de données SQLite d’opencode (en lecture seule).</li>
+        <li>Lit : <code>~/.claude/projects</code>, <code>~/.claude/sessions</code>, <code>~/.codex/sessions</code>, et la base de données SQLite d’OpenCode (en lecture seule).</li>
         <li>Écrit ses propres données dans <code>~/.claude/makit</code> (réglages, marques d’archivage, journaux).</li>
         <li>Ne touche à <code>~/.claude/settings.json</code> que lorsque vous cliquez sur <b>Installer le hook</b>.</li>
         <li>Supprimer makit ne supprime pas vos sessions ; elles appartiennent à Claude Code et à Codex.</li>
@@ -244,7 +244,7 @@
       <h2>FAQ</h2>
       <div class="faq">
         <details><summary>En quoi est-ce différent d’un terminal ou d’un multiplexeur ?</summary><p>makit inclut bien des terminaux en volets, mais il est organisé autour des sessions, pas des fenêtres : il liste les sessions lancées n’importe où, conserve leur historique et vous dit laquelle vous attend. Utilisez-le en complément du terminal que vous aimez.</p></details>
-        <details><summary>Quels agents sont pris en charge ?</summary><p>Claude Code, Codex et opencode. Les sessions des trois sont listées et peuvent être reprises. L’état « vous attend » et les notifications ne concernent pour l’instant que Claude Code.</p></details>
+        <details><summary>Quels agents sont pris en charge ?</summary><p>Claude Code, Codex et OpenCode. Les sessions des trois sont listées et peuvent être reprises. L’état « vous attend » et les notifications ne concernent pour l’instant que Claude Code.</p></details>
         <details><summary>Mes sessions sont-elles envoyées quelque part ?</summary><p>Non. Il lit des fichiers locaux. La recherche de mises à jour ne demande que les informations de version ; rien sur vos sessions, vos chemins ou vos projets n’est envoyé.</p></details>
         <details><summary>Si je supprime makit, est-ce que je perds mes sessions ?</summary><p>Non. Les sessions appartiennent à Claude Code et à Codex et restent où elles sont. Supprimer <code>~/.claude/makit</code> n’efface que les réglages propres à makit et les marques d’archivage.</p></details>
         <details><summary>Est-il signé ?</summary><p>Oui, à partir de la 0.2.7 : signé avec un Apple Developer ID et notarisé par Apple. Il s’agit d’un compte de développeur individuel, donc le certificat porte le nom légal de l’auteur. Les versions antérieures à la 0.2.7 ne sont pas signées ; les étapes pour les ouvrir se trouvent dans « Téléchargement et installation ».</p></details>

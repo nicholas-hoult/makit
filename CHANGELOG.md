@@ -72,7 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The sidebar project order no longer keeps changing: groups and rows were sorted by live modification time and run state, so two running projects swapped places all the time. Rows now keep the order of the last rebuild (#341).
-- Fixed makit using about a fifth of a CPU core with opencode not running: opencode's `-shm` file was counted as a database change, so every read started the next one (#343).
+- Fixed makit using about a fifth of a CPU core with OpenCode not running: OpenCode's `-shm` file was counted as a database change, so every read started the next one (#343).
 - Pulsing status dots no longer repaint the window five times a second while it is in the background (#343).
 
 ## [0.2.30] - 2026-12-05
@@ -216,7 +216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Sidebar rows look calmer: rounder corners, a little more room, semibold titles, and the open session is marked by a soft fill alone.
-- The tool logo (Claude Code, Codex, opencode) now sits at the start of each row at title size, and the session state is a small badge on its corner: a dot when it waits for you, a ring while it works. Idle sessions have no badge, and a stopped session's logo is dimmed. With "show icon" turned off, the row keeps a plain state icon, drawn only for waiting and busy.
+- The tool logo (Claude Code, Codex, OpenCode) now sits at the start of each row at title size, and the session state is a small badge on its corner: a dot when it waits for you, a ring while it works. Idle sessions have no badge, and a stopped session's logo is dimmed. With "show icon" turned off, the row keeps a plain state icon, drawn only for waiting and busy.
 - Status icons in the tabs are quieter too: only waiting and busy are drawn, and they are a bit smaller.
 - The app inside the installer now carries its own notarization ticket, so the first launch after dragging it out of the disk image no longer needs the network.
 
@@ -268,11 +268,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.3] - 2026-10-28
 
 ### Added
-- opencode sessions: they now show up in the sidebar next to Claude Code and Codex, and can be resumed (`opencode -s <id>`), started from the "+" menu, shown as running / busy, and opened in the conversation view. makit reads opencode's SQLite database read-only (#284)
-- Environment check: Settings > Diagnostics > "Check environment" looks at the tools and their versions, PATH, proxy variables, the notification hook, data and session folders and the opencode database, and tells you what to fix by hand. Results can be copied with your home folder redacted (#283)
+- OpenCode sessions: they now show up in the sidebar next to Claude Code and Codex, and can be resumed (`opencode -s <id>`), started from the "+" menu, shown as running / busy, and opened in the conversation view. makit reads OpenCode's SQLite database read-only (#284)
+- Environment check: Settings > Diagnostics > "Check environment" looks at the tools and their versions, PATH, proxy variables, the notification hook, data and session folders and the OpenCode database, and tells you what to fix by hand. Results can be copied with your home folder redacted (#283)
 
 ### Changed
-- The macOS binary grows by about 180 KB (opencode support; it uses the system SQLite library)
+- The macOS binary grows by about 180 KB (OpenCode support; it uses the system SQLite library)
 
 ## [0.2.2] - 2026-10-26
 

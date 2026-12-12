@@ -272,7 +272,7 @@ impl SidebarView {
             .shadow(shadow(t.var("--shadow-strong"), 8., 24.))
             .text_size(px(12.))
             .line_height(px(16.));
-        for (tool, label, fallback) in [("claude", "Claude", "◆"), ("codex", "Codex", "⬡"), ("opencode", "opencode", "◇")] {
+        for (tool, label, fallback) in [("claude", "Claude", "◆"), ("codex", "Codex", "⬡"), ("opencode", "OpenCode", "◇")] {
             let cwd = cwd.to_string();
             let icon = match crate::assets::tool_logo(tool) {
                 Some(src) => img(src).size(px(16.)).flex_none().rounded(px(3.)).into_any_element(),

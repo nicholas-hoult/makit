@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>makit — AI 세션을 위한 고성능 터미널</title>
-<meta name="description" content="makit은 AI 코딩 세션을 위해 만든 고성능 터미널입니다. Claude Code, Codex, opencode를 분할 화면과 탭으로 나란히 실행하고, 지난 세션은 모두 클릭 한 번으로 다시 열며, 내 응답을 기다리는 세션에는 표시가 붙습니다. 네이티브 Rust, 설치 파일 7.7 MB.">
+<meta name="description" content="makit은 AI 코딩 세션을 위해 만든 고성능 터미널입니다. Claude Code, Codex, OpenCode를 분할 화면과 탭으로 나란히 실행하고, 지난 세션은 모두 클릭 한 번으로 다시 열며, 내 응답을 기다리는 세션에는 표시가 붙습니다. 네이티브 Rust, 설치 파일 7.7 MB.">
 <meta property="og:title" content="makit — AI 세션을 위한 고성능 터미널">
-<meta property="og:description" content="makit은 AI 코딩 세션을 위해 만든 고성능 터미널입니다. Claude Code, Codex, opencode를 분할 화면과 탭으로 나란히 실행하고, 지난 세션은 모두 클릭 한 번으로 다시 열며, 내 응답을 기다리는 세션에는 표시가 붙습니다. 네이티브 Rust, 설치 파일 7.7 MB.">
+<meta property="og:description" content="makit은 AI 코딩 세션을 위해 만든 고성능 터미널입니다. Claude Code, Codex, OpenCode를 분할 화면과 탭으로 나란히 실행하고, 지난 세션은 모두 클릭 한 번으로 다시 열며, 내 응답을 기다리는 세션에는 표시가 붙습니다. 네이티브 Rust, 설치 파일 7.7 MB.">
 <meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
 <link rel="canonical" href="https://makit.unitysight.com/ko/">
 <link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
@@ -65,9 +65,9 @@
 
   <main>
     <section id="intro">
-      <p class="kicker">Claude Code · Codex · opencode</p>
+      <p class="kicker">Claude Code · Codex · OpenCode</p>
       <h1>AI 세션을 위한<br>고성능 터미널.</h1>
-      <p class="lead">makit은 AI 코딩 세션을 위해 만든 터미널입니다. 네이티브로 가볍게 동작하며, Claude Code, Codex, opencode를 분할 화면과 탭으로 나란히 실행할 수 있습니다. 모든 세션도 대신 기억해 줍니다. 어디에서 시작한 세션이든 사이드바에 나타나고, 클릭 한 번이면 중단한 곳에서 이어서 시작할 수 있으며, 내 응답을 기다리는 세션에는 표시가 붙습니다.</p>
+      <p class="lead">makit은 AI 코딩 세션을 위해 만든 터미널입니다. 네이티브로 가볍게 동작하며, Claude Code, Codex, OpenCode를 분할 화면과 탭으로 나란히 실행할 수 있습니다. 모든 세션도 대신 기억해 줍니다. 어디에서 시작한 세션이든 사이드바에 나타나고, 클릭 한 번이면 중단한 곳에서 이어서 시작할 수 있으며, 내 응답을 기다리는 세션에는 표시가 붙습니다.</p>
       <p class="fine"><b>macOS + Windows(프리뷰), Linux는 0.3에서 지원 예정.</b></p>
       <div class="cta">
         <a class="btn primary" data-dmg data-hero-btn data-win-text="Windows용 다운로드(프리뷰)" data-linux-text="Linux는 0.3에서 지원 예정입니다" data-mobile-text="데스크톱에서 다운로드하세요" href="https://github.com/nicholas-hoult/makit/releases/latest">macOS용 다운로드</a>
@@ -124,11 +124,11 @@
 
     <section id="sessions">
       <h2>모든 세션 찾기</h2>
-      <p>makit은 <code>~/.claude</code>와 <code>~/.codex</code>(그리고 opencode의 데이터베이스)를 스캔해, 어떤 터미널에서 시작했든 찾아낸 모든 세션을 나열합니다. 사이드바는 세션을 시간, 프로젝트 또는 상태별로 묶어 보여 주며, 세션이 생기거나 사라지면 목록도 갱신됩니다.</p>
+      <p>makit은 <code>~/.claude</code>와 <code>~/.codex</code>(그리고 OpenCode의 데이터베이스)를 스캔해, 어떤 터미널에서 시작했든 찾아낸 모든 세션을 나열합니다. 사이드바는 세션을 시간, 프로젝트 또는 상태별로 묶어 보여 주며, 세션이 생기거나 사라지면 목록도 갱신됩니다.</p>
       <ul class="list">
         <li>세션을 클릭하면 재개합니다. 이미 열려 있다면 두 번째 탭을 열지 않고 해당 탭으로 전환합니다.</li>
         <li>재개는 원래 디렉터리에서 이루어집니다. 그 디렉터리가 삭제되었거나 옮겨졌다면, makit이 링크를 다시 만들어 Claude Code 세션을 잃지 않도록 합니다.</li>
-        <li>Claude Code, Codex, opencode 세션은 같은 방식으로 나열되고 재개됩니다. 실행 상태는 셋 모두 표시되며, 작업 중 상태는 Claude Code와 opencode에서 표시됩니다(Codex는 유휴로 표시). “내 응답 대기 중” 상태와 그 알림은 현재 Claude Code에서만 지원합니다.</li>
+        <li>Claude Code, Codex, OpenCode 세션은 같은 방식으로 나열되고 재개됩니다. 실행 상태는 셋 모두 표시되며, 작업 중 상태는 Claude Code와 OpenCode에서 표시됩니다(Codex는 유휴로 표시). “내 응답 대기 중” 상태와 그 알림은 현재 Claude Code에서만 지원합니다.</li>
       </ul>
     </section>
 
@@ -228,7 +228,7 @@
       <h2>개인정보와 데이터</h2>
       <p>makit은 내 컴퓨터에 있는 세션 파일을 읽습니다. 계정도, 텔레메트리도 없으며, 세션·경로·프로젝트에 관한 어떤 것도 업로드하지 않습니다.</p>
       <ul class="list">
-        <li>읽는 대상: <code>~/.claude/projects</code>, <code>~/.claude/sessions</code>, <code>~/.codex/sessions</code>, 그리고 opencode의 SQLite 데이터베이스(읽기 전용).</li>
+        <li>읽는 대상: <code>~/.claude/projects</code>, <code>~/.claude/sessions</code>, <code>~/.codex/sessions</code>, 그리고 OpenCode의 SQLite 데이터베이스(읽기 전용).</li>
         <li>자체 데이터(설정, 보관 표시, 로그)는 <code>~/.claude/makit</code>에 기록합니다.</li>
         <li><code>~/.claude/settings.json</code>은 <b>훅 설치</b>를 클릭할 때에만 건드립니다.</li>
         <li>makit을 삭제해도 세션은 삭제되지 않습니다. 세션은 Claude Code와 Codex의 것입니다.</li>
@@ -244,7 +244,7 @@
       <h2>자주 묻는 질문</h2>
       <div class="faq">
         <details><summary>일반 터미널이나 멀티플렉서와는 어떻게 다른가요?</summary><p>makit에도 분할 터미널이 있지만, 창이 아니라 세션을 중심으로 구성되어 있습니다. 어디에서 시작했든 세션을 나열하고, 기록을 보존하며, 어느 세션이 기다리고 있는지 알려 줍니다. 좋아하는 터미널과 함께 사용하세요.</p></details>
-        <details><summary>어떤 에이전트를 지원하나요?</summary><p>Claude Code, Codex, opencode입니다. 세 가지 모두 세션을 나열하고 재개할 수 있습니다. “내 응답 대기 중” 상태와 알림은 현재 Claude Code에서만 지원합니다.</p></details>
+        <details><summary>어떤 에이전트를 지원하나요?</summary><p>Claude Code, Codex, OpenCode입니다. 세 가지 모두 세션을 나열하고 재개할 수 있습니다. “내 응답 대기 중” 상태와 알림은 현재 Claude Code에서만 지원합니다.</p></details>
         <details><summary>세션을 업로드하나요?</summary><p>아니요. 로컬 파일을 읽을 뿐입니다. 업데이트 확인은 버전 정보만 요청하며, 세션·경로·프로젝트에 관한 정보는 전혀 전송하지 않습니다.</p></details>
         <details><summary>makit을 삭제하면 세션을 잃나요?</summary><p>아니요. 세션은 Claude Code와 Codex의 것이며 원래 위치에 그대로 남습니다. <code>~/.claude/makit</code>을 삭제하면 makit 자체의 설정과 보관 표시만 지워집니다.</p></details>
         <details><summary>서명되어 있나요?</summary><p>네, 0.2.7부터 Apple Developer ID로 서명되고 Apple의 공증을 거쳤습니다. 개인 개발자 계정이므로 인증서에는 제작자의 실명이 표시됩니다. 0.2.7 이전 버전은 서명되지 않았으며, 여는 방법은 “다운로드 및 설치”에 있습니다.</p></details>

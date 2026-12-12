@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>makit — AIセッションのための高性能ターミナル</title>
-<meta name="description" content="makit は AI コーディングセッションのために作られた高性能ターミナルです。Claude Code、Codex、opencode を分割画面とタブで並べて実行でき、過去のセッションはどれもワンクリックで再開でき、あなたの応答待ちのセッションには印が付きます。ネイティブ Rust 製、インストーラーは 7.7 MB。">
+<meta name="description" content="makit は AI コーディングセッションのために作られた高性能ターミナルです。Claude Code、Codex、OpenCode を分割画面とタブで並べて実行でき、過去のセッションはどれもワンクリックで再開でき、あなたの応答待ちのセッションには印が付きます。ネイティブ Rust 製、インストーラーは 7.7 MB。">
 <meta property="og:title" content="makit — AIセッションのための高性能ターミナル">
-<meta property="og:description" content="makit は AI コーディングセッションのために作られた高性能ターミナルです。Claude Code、Codex、opencode を分割画面とタブで並べて実行でき、過去のセッションはどれもワンクリックで再開でき、あなたの応答待ちのセッションには印が付きます。ネイティブ Rust 製、インストーラーは 7.7 MB。">
+<meta property="og:description" content="makit は AI コーディングセッションのために作られた高性能ターミナルです。Claude Code、Codex、OpenCode を分割画面とタブで並べて実行でき、過去のセッションはどれもワンクリックで再開でき、あなたの応答待ちのセッションには印が付きます。ネイティブ Rust 製、インストーラーは 7.7 MB。">
 <meta property="og:image" content="https://makit.unitysight.com/assets/dark.jpg">
 <link rel="canonical" href="https://makit.unitysight.com/ja/">
 <link rel="alternate" hreflang="zh-CN" href="https://makit.unitysight.com/">
@@ -65,9 +65,9 @@
 
   <main>
     <section id="intro">
-      <p class="kicker">Claude Code · Codex · opencode</p>
+      <p class="kicker">Claude Code · Codex · OpenCode</p>
       <h1>AIセッションのための<br>高性能ターミナル。</h1>
-      <p class="lead">makit は AI コーディングセッションのために作られたターミナルです。ネイティブで軽く、Claude Code、Codex、opencode を分割画面とタブで並べて実行できます。セッションの記録も引き受けます。どこで始めたセッションでもサイドバーに並び、ワンクリックで続きから再開でき、あなたの応答待ちのセッションには印が付きます。</p>
+      <p class="lead">makit は AI コーディングセッションのために作られたターミナルです。ネイティブで軽く、Claude Code、Codex、OpenCode を分割画面とタブで並べて実行できます。セッションの記録も引き受けます。どこで始めたセッションでもサイドバーに並び、ワンクリックで続きから再開でき、あなたの応答待ちのセッションには印が付きます。</p>
       <p class="fine"><b>macOS + Windows（プレビュー）、Linux は 0.3 で対応予定。</b></p>
       <div class="cta">
         <a class="btn primary" data-dmg data-hero-btn data-win-text="Windows 版をダウンロード（プレビュー）" data-linux-text="Linux 版は 0.3 で対応予定です" data-mobile-text="デスクトップでダウンロード" href="https://github.com/nicholas-hoult/makit/releases/latest">macOS 版をダウンロード</a>
@@ -124,11 +124,11 @@
 
     <section id="sessions">
       <h2>すべてのセッションを見つける</h2>
-      <p>makit は <code>~/.claude</code> と <code>~/.codex</code>（および opencode のデータベース）をスキャンし、どのターミナルで始めたものであっても、見つけたセッションをすべて一覧にします。サイドバーでは時間、プロジェクト、状態でグループ化でき、一覧はセッションの増減に合わせて更新されます。</p>
+      <p>makit は <code>~/.claude</code> と <code>~/.codex</code>（および OpenCode のデータベース）をスキャンし、どのターミナルで始めたものであっても、見つけたセッションをすべて一覧にします。サイドバーでは時間、プロジェクト、状態でグループ化でき、一覧はセッションの増減に合わせて更新されます。</p>
       <ul class="list">
         <li>セッションをクリックすると再開します。すでに開いている場合は、2 つ目を開かずにそのタブへ切り替えます。</li>
         <li>再開は元のディレクトリで行われます。そのディレクトリが削除または移動されていた場合は、Claude Code のセッションが失われないよう makit がリンクを作り直します。</li>
-        <li>Claude Code、Codex、opencode のセッションは、同じ方法で一覧表示と再開ができます。実行状態は 3 つとも表示され、Claude Code と opencode では実行中を表示します（Codex はアイドル表示）。「応答待ち」とその通知は、今のところ Claude Code のみ対応です。</li>
+        <li>Claude Code、Codex、OpenCode のセッションは、同じ方法で一覧表示と再開ができます。実行状態は 3 つとも表示され、Claude Code と OpenCode では実行中を表示します（Codex はアイドル表示）。「応答待ち」とその通知は、今のところ Claude Code のみ対応です。</li>
       </ul>
     </section>
 
@@ -228,7 +228,7 @@
       <h2>プライバシーとデータ</h2>
       <p>makit は、お使いのマシン上のセッションファイルを読み取ります。アカウントは不要で、テレメトリもありません。セッション、パス、プロジェクトに関する情報は何もアップロードされません。</p>
       <ul class="list">
-        <li>読み取り：<code>~/.claude/projects</code>、<code>~/.claude/sessions</code>、<code>~/.codex/sessions</code>、および opencode の SQLite データベース（読み取り専用）。</li>
+        <li>読み取り：<code>~/.claude/projects</code>、<code>~/.claude/sessions</code>、<code>~/.codex/sessions</code>、および OpenCode の SQLite データベース（読み取り専用）。</li>
         <li>自身のデータは <code>~/.claude/makit</code> に書き込みます（設定、アーカイブの印、ログ）。</li>
         <li><code>~/.claude/settings.json</code> に触れるのは、<b>フックをインストール</b>をクリックしたときだけです。</li>
         <li>makit を削除しても、セッションは削除されません。セッションは Claude Code と Codex のものです。</li>
@@ -244,7 +244,7 @@
       <h2>よくある質問</h2>
       <div class="faq">
         <details><summary>通常のターミナルやマルチプレクサとはどう違いますか？</summary><p>makit にも分割ターミナルはありますが、ウィンドウではなくセッションを軸に作られています。どこで始めたセッションでも一覧にし、その履歴を保持し、どれが応答待ちかを教えてくれます。お好みのターミナルと併用してください。</p></details>
-        <details><summary>どのエージェントに対応していますか？</summary><p>Claude Code、Codex、opencode です。3 つすべてのセッションを一覧表示でき、再開できます。「応答待ち」の状態と通知は、今のところ Claude Code のみ対応です。</p></details>
+        <details><summary>どのエージェントに対応していますか？</summary><p>Claude Code、Codex、OpenCode です。3 つすべてのセッションを一覧表示でき、再開できます。「応答待ち」の状態と通知は、今のところ Claude Code のみ対応です。</p></details>
         <details><summary>セッションをアップロードしますか？</summary><p>いいえ。ローカルのファイルを読み取るだけです。アップデートの確認でリクエストされるのはバージョン情報だけで、セッション、パス、プロジェクトに関する情報は何も送信されません。</p></details>
         <details><summary>makit を削除すると、セッションは失われますか？</summary><p>いいえ。セッションは Claude Code と Codex のもので、元の場所にそのまま残ります。<code>~/.claude/makit</code> を削除すると、makit 自身の設定とアーカイブの印だけが消えます。</p></details>
         <details><summary>署名されていますか？</summary><p>はい、0.2.7 以降は Apple Developer ID で署名され、Apple の公証も受けています。個人開発者のアカウントのため、証明書には作者の本名が記載されます。0.2.7 より前のバージョンは署名がありません。開き方は「ダウンロードとインストール」をご覧ください。</p></details>
