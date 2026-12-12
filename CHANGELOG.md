@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The optional note a new session receives about makit now also says that makit lists Codex and OpenCode sessions, and gives a short guide to the Settings sections (where to find notifications, themes, the local session link, session capacity and so on), so Claude can answer questions about makit's settings (#352)
 - OpenCode is written with a capital O everywhere the name appears in the app, the README and the website (#352)
 
 ## [0.2.36] - 2026-12-12

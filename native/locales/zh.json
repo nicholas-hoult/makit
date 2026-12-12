@@ -69,7 +69,7 @@
   "settings.link.write_hint": "需要先打开上面的开关。允许这些程序往会话里输入：回复、批准 / 拒绝权限请求、停止正在运行的回合、按菜单键（只限回车、Esc、方向键等少数按键），以及在指定目录新开或续接 Claude Code / Codex 会话。只写进 makit 标签里开着的会话；回复只在会话停在提示处时才写。外部输入会在 makit 里弹出提示。默认关闭。",
   "settings.session.title": "会话",
   "settings.session.toggle": "给 makit 里新开的会话附带一段 makit 使用说明",
-  "settings.session.hint": "在会话启动时（SessionStart 钩子）告诉 Claude：它运行在 makit 里、makit 会显示状态并发通知、不用自己宣布完成、可以从侧栏恢复。只影响之后新开的会话，默认关闭。通知钩子不用在这里设：makit 里开的会话会自带，除非你已经在 Claude Code 全局装过。",
+  "settings.session.hint": "在会话启动时（SessionStart 钩子）告诉 Claude：它运行在 makit 里、makit 会显示状态并发通知、不用自己宣布完成、可以从侧栏恢复，另外附一份设置各分区的简介，方便它回答你关于 makit 设置的问题。只影响之后新开的会话，默认关闭。通知钩子不用在这里设：makit 里开的会话会自带，除非你已经在 Claude Code 全局装过。",
   "settings.hover.title": "Hover 详情卡片",
   "settings.hover.hint": "Hover 时在 session 旁弹出详细信息卡片（ID、路径、分支、话题等），点击可复制。",
   "settings.shortcuts.title": "快捷键",

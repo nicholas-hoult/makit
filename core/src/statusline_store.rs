@@ -183,11 +183,26 @@ pub struct SessionExtras {
 
 /// The note the optional `SessionStart` hook adds to the session's context. Facts only: nothing here may promise a feature makit
 /// does not have, because the model will repeat it to the user.
-pub const SESSION_CONTEXT: &str = "This session runs inside makit, a desktop app that lists and manages Claude Code sessions (terminals, split panes, live status). \
+pub const SESSION_CONTEXT: &str = "This session runs inside makit, a desktop app that lists and manages Claude Code, Codex and OpenCode sessions (terminals, split panes, live status). \
 Useful facts: if the environment variable MAKIT_SESSION_ID is set it holds this session's id. makit shows the session's state \
 (running, waiting for approval, idle) and notifies the user when it needs approval or an answer and when it finishes, so you do not \
 need to announce either. The user can resume this session later from makit's sidebar, so when you finish a long task end with one \
-line saying where things stand. The terminal you run in is owned by makit: do not close or kill its process.";
+line saying where things stand. The terminal you run in is owned by makit: do not close or kill its process. \
+If the user asks how to change something in makit itself: Settings opens with Cmd+, (or the gear button at the top of the sidebar) and \
+has these sections: Language; Theme (any iTerm2 colour scheme can be imported); System notifications (approval needed, waiting for \
+an answer, task done; optional sound); Pane landing icon (shown when switching panes with Option+Cmd and an arrow or a number); \
+Conversation view (reflowable, experimental); Local session link (off by default: lets other programs on this Mac read the \
+sessions through ~/.makit/link.sock, and with a second switch reply, approve or stop in them); Session capacity (caps how many \
+sessions run at once); Hover detail card; Diagnostics (logs in ~/.claude/makit/logs, copy diagnostics, environment check); \
+Updates; Keyboard shortcuts (a table of every shortcut).";
+
+/// The settings sections the note names, spelled as the Settings page titles them: a test checks each against the English locale, so
+/// renaming a section there cannot leave the note sending the model to a heading that no longer exists.
+#[cfg(test)]
+const SETTINGS_SECTIONS: [&str; 10] = [
+    "Language", "Theme", "System notifications", "Pane landing icon", "Conversation view", "Local session link", "Session capacity",
+    "Hover detail card", "Diagnostics", "Updates",
+];
 
 /// `~/.claude/makit/session-context.json`: what the `SessionStart` hook prints (Claude Code reads `additionalContext` from it).
 pub fn context_path(home: &Path) -> PathBuf {
@@ -414,6 +429,18 @@ mod tests {
         let printed: Value = serde_json::from_str(&std::fs::read_to_string(context_path(&home)).unwrap()).unwrap();
         assert_eq!(printed["hookSpecificOutput"]["hookEventName"], "SessionStart");
         assert!(printed["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("makit"));
+    }
+
+    /// Why test: the note tells the model where makit's settings are. A section that was renamed or removed would make the model send the
+    /// user to a heading that is not there.
+    #[test]
+    fn the_context_note_only_names_settings_sections_that_exist() {
+        let en = include_str!("../../native/locales/en.json");
+        for name in SETTINGS_SECTIONS.iter().chain(["Keyboard shortcuts"].iter()) {
+            assert!(SESSION_CONTEXT.contains(name), "the note should mention {name}");
+            assert!(en.contains(&format!(": \"{name}\"")), "Settings has no section titled {name}");
+        }
+        assert!(SESSION_CONTEXT.contains("Cmd+,"), "the shortcut that opens Settings");
     }
 
     #[test]
