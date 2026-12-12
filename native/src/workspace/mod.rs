@@ -65,8 +65,8 @@ use splitter::{drag_ratio, PaneResizing, HIT_PX};
 /// Tab strip height. 32 = the titlebar height; the tab pills sit TAB_INSET inside it on every side (#348)
 pub const TAB_BAR_H: f32 = 32.0;
 /// Pane card texture: rim opacity (neutral / focused pane, accent) and the header strip's lift over the body colour.
-const CARD_RIM: f32 = 0.08;
-const CARD_RIM_ACTIVE: f32 = 0.55;
+const CARD_RIM: f32 = 0.06;
+const CARD_RIM_ACTIVE: f32 = 0.26;
 const CARD_HEADER_LIFT: f32 = 0.03;
 /// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
 pub const PANE_GAP: f32 = 6.0;
