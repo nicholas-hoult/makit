@@ -254,9 +254,49 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from).or_else(dirs::home_dir)
 }
 
+/// How long the shell has to be quiet before the start-up command is typed into it, and the longest we wait for that.
+pub const INIT_QUIET_MS: u64 = 200;
+pub const INIT_MAX_WAIT_MS: u64 = 3000;
+
+/// Is the shell ready to have the start-up command (`clear && claude -r <id>`) typed into it?
+///
+/// Writing it the moment the process exists is too early: zsh and the prompt themes flush the tty input while they set up the line
+/// editor, which swallows the first characters of what was typed (the tab showed `lear && claude -r ...`: command not found). The
+/// shell is ready once it has printed something (its prompt, or the banner before it) and then gone quiet; a shell that never says
+/// anything still gets the command after `INIT_MAX_WAIT_MS`.
+pub fn init_command_ready(since_spawn: std::time::Duration, since_last_output: Option<std::time::Duration>) -> bool {
+    use std::time::Duration;
+    if since_spawn >= Duration::from_millis(INIT_MAX_WAIT_MS) {
+        return true;
+    }
+    matches!(since_last_output, Some(q) if q >= Duration::from_millis(INIT_QUIET_MS))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// Why: the first characters of a resume command were eaten when it was typed before the shell had set up its line editor.
+    /// Wrong here = `lear && claude -r ...: command not found` in the restored tab after every restart.
+    #[test]
+    fn init_command_waits_for_output_then_quiet() {
+        assert!(!init_command_ready(ms(0), None), "nothing printed yet: the shell is still starting");
+        assert!(!init_command_ready(ms(500), None), "silent for 0.5 s is not ready either");
+        assert!(!init_command_ready(ms(300), Some(ms(20))), "still printing");
+        assert!(!init_command_ready(ms(300), Some(ms(199))));
+        assert!(init_command_ready(ms(300), Some(ms(200))), "prompt drawn and quiet");
+    }
+
+    #[test]
+    fn init_command_goes_out_anyway_after_the_cap() {
+        assert!(init_command_ready(ms(INIT_MAX_WAIT_MS), None), "a shell that prints nothing still gets the command");
+        assert!(init_command_ready(ms(INIT_MAX_WAIT_MS + 1), Some(ms(5))), "so does one that never stops printing");
+    }
 
     const UUID: &str = "0b8a4b0e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 

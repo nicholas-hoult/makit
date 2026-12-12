@@ -299,6 +299,11 @@ pub struct TerminalView {
     // ── 性能埋点 ──
     created_at: Instant,
     first_output_at: Option<Instant>,
+    /// 最近一次 shell 输出；启动命令要等 shell 吐完提示符安静下来才写（见 `pty::init_command_ready`）
+    last_output_at: Option<Instant>,
+    /// 还没写进 shell 的启动命令；有值期间，键入先排队在 `pending_input` 里，排在它后面
+    init_pending: Option<Vec<u8>>,
+    spawned_at: Option<Instant>,
     first_paint_logged: bool,
     burst: Option<Burst>,
     last_dump: Option<Instant>,
@@ -404,6 +409,9 @@ impl TerminalView {
             epoch: Instant::now(),
             created_at,
             first_output_at: None,
+            last_output_at: None,
+            init_pending: None,
+            spawned_at: None,
             first_paint_logged: false,
             burst: None,
             last_dump: None,
@@ -470,14 +478,20 @@ impl TerminalView {
                 let notifier = Notifier(event_loop.channel());
                 let _io_thread = event_loop.spawn();
                 self.ledger.spawned(size);
-                if let Some(cmd) = init.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-                    notifier.notify(format!("{cmd}\r").into_bytes());
-                }
-                let pending = std::mem::take(&mut self.pending_input);
-                if !pending.is_empty() {
-                    notifier.notify(pending);
+                let init_cmd = init.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(|c| format!("{c}\r").into_bytes());
+                if init_cmd.is_none() {
+                    let pending = std::mem::take(&mut self.pending_input);
+                    if !pending.is_empty() {
+                        notifier.notify(pending);
+                    }
                 }
                 self.pty = Some(PtyHandle { notifier, pid });
+                if init_cmd.is_some() {
+                    // typed only once the shell is ready, or its first characters are swallowed (see `pty::init_command_ready`)
+                    self.init_pending = init_cmd;
+                    self.spawned_at = Some(Instant::now());
+                    self.start_init_waiter(cx);
+                }
                 self.start_blink(cx);
                 if std::env::var_os("MAKIT_TERM_FLOOD").is_some() {
                     self.start_flood_probe(cx);
@@ -577,6 +591,7 @@ impl TerminalView {
                 if self.first_output_at.is_none() {
                     self.first_output_at = Some(now);
                 }
+                self.last_output_at = Some(now);
                 self.track_burst(now, cx);
                 if self.search.active() {
                     self.search_schedule_refresh(cx);
@@ -834,8 +849,8 @@ impl TerminalView {
     /// 写 PTY；还没就绪就先存着（spawn 成功后一次性写入）
     fn write_pty(&mut self, bytes: Vec<u8>) {
         match &self.pty {
-            Some(p) => p.notifier.notify(bytes),
-            None => self.pending_input.extend(bytes),
+            Some(p) if self.init_pending.is_none() => p.notifier.notify(bytes),
+            _ => self.pending_input.extend(bytes),
         }
     }
 
@@ -930,6 +945,36 @@ impl TerminalView {
     }
 
     // ───────────────────────── 光标闪烁 ─────────────────────────
+
+    /// Types the start-up command into the shell once it is ready, then whatever was typed meanwhile.
+    fn start_init_waiter(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(40)).await;
+            let done = this.update(cx, |v, _| {
+                if v.shut_down || v.init_pending.is_none() {
+                    return true;
+                }
+                let now = Instant::now();
+                let since_spawn = v.spawned_at.map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
+                let quiet = v.last_output_at.map(|t| now.saturating_duration_since(t));
+                if !pty::init_command_ready(since_spawn, quiet) {
+                    return false;
+                }
+                if let (Some(cmd), Some(p)) = (v.init_pending.take(), &v.pty) {
+                    p.notifier.notify(cmd);
+                    let pending = std::mem::take(&mut v.pending_input);
+                    if !pending.is_empty() {
+                        p.notifier.notify(pending);
+                    }
+                }
+                true
+            });
+            if !matches!(done, Ok(false)) {
+                break;
+            }
+        })
+        .detach();
+    }
 
     fn start_blink(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
