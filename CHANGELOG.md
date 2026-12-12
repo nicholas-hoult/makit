@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Dragging a tab in the top row of panes no longer drags the whole window (0.2.35 and later): the macOS title strip stopped moving the window, and only the bar above the sidebar does (#350)
+
 ## [0.2.37] - 2026-12-12
 
 ### Fixed

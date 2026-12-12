@@ -9,8 +9,9 @@
 //!          ↑ x=78 起绝对定位：[折叠侧栏按钮][铃铛挂点][dev 实例名字标签]
 //! ```
 //! 原来右半边居中的「项目 · 分支」标题和右上角的更新药丸：标题去掉了，更新药丸跟着条走（在侧栏上方 / 折叠时的全宽条的右端）。
-//! - 拖动窗口：macOS 原生（全尺寸内容视图下标题栏条带仍由 AppKit 负责拖动）。GPUI 的 `start_window_move`
-//!   在 mac 上是空操作，所以不像 TS 版那样显式调
+//! - 拖动窗口：窗口创建时 `is_movable: false`，原生标题栏条带不再拖窗口（否则工作区顶到上沿后，拖第一排窗格的标签会
+//!   拖走整个窗口，#350）。只有这条栏按住拖动超过阈值才把当前鼠标事件交给 `performWindowDragWithEvent:`（GPUI 的
+//!   `start_window_move` 在 mac 上是空操作）
 //! - 双击：`titlebar_double_click`（按系统「双击标题栏」设置，默认缩放 = TS 的 toggleMaximize）；点在按钮上不算
 //! - 右键：什么都不弹（GPUI 没有 WebView 那种默认菜单，天然满足）
 //!
@@ -20,7 +21,7 @@
 //! - 侧栏分隔线高亮（B 侧栏包）：拖 / 悬停侧栏 resizer 时 `cx.set_global(TitlebarResizerHot(true))`
 
 use crate::{tr, ts};
-use gpui::{div, prelude::*, svg, AnyElement, App, ClickEvent, Entity, Global, Window};
+use gpui::{div, prelude::*, svg, AnyElement, App, ClickEvent, Entity, Global, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window};
 // #277: design-time sizes go through the whole-interface scale; `sidebar_w` below is a real measured width
 // (the user's own resize drag, already in physical pixels) and stays on `gpui::px`, same split as sidebar/render.rs.
 use crate::ui_scale::px;
@@ -46,6 +47,52 @@ pub const BELL_LEFT: f32 = CONTROLS_LEFT + ICON_BTN_W + ICON_BTN_GAP;
 #[derive(Clone, Copy, Default)]
 pub struct TitlebarResizerHot(pub bool);
 impl Global for TitlebarResizerHot {}
+
+/// How far (px) the pointer must travel, button held, before a press on the bar becomes a window drag: a plain click on a button
+/// in the bar must stay a click.
+const WINDOW_DRAG_THRESHOLD: f32 = 4.0;
+
+/// Where the left button went down on the bar, until it is released or the drag has started.
+#[derive(Clone, Copy, Default)]
+struct WindowDragArm(Option<(f32, f32)>);
+impl Global for WindowDragArm {}
+
+/// Has the pointer moved far enough from where it went down to count as dragging?
+pub fn window_drag_started(down: (f32, f32), now: (f32, f32)) -> bool {
+    let (dx, dy) = (now.0 - down.0, now.1 - down.1);
+    (dx * dx + dy * dy).sqrt() > WINDOW_DRAG_THRESHOLD
+}
+
+/// Hands the current mouse event to AppKit, which then moves the window until the button is released. The window is created with
+/// `is_movable: false` (see `app.rs`), so only the bar above the sidebar drags it: with the native title strip movable, a drag on
+/// a tab in the top row of panes moved the whole window (#350).
+#[cfg(target_os = "macos")]
+pub fn start_window_drag() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    log::info!(target: "window", "window drag started from the titlebar");
+    let Some(cls) = AnyClass::get(c"NSApplication") else { return };
+    // SAFETY: `sharedApplication` / `currentEvent` / `window` return autoreleased objects or nil (checked); `performWindowDragWithEvent:`
+    // takes the event that is being dispatched right now, which is the case inside a GPUI mouse handler
+    unsafe {
+        let app: *mut AnyObject = msg_send![cls, sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let ev: *mut AnyObject = msg_send![app, currentEvent];
+        if ev.is_null() {
+            return;
+        }
+        let win: *mut AnyObject = msg_send![ev, window];
+        if win.is_null() {
+            return;
+        }
+        let _: () = msg_send![win, performWindowDragWithEvent: ev];
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn start_window_drag() {}
 
 /// 标题栏图标按钮的外壳（24×22、圆角 4、0.5 透明度，hover 到 1 并加底色）。给 E 包画铃铛也可以用
 pub fn icon_button(id: &'static str, icon: &'static str, size: f32, cx: &App) -> gpui::Stateful<gpui::Div> {
@@ -89,6 +136,20 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
                 window.titlebar_double_click();
             }
         })
+        // Dragging the bar moves the window (the native drag is off, see `start_window_drag`)
+        .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| {
+            cx.set_global(WindowDragArm(Some((f32::from(ev.position.x), f32::from(ev.position.y)))));
+        })
+        .on_mouse_move(|ev: &MouseMoveEvent, _, cx| {
+            let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.0) else { return };
+            if ev.pressed_button != Some(MouseButton::Left) {
+                cx.set_global(WindowDragArm(None));
+            } else if window_drag_started(down, (f32::from(ev.position.x), f32::from(ev.position.y))) {
+                cx.set_global(WindowDragArm(None));
+                start_window_drag();
+            }
+        })
+        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm(None)))
         // 左段：镜像侧栏宽度，承接侧栏的右边框，让竖线从 y=0 贯穿
         .child(
             div()
@@ -187,4 +248,20 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
                 .child(bell),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Why: a click on a button in the bar must stay a click; only a real drag may hand the mouse to AppKit. Wrong threshold = the
+    /// collapse button or the bell moves the window instead of acting, or the bar needs a long drag before the window follows.
+    #[test]
+    fn a_press_becomes_a_window_drag_only_after_the_pointer_has_travelled() {
+        assert!(!window_drag_started((100.0, 10.0), (100.0, 10.0)), "no movement: a click");
+        assert!(!window_drag_started((100.0, 10.0), (102.0, 11.0)), "a jittery click is still a click");
+        assert!(window_drag_started((100.0, 10.0), (110.0, 10.0)), "10 px sideways");
+        assert!(window_drag_started((100.0, 10.0), (100.0, 20.0)), "10 px down");
+        assert!(window_drag_started((100.0, 10.0), (97.0, 14.0)) == (5.0f32 > WINDOW_DRAG_THRESHOLD), "diagonal uses the distance");
+    }
 }

@@ -472,6 +472,9 @@ pub fn run() {
                     // C 工作区：透明标题栏（= Tauri 的 titleBarStyle Overlay + hiddenTitle），标题栏由 workspace::titlebar 自绘
                     titlebar: Some(TitlebarOptions { title: Some(SharedString::from(app_name())), appears_transparent: true, ..Default::default() }),
                     window_min_size: Some(size(px(900.0), px(560.0))),
+                    // macOS: the native title strip must not drag the window, or dragging a tab in the top row of panes moves it (#350);
+                    // the bar above the sidebar starts the drag itself (`workspace::titlebar::start_window_drag`)
+                    is_movable: !cfg!(target_os = "macos"),
                     // 自检时用：不抢用户正在用的键盘焦点（B 侧栏包加的，见 sidebar/selftest.rs）
                     focus: std::env::var_os("MAKIT_NATIVE_BACKGROUND").is_none(),
                     ..Default::default()
