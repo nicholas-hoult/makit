@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.36] - 2026-12-12
+
 ### Added
 
 - Sessions started from a makit terminal now carry makit's notification hooks themselves, so approval / finished notifications work without installing the hook into Claude Code's global settings first (when it is installed there already, nothing is added, so you never get a notification twice). New in Settings: an opt-in switch (off by default) that gives new sessions a short note about makit through a SessionStart hook (#351)
