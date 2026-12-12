@@ -177,11 +177,11 @@ pub struct SessionExtras {
     /// hook having been installed into the user's global `~/.claude/settings.json`. Skipped when it is installed there (the same
     /// events would fire twice and every notification would show up twice).
     pub hooks: bool,
-    /// A `SessionStart` hook that hands Claude a short note about makit ([`SESSION_CONTEXT`]). Off unless the user turns it on.
+    /// A `SessionStart` hook that hands Claude a short note about makit ([`SESSION_CONTEXT`]). On by default in makit (the user can turn it off in Settings); the helper that builds the file takes it as a plain flag.
     pub context: bool,
 }
 
-/// The note the optional `SessionStart` hook adds to the session's context. Facts only: nothing here may promise a feature makit
+/// The note the `SessionStart` hook adds to the session's context. Facts only: nothing here may promise a feature makit
 /// does not have, because the model will repeat it to the user.
 pub const SESSION_CONTEXT: &str = "This session runs inside makit, a desktop app that lists and manages Claude Code, Codex and OpenCode sessions (terminals, split panes, live status). \
 Useful facts: if the environment variable MAKIT_SESSION_ID is set it holds this session's id. makit shows the session's state \
