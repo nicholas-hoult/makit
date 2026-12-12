@@ -64,6 +64,10 @@ use splitter::{drag_ratio, PaneResizing, HIT_PX};
 /// 标签条高度（`.container-tab-bar { flex: 0 0 28px }`）
 /// Tab strip height. 32 = the titlebar height; the tab pills sit TAB_INSET inside it on every side (#348)
 pub const TAB_BAR_H: f32 = 32.0;
+/// Pane card texture: rim opacity (neutral / focused pane, accent) and the header strip's lift over the body colour.
+const CARD_RIM: f32 = 0.08;
+const CARD_RIM_ACTIVE: f32 = 0.55;
+const CARD_HEADER_LIFT: f32 = 0.03;
 /// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
 pub const PANE_GAP: f32 = 6.0;
 pub const PANE_RADIUS: f32 = 8.0;
@@ -954,7 +958,16 @@ impl WorkspaceView {
             .child(corner(0.0, div().absolute().top_0().left_0()))
             .child(corner(1.0, div().absolute().top_0().right_0()))
             .child(corner(2.0, div().absolute().bottom_0().right_0()))
-            .child(corner(3.0, div().absolute().bottom_0().left_0()));
+            .child(corner(3.0, div().absolute().bottom_0().left_0()))
+            // A hairline rim over everything, corners included (it is a rounded border quad, drawn after the corner covers): it
+            // separates the card from the gap and from its neighbours; the focused pane's rim takes the accent colour.
+            .child(
+                div().absolute().top_0().left_0().size_full().rounded(px(PANE_RADIUS)).border_1().border_color(if is_active && focused {
+                    theme.accent.opacity(CARD_RIM_ACTIVE)
+                } else {
+                    theme.fg.opacity(CARD_RIM)
+                }),
+            );
         div()
             .id(SharedString::from(format!("pane-{}", c.id)))
             .size_full()
@@ -1213,6 +1226,8 @@ impl WorkspaceView {
             .pr(px(TAB_INSET))
             .overflow_hidden()
             .bg(theme.bg)
+            // The strip reads as the card's header: a faint lift over the body colour.
+            .child(div().absolute().top_0().left_0().size_full().bg(theme.fg.opacity(CARD_HEADER_LIFT)))
             .child(
                 div()
                     .id(SharedString::from(format!("tabs-{}", c.id)))
