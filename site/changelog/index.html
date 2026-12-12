@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.36">v0.2.36 — 2026-12-12</a>
     <a href="#v0.2.35">v0.2.35 — 2026-12-12</a>
     <a href="#v0.2.34">v0.2.34 — 2026-12-11</a>
     <a href="#v0.2.33">v0.2.33 — 2026-12-10</a>
@@ -70,7 +71,19 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.35"><h2>v0.2.35 — 2026-12-12</h2>
+    <section id="v0.2.36"><h2>v0.2.36 — 2026-12-12</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.36">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.36</a></p>
+<h3>Added</h3>
+<ul class="list"><li>Sessions started from a makit terminal now carry makit&#x27;s notification hooks themselves, so approval / finished notifications work without installing the hook into Claude Code&#x27;s global settings first (when it is installed there already, nothing is added, so you never get a notification twice). New in Settings: an opt-in switch (off by default) that gives new sessions a short note about makit through a SessionStart hook (#351)</li></ul>
+<h3>Changed</h3>
+<ul class="list"><li>The bar at the top of the window is gone from the workspace side: with the sidebar open the panes now run all the way to the top edge, and only the strip above the sidebar keeps the window buttons, the sidebar toggle and the bell. The centred &quot;project · branch&quot; title is removed. With the sidebar collapsed the bar stays full width so the window buttons are not drawn over a pane (#350)</li><li>Tabs are rounder and softer: the active tab is a raised pill (a light card on light themes, a lifted tint on dark ones), inactive tabs light up on hover, and the close button only shows on the active or hovered tab. Tabs sit 4 px inside the strip on every side, with the same space between them, and the active tab of a pane that is not focused is dimmed (#348)</li><li>Panes are now rounded cards separated by a small gap instead of by lines; the sidebar, titlebar and gaps share one background. Each card gets a hairline rim (accent-coloured on the focused pane) and a slightly lifted tab strip. Hovering an inactive tab no longer paints a dark box (#348)</li><li>Settings, notifications and the session viewer follow the same rounded look: settings sections are cards, the viewer is an inset rounded panel, and buttons, inputs and menus are rounder. The expand/collapse-all button in the sidebar header has new icons and the header buttons are a little larger (#349)</li><li>Pane drop-point icons are redesigned: five sets (developer icons, developer life with a rubber duck and a zombie process, programming languages, HTTP status codes, shell commands) plus corporate buzzwords in each language, all vector art or monospace badges tinted with the theme colours, and the card is now a soft card with an icon tile instead of a solid accent pill. The old emoji sets are gone (a stored choice falls back to the first set; &quot;None&quot; still works). The keyboard shortcuts in Settings are a table, and hovering a split shows one crisp accent line in the gap next to the system resize pointer; while you drag, the line glows faintly and the two sides get a light tint (#349)</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>新增</h3>
+<ul class="list"><li>从 makit 终端里开出来的会话自带 makit 的通知钩子：不用先把钩子装进 Claude Code 的全局设置，审批 / 完成通知也能工作（全局已经装过时不再重复添加，不会收到两遍通知）。设置里新增一个默认关闭的开关，打开后新会话会通过 SessionStart 钩子拿到一段关于 makit 的简短说明（#351）</li></ul>
+<h3>变更</h3>
+<ul class="list"><li>窗口顶部那条栏在工作区一侧去掉了：侧栏展开时窗格直接顶到窗口上沿，只有侧栏上方那一小条保留红绿灯、折叠侧栏按钮和铃铛；居中的「项目 · 分支」标题去掉了。侧栏折叠时这条栏仍是全宽，免得红绿灯压在窗格上（#350）</li><li>标签更圆润：当前标签是浮起的胶囊（浅色主题是浅色卡片，深色主题是抬亮的色块），其他标签悬停时才亮起，关闭按钮只在当前或悬停的标签上出现；标签离标签栏四周和彼此之间都留 4 像素，不在当前窗格里的标签标题会变淡（#348）</li><li>窗格改成圆角卡片，之间用缝隙分开，不再画线；侧栏、标题栏和缝隙是同一个底色。每张卡片有一圈极细的描边（当前窗格是强调色），标签栏比内容区略亮一层。鼠标放到未选中的标签上不再出现深色方块（#348）</li><li>设置页、通知抽屉、查看页统一成圆角风格：设置里的分区是卡片，查看页是留边的圆角面板，按钮、输入框、菜单都更圆；侧栏顶部「展开 / 折叠全部」换了新图标，顶部按钮也略微放大（#349）</li><li>pane 落点图标重新设计：做成五套（程序员图标、程序员日常（小黄鸭、僵尸进程……）、编程语言、HTTP 状态码、命令行）外加各语言自己的「大厂黑话」，都是矢量图或等宽徽章、按主题色着色，落点牌从实心强调色药丸改成带图标块的柔和卡片；原来的表情图标套全部去掉（已存的旧选择回到第一套，「不显示」仍可用）；设置里的快捷键改成表格；鼠标放到分割缝上，缝隙里出现一条清晰的强调色细线，配系统自带的拖动光标；拖动时细线带一点光晕、两侧卡片轻轻染色（#349）</li></ul>
+</section>
+<section id="v0.2.35"><h2>v0.2.35 — 2026-12-12</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.35">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.35</a></p>
 <h3>Changed</h3>
 <ul class="list"><li>The button at the top of the sidebar that opens the display options (and Settings) now shows a gear instead of sliders (#347)</li></ul>
