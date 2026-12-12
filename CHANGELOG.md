@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.37] - 2026-12-12
+
 ### Fixed
 
 - A restored session no longer loses the first letters of its start-up command after a restart (the tab showed `lear && claude -r …: command not found`): the command is typed once the shell has drawn its prompt and gone quiet (#352)
