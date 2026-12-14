@@ -22,3 +22,5 @@ pub const BATCH_ARCHIVED: u64 = 3000;
 pub const REMOTE_INPUT: u64 = 2000;
 /// 命中会话资源上限，开不了（#D-2090）：比普通提示长一点，给用户时间看清原因
 pub const CAPACITY_BLOCKED: u64 = 3000;
+/// A link clicked in the terminal could not be opened (the path is gone, ...): the error text carries the path, so it stays a little longer (#348)
+pub const OPEN_LINK_FAIL: u64 = 3000;

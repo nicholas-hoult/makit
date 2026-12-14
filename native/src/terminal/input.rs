@@ -567,13 +567,18 @@ impl TerminalView {
         match target {
             LinkTarget::Url(u) => cx.open_url(u),
             LinkTarget::Path(p) => {
-                // 文件用默认程序打开，目录进 Finder（open_path 会展开 ~，路径不存在就报错）
+                // Files open in the default program, directories in Finder (open_path expands ~ and errors when the path is gone).
+                // A failure must be visible (#348): it used to be one log line, so a click that did nothing just got repeated
+                // (the log shows the same path clicked twice within 3 s)
                 let p = p.clone();
-                std::thread::spawn(move || {
-                    if let Err(e) = makit_core::paths::open_path(p, false) {
+                cx.spawn(async move |_this, cx| {
+                    let result = cx.background_executor().spawn(async move { makit_core::paths::open_path(p, false) }).await;
+                    if let Err(e) = result {
                         log::warn!(target: "terminal", "failed to open the link: {e}");
+                        let _ = cx.update(|cx| crate::overlays::show_toast(e, crate::overlays::toast::OPEN_LINK_FAIL, cx));
                     }
-                });
+                })
+                .detach();
             }
         }
     }
