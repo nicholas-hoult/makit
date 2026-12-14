@@ -46,6 +46,7 @@ mod search;
 pub mod contrast;
 pub mod drop_paths;
 pub mod exit_notice;
+mod burst;
 pub mod fonts;
 pub mod grid;
 pub mod keys;
@@ -65,6 +66,7 @@ pub mod zoom;
 #[cfg(unix)]
 mod flood_test;
 
+use burst::Burst;
 use element::TerminalElement;
 use links::ExistCache;
 use palette::TermColors;
@@ -192,16 +194,6 @@ pub struct SpawnSpec {
     pub kind: &'static str,
     /// 这个终端是被哪次点击触发的（打开终端的时间线从这里起算）
     pub clicked_at: Instant,
-}
-
-/// 大量输出时的帧统计：一段输出（Wakeup 之间间隔不超过 500ms）结束后写一条 perf.log
-struct Burst {
-    started: Instant,
-    last_wakeup: Instant,
-    frames: u32,
-    last_frame: Option<Instant>,
-    max_frame_ms: f64,
-    wakeups: u32,
 }
 
 struct PtyHandle {
@@ -655,14 +647,10 @@ impl TerminalView {
 
     fn track_burst(&mut self, now: Instant, cx: &mut Context<Self>) {
         match &mut self.burst {
-            Some(b) if now.duration_since(b.last_wakeup).as_millis() < 500 => {
-                b.last_wakeup = now;
-                b.wakeups += 1;
-            }
+            Some(b) if b.continues_at(now) => b.wakeup(now),
             _ => {
                 self.flush_burst();
-                self.burst =
-                    Some(Burst { started: now, last_wakeup: now, frames: 0, last_frame: None, max_frame_ms: 0.0, wakeups: 1 });
+                self.burst = Some(Burst::new(now));
                 // 输出停下来 600ms 后把这一段写掉
                 cx.spawn(async move |this, cx| loop {
                     cx.background_executor().timer(Duration::from_millis(600)).await;
@@ -686,7 +674,7 @@ impl TerminalView {
 
     fn flush_burst(&mut self) {
         let Some(b) = self.burst.take() else { return };
-        let ms = b.last_wakeup.duration_since(b.started).as_secs_f64() * 1000.0;
+        let ms = b.span_ms();
         // 只记像样的大段输出，敲一个字母那种不记
         if ms < 200.0 {
             return;
@@ -698,6 +686,8 @@ impl TerminalView {
             "frames": b.frames,
             "fps": ((b.frames as f64) / (ms / 1000.0) * 10.0).round() / 10.0,
             "max_frame_ms": (b.max_frame_ms * 10.0).round() / 10.0,
+            // output arrived -> frame painted (#354); max_frame_ms above mostly reflects how often the program writes
+            "max_latency_ms": (b.max_latency_ms * 10.0).round() / 10.0,
             "wakeups": b.wakeups,
         }));
     }
@@ -1142,17 +1132,7 @@ impl TerminalView {
             }
         }
         if let Some(b) = &mut self.burst {
-            if let Some(last) = b.last_frame {
-                let dt = now.duration_since(last).as_secs_f64() * 1000.0;
-                // 只统计输出期间的帧间隔：最后一次输出 200ms 之后的帧是光标闪烁 / 收尾重绘，间隔天然是几百毫秒（光标闪烁周期），
-                // 算进去 max_frame_ms 就永远是 ~600ms，看着像卡顿，其实什么问题都没有（实测：读线程→主线程 0.1ms，收到→画出 ~32ms）
-                let streaming = now.duration_since(b.last_wakeup).as_millis() < 200;
-                if streaming && dt > b.max_frame_ms {
-                    b.max_frame_ms = dt;
-                }
-            }
-            b.last_frame = Some(now);
-            b.frames += 1;
+            b.painted(now);
         }
         if self.first_paint_logged {
             return;
