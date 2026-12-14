@@ -83,6 +83,9 @@ pub struct MainRequest {
 /// 等主线程回执的上限。主线程在忙（比如正在大量输出）时也不该让手机一直转圈。
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// The app's own session list, mirrored for the socket thread (None until the first full scan has finished, or while the link is off).
+pub type LiveSessions = Arc<Mutex<Option<Vec<makit_core::SessionMeta>>>>;
+
 /// 接口用的后端：读取交给核心，写入经通道交给主线程。
 pub struct NativeBackend {
     core: CoreBackend,
@@ -92,11 +95,20 @@ pub struct NativeBackend {
     /// 当前每个会话标签的状态（"open"/"stopped"，没有标签就不在这个 map 里，#D-2143 的 `has_tab`、#D-2300 的
     /// `tab_state` 都从这读）；主线程跟着 `WorkspaceChanged` 更新，这里只读，不过主线程
     tab_states: Arc<Mutex<HashMap<String, &'static str>>>,
+    /// The `sessions` op reads this when it holds a list: the app already keeps it current (full scan + incremental updates + the
+    /// running patrol), so answering from it costs nothing, where `CoreBackend` rescans every session file's mtime (~230 ms of
+    /// syscalls, repeated every 5 s by a polling client). Without a list yet (start-up), it falls back to that scan.
+    live: LiveSessions,
 }
 
 impl NativeBackend {
     pub fn new(write_on: Arc<AtomicBool>, tx: UnboundedSender<MainRequest>, tab_states: Arc<Mutex<HashMap<String, &'static str>>>) -> Self {
-        Self { core: CoreBackend::new(), write_on, tx, timeout: WRITE_TIMEOUT, tab_states }
+        Self { core: CoreBackend::new(), write_on, tx, timeout: WRITE_TIMEOUT, tab_states, live: Arc::new(Mutex::new(None)) }
+    }
+
+    pub fn with_live(mut self, live: LiveSessions) -> Self {
+        self.live = live;
+        self
     }
 
     fn ask(&self, op: MainOp) -> Result<MainReply, OpenError> {
@@ -115,7 +127,11 @@ impl NativeBackend {
 
 impl Backend for NativeBackend {
     fn sessions(&self, limit: usize) -> Result<Vec<SessionInfo>, String> {
-        let mut list = self.core.sessions(limit)?;
+        let live = self.live.lock().unwrap().clone();
+        let mut list = match live {
+            Some(all) => makit_core::link::session_infos(all, limit),
+            None => self.core.sessions(limit)?,
+        };
         let states = self.tab_states.lock().unwrap();
         for s in &mut list {
             let state = states.get(&s.session_id).copied();
@@ -199,6 +215,13 @@ impl Backend for NativeBackend {
     }
 }
 
+/// Mirror the app's session list for the socket thread, but only while the link is on and the first full scan is done:
+/// cloning a thousand sessions on every change is not worth it when nobody can ask.
+fn refresh_live(live: &LiveSessions, state: &AppState) {
+    let want = state.prefs.link_enabled && state.loaded;
+    *live.lock().unwrap() = want.then(|| state.sessions.clone());
+}
+
 /// 启动时按偏好决定开不开，并跟着偏好变化即时开关；退出时关掉。在 `AppState::init` 之后调。
 /// 返回写入请求的接收端，窗口建好后交给 [`attach_window`]。
 pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainRequest> {
@@ -206,8 +229,10 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainReq
     let write_on = Arc::new(AtomicBool::new(false));
     let running: Arc<Mutex<Option<Handle>>> = Arc::new(Mutex::new(None));
     let tab_states: Arc<Mutex<HashMap<String, &'static str>>> = Arc::new(Mutex::new(crate::state::binding::tab_states(&state.read(cx).workspace.state.root)));
+    let live: LiveSessions = Arc::new(Mutex::new(None));
     let sync = {
         let running = running.clone();
+        let live = live.clone();
         let write_on = write_on.clone();
         let tab_states = tab_states.clone();
         move |enabled: bool, write: bool| {
@@ -215,7 +240,7 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainReq
             write_on.store(enabled && write, Ordering::SeqCst);
             let mut slot = running.lock().expect("link switch lock");
             match decide(enabled, slot.is_some()) {
-                Action::Start => *slot = makit_core::link::start(Arc::new(NativeBackend::new(write_on.clone(), tx.clone(), tab_states.clone()))),
+                Action::Start => *slot = makit_core::link::start(Arc::new(NativeBackend::new(write_on.clone(), tx.clone(), tab_states.clone()).with_live(live.clone()))),
                 Action::Stop => {
                     if let Some(h) = slot.take() {
                         h.stop();
@@ -230,17 +255,19 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainReq
         sync(p.link_enabled, p.link_write_enabled);
     }
     let on_prefs = sync.clone();
+    let live_sub = live.clone();
     cx.subscribe(state, move |state, ev: &AppEvent, cx| match ev {
         AppEvent::PrefsChanged => {
             let p = &state.read(cx).prefs;
             on_prefs(p.link_enabled, p.link_write_enabled);
+            refresh_live(&live_sub, state.read(cx));
         }
         // `sessions`' `has_tab` / `tab_state` (#D-2143/#D-2300) read this without hopping to the main thread --
         // keep it current whenever the workspace changes instead
         AppEvent::WorkspaceChanged => {
             *tab_states.lock().unwrap() = crate::state::binding::tab_states(&state.read(cx).workspace.state.root);
         }
-        AppEvent::SessionsChanged => {}
+        AppEvent::SessionsChanged => refresh_live(&live_sub, state.read(cx)),
     })
     .detach();
     cx.on_app_quit(move |_| {
@@ -439,6 +466,25 @@ mod tests {
         // 接收端没了（makit 在退出）：立刻失败
         drop(rx);
         assert_eq!(b.write("s1", vec![1]), Err("makit is shutting down".into()));
+    }
+
+    // Why: the app's own list answers `sessions` instead of a disk rescan every 5 s. The fake ids below do not exist on disk, so
+    // getting exactly them back proves the snapshot was used (a scan would return whatever this machine has).
+    #[test]
+    fn sessions_are_answered_from_the_live_list_with_tab_state() {
+        let (tx, _rx) = unbounded();
+        let tabs: Arc<Mutex<HashMap<String, &'static str>>> = Arc::new(Mutex::new(HashMap::from([("live-b".to_string(), "open")])));
+        let live: LiveSessions = Arc::new(Mutex::new(Some(vec![
+            crate::sidebar::groups::tests::mk("live-a", false, "", 10),
+            crate::sidebar::groups::tests::mk("live-b", true, "busy", 20),
+        ])));
+        let b = NativeBackend::new(Arc::new(AtomicBool::new(false)), tx, tabs).with_live(live);
+        let list = b.sessions(10).unwrap();
+        let ids: Vec<&str> = list.iter().map(|s| s.session_id.as_str()).collect();
+        assert_eq!(ids, ["live-b", "live-a"], "newest first, nothing from disk");
+        assert!(list[0].has_tab && list[0].tab_state == "open");
+        assert!(!list[1].has_tab && list[1].tab_state == "none");
+        assert_eq!(list[0].state, "busy");
     }
 
     #[test]

@@ -1335,6 +1335,32 @@ impl<T: Clone> TtlCache<T> {
     }
 }
 
+/// The `sessions` op's rows from a full session list: archived sessions are left out, the newest come first, at most `limit` rows.
+/// Pure so that both a fresh disk scan ([`CoreBackend`]) and an app's own live list can feed it. `has_tab` / `tab_state` are filled in
+/// by the caller that knows about tabs.
+pub fn session_infos(mut all: Vec<crate::sessions::SessionMeta>, limit: usize) -> Vec<SessionInfo> {
+    all.retain(|s| !s.archived);
+    all.sort_by(|a, b| b.mtime.cmp(&a.mtime));
+    all.into_iter()
+        .take(limit)
+        .map(|s| SessionInfo {
+            state: state_of(s.running, &s.status).to_string(),
+            session_id: s.session_id,
+            tool: s.tool,
+            name: s.display_name,
+            cwd: s.cwd,
+            branch: s.git_branch,
+            waiting_for: s.waiting_for,
+            running: s.running,
+            pid: s.pid,
+            mtime: s.mtime,
+            last_user_msg: s.last_user_msg,
+            has_tab: false,
+            tab_state: "none".into(),
+        })
+        .collect()
+}
+
 /// How long a computed `sessions` list is reused. Clients poll every few seconds, and one uncached scan costs 1-3 s of disk stat,
 /// so a 5 s window lets roughly every other poll reuse it. The cost is that the list (and `running`) can lag by up to this long.
 pub const SESSIONS_CACHE_TTL: Duration = Duration::from_secs(5);
@@ -1374,28 +1400,8 @@ impl CoreBackend {
 
 impl Backend for CoreBackend {
     fn sessions(&self, limit: usize) -> Result<Vec<SessionInfo>, String> {
-        let mut all = self.sessions.get(|| crate::sessions::list_sessions(None))?;
-        all.retain(|s| !s.archived);
-        all.sort_by(|a, b| b.mtime.cmp(&a.mtime));
-        Ok(all
-            .into_iter()
-            .take(limit)
-            .map(|s| SessionInfo {
-                state: state_of(s.running, &s.status).to_string(),
-                session_id: s.session_id,
-                tool: s.tool,
-                name: s.display_name,
-                cwd: s.cwd,
-                branch: s.git_branch,
-                waiting_for: s.waiting_for,
-                running: s.running,
-                pid: s.pid,
-                mtime: s.mtime,
-                last_user_msg: s.last_user_msg,
-                has_tab: false,
-                tab_state: "none".into(),
-            })
-            .collect())
+        let all = self.sessions.get(|| crate::sessions::list_sessions(None))?;
+        Ok(session_infos(all, limit))
     }
 
     fn session_state(&self, session_id: &str) -> Option<(String, String)> {
@@ -1817,6 +1823,59 @@ mod tests {
 
     fn ask(b: &dyn Backend, line: &str) -> Value {
         serde_json::from_str(&handle_line(b, line)).expect("response is json")
+    }
+
+    fn meta_for_list(id: &str, mtime: i64, running: bool, status: &str, archived: bool) -> crate::sessions::SessionMeta {
+        crate::sessions::SessionMeta {
+            session_id: id.into(),
+            short_id: id.chars().take(8).collect(),
+            cwd: "/w".into(),
+            last_cwd: String::new(),
+            git_branch: "main".into(),
+            user_msg_count: 1,
+            first_user_msg: "first".into(),
+            last_user_msg: "last".into(),
+            mtime,
+            mtime_display: String::new(),
+            humanize: String::new(),
+            is_worktree: false,
+            git_root: String::new(),
+            display_name: format!("name-{id}"),
+            name_source: String::new(),
+            running,
+            status: status.into(),
+            waiting_for: String::new(),
+            pid: if running { 42 } else { 0 },
+            child_processes: vec![],
+            archived,
+            storage_folder: String::new(),
+            pty_id: String::new(),
+            tool: "claude".into(),
+        }
+    }
+
+    /// The `sessions` op is built from the app's own live list when there is one (no disk scan), so the conversion must hold on its
+    /// own: archived sessions never show up, the newest come first, `limit` cuts the tail, and the state names match `state_of`.
+    #[test]
+    fn session_infos_drops_archived_sorts_newest_first_and_applies_the_limit() {
+        let all = vec![
+            meta_for_list("old", 100, false, "", false),
+            meta_for_list("gone", 500, false, "", true),
+            meta_for_list("busy", 300, true, "busy", false),
+            meta_for_list("new", 400, true, "waiting", false),
+        ];
+        let out = session_infos(all.clone(), 10);
+        let ids: Vec<&str> = out.iter().map(|s| s.session_id.as_str()).collect();
+        assert_eq!(ids, ["new", "busy", "old"], "archived dropped, newest first");
+        assert_eq!(out[0].state, "waiting");
+        assert_eq!(out[1].state, "busy");
+        assert_eq!(out[2].state, "ended");
+        assert_eq!(out[0].name, "name-new");
+        assert_eq!(out[0].branch, "main");
+        assert_eq!(out[0].pid, 42);
+        let two = session_infos(all, 2);
+        assert_eq!(two.len(), 2, "limit applies after sorting");
+        assert_eq!(two[1].session_id, "busy");
     }
 
     #[test]
