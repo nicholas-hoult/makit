@@ -511,18 +511,11 @@ pub fn codex_session_id_of(path: &Path) -> Option<String> {
 }
 
 /// Running codex processes whose `MAKIT_PTY_ID` is in `pty_ids` -> (tab id, session id).
-/// Called only when a tab awaits binding (one pgrep per pass + one ps / lsof per matching process)
+/// Called only when a tab awaits binding (one process-table pass + one ps / lsof per matching process)
 pub fn codex_pty_bindings(pty_ids: &[String]) -> Vec<PtyBinding> {
     let Some(sessions_dir) = dirs::home_dir().map(|h| h.join(".codex").join("sessions")) else { return vec![] };
-    let out = match std::process::Command::new("pgrep").args(["-x", "codex"]).output() {
-        Ok(o) => o,
-        Err(e) => {
-            log::warn!(target: "running", "codex binding: cannot run pgrep: {e}");
-            return vec![];
-        }
-    };
     let mut result = vec![];
-    for pid in String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
+    for pid in crate::process::pids_named("codex") {
         let Some(pty) = get_env_var_of_pid(pid, "MAKIT_PTY_ID").filter(|p| pty_ids.contains(p)) else { continue };
         let lsof = match std::process::Command::new("lsof").args(["-p", &pid.to_string(), "-Fn"]).output() {
             Ok(o) => o,
@@ -565,15 +558,13 @@ pub fn codex_running_in(procs: &[(u32, String)], sessions_dir: &Path, session_id
 }
 
 /// Sessions of the codex processes running on this machine (any terminal, not only makit's tabs).
-/// One `pgrep` per call plus one `lsof` per codex process, so callers must not run it per frame; the patrol runs it every 3 s.
+/// One process-table pass per call plus one `lsof` per codex process, so callers must not run it per frame; the patrol runs it every 3 s.
 /// No `pgrep` / `lsof` (Windows) just means no codex entries: no log here, it would repeat every few seconds
 /// (`codex_pty_bindings` already warns when the tools are missing).
 pub fn codex_running_sessions() -> Vec<RunningMeta> {
     let Some(sessions_dir) = dirs::home_dir().map(|h| h.join(".codex").join("sessions")) else { return vec![] };
-    let Ok(out) = std::process::Command::new("pgrep").args(["-x", "codex"]).output() else { return vec![] };
-    let procs: Vec<(u32, String)> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.trim().parse::<u32>().ok())
+    let procs: Vec<(u32, String)> = crate::process::pids_named("codex")
+        .into_iter()
         .filter_map(|pid| {
             let lsof = std::process::Command::new("lsof").args(["-p", &pid.to_string(), "-Fn"]).output().ok()?;
             Some((pid, String::from_utf8_lossy(&lsof.stdout).into_owned()))

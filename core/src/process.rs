@@ -82,6 +82,41 @@ pub fn collect_process_table() -> HashMap<u32, (u32, String)> {
     table
 }
 
+/// Pids whose process name is exactly `name` (what `pgrep -x name` finds). (#348)
+///
+/// Why not just run `pgrep`: every `load_running_info` used to spawn two of them (codex and opencode), measured 133 ms each on a loaded machine, and
+/// that runs on every refresh and once a second while a session produces output -- even when no such process exists at all.
+/// On macOS the libproc table (a few ms, no spawn) is filtered in-process instead; other unixes still ask `pgrep`.
+pub fn pids_named(name: &str) -> Vec<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        pids_with_name(&collect_process_table(), name)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let Ok(out) = Command::new("pgrep").args(["-x", name]).output() else { return vec![] };
+        String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse::<u32>().ok()).collect()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = name;
+        vec![]
+    }
+}
+
+/// The pure part of `pids_named`: filter a (pid -> (ppid, name)) table by exact name, ascending pid like `pgrep` prints them
+pub fn pids_with_name(table: &HashMap<u32, (u32, String)>, name: &str) -> Vec<u32> {
+    let mut pids: Vec<u32> = Vec::new();
+    for (pid, (_ppid, n)) in table {
+        if n == name {
+            pids.push(*pid);
+        }
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
 /// The full command line (like `ps -o command=`: arguments joined with spaces). If it cannot be read (the process has exited,
 /// another user's process), fall back to the process name; ps likewise shows only the process name in that case.
 #[cfg(target_os = "macos")]
@@ -1001,5 +1036,35 @@ mod real_pty_close_tests {
              这就是用户看到的 #3：tab 没了，claude 还在烧内存和 token"
         );
         assert!(!still_alive.contains(&shell_pid), "pty 里的 shell pid={shell_pid} 还活着");
+    }
+}
+
+#[cfg(test)]
+mod pids_named_tests {
+    use super::*;
+
+    /// Why test this (#348): `pids_named` replaces `pgrep -x` on the hot path of every session scan. If it matched by substring, "codex" would also pick up
+    /// "codex-helper" and the sidebar would show phantom running sessions; if it missed a real process, a running codex / opencode would show as stopped.
+    #[test]
+    fn matches_the_exact_name_only_and_sorts() {
+        let mut t: HashMap<u32, (u32, String)> = HashMap::new();
+        t.insert(30, (1, "codex".into()));
+        t.insert(10, (1, "codex".into()));
+        t.insert(20, (1, "codex-helper".into()));
+        t.insert(40, (1, "Codex".into()));
+        assert_eq!(pids_with_name(&t, "codex"), vec![10, 30]);
+        assert!(pids_with_name(&t, "opencode").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_a_real_child_process_by_name() {
+        // `sleep` is a standalone binary on macOS and Linux, so the process name really is "sleep"
+        let mut child = Command::new("sleep").arg("30").spawn().expect("spawn sleep");
+        let me = child.id();
+        let found = pids_named("sleep");
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(found.contains(&me), "pids_named(\"sleep\") must contain the child {me}, got {found:?}");
     }
 }

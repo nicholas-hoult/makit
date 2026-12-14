@@ -447,10 +447,8 @@ pub fn is_busy(conn: &Connection, session_id: &str) -> bool {
 #[cfg(unix)]
 pub fn live_processes(now_ms: i64) -> Vec<Proc> {
     use std::process::Command;
-    let Ok(out) = Command::new("pgrep").args(["-x", "opencode"]).output() else { return vec![] };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.trim().parse::<u32>().ok())
+    crate::process::pids_named("opencode")
+        .into_iter()
         .filter_map(|pid| {
             let ps = Command::new("ps").args(["-o", "etime=,args=", "-p", &pid.to_string()]).output().ok()?;
             let text = String::from_utf8_lossy(&ps.stdout).trim().to_string();
