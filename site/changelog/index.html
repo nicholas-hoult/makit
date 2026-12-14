@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.37">v0.2.37 — 2026-12-12</a>
     <a href="#v0.2.36">v0.2.36 — 2026-12-12</a>
     <a href="#v0.2.35">v0.2.35 — 2026-12-12</a>
     <a href="#v0.2.34">v0.2.34 — 2026-12-11</a>
@@ -71,7 +72,19 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.36"><h2>v0.2.36 — 2026-12-12</h2>
+    <section id="v0.2.37"><h2>v0.2.37 — 2026-12-12</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.37">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.37</a></p>
+<h3>Fixed</h3>
+<ul class="list"><li>A restored session no longer loses the first letters of its start-up command after a restart (the tab showed <code>lear &amp;&amp; claude -r …: command not found</code>): the command is typed once the shell has drawn its prompt and gone quiet (#352)</li></ul>
+<h3>Changed</h3>
+<ul class="list"><li>The note a new session receives about makit (what makit is, that it shows state and sends notifications, how to resume) is now on by default; turn it off in Settings › Sessions. It now also says that makit lists Codex and OpenCode sessions, and gives a short guide to the Settings sections (where to find notifications, themes, the local session link, session capacity and so on), so Claude can answer questions about makit&#x27;s settings (#352)</li><li>OpenCode is written with a capital O everywhere the name appears in the app, the README and the website (#352)</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>修复</h3>
+<ul class="list"><li>重启后恢复的会话不再丢掉启动命令的头几个字母（标签里曾显示 <code>lear &amp;&amp; claude -r …：command not found</code>）：现在等 shell 画完提示符、安静下来才键入命令（#352）</li></ul>
+<h3>变更</h3>
+<ul class="list"><li>新会话收到的 makit 说明（makit 是什么、会显示状态并发通知、怎么恢复）改为默认开启，想关在 设置 › 会话 里关。说明里现在还写明 makit 也管理 Codex 和 OpenCode 会话，并附一份设置各分区的简介（通知、主题、本机会话接口、会话容量等在哪里），方便 Claude 回答你关于 makit 设置的问题（#352）</li><li>应用里、README 和官网上出现 OpenCode 的地方，统一写成首字母大写的 OpenCode（#352）</li></ul>
+</section>
+<section id="v0.2.36"><h2>v0.2.36 — 2026-12-12</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.36">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.36</a></p>
 <h3>Added</h3>
 <ul class="list"><li>Sessions started from a makit terminal now carry makit&#x27;s notification hooks themselves, so approval / finished notifications work without installing the hook into Claude Code&#x27;s global settings first (when it is installed there already, nothing is added, so you never get a notification twice). New in Settings: an opt-in switch (off by default) that gives new sessions a short note about makit through a SessionStart hook (#351)</li></ul>
