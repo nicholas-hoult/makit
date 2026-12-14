@@ -962,3 +962,58 @@ fn messages_typed_mid_turn_are_user_items() {
         ]
     );
 }
+
+// ------------- skipping lines that cannot matter without parsing them (#348) -------------
+//
+// Why test this: reading a session for the first time parses every line of the file (200-500 MB for a long session),
+// and about a quarter of the bytes in real files are `api-request*` / `file-history-snapshot` / `mode`-style records
+// that produce nothing. If the shortcut is wrong the screen either loses conversation (a real record skipped) or the
+// first read of a big session stays seconds-long and pegs a core on the link thread (the shortcut missing).
+// Garbage after the type is the probe: a line that was really parsed would count as invalid.
+
+#[test]
+fn ignored_record_types_are_skipped_without_being_parsed() {
+    let mut s = State::new(Tool::Claude);
+    for ty in ["mode", "ai-title", "queue-operation", "file-history-snapshot", "last-prompt"] {
+        s.feed_line(&format!(r#"{{"type":"{ty}","payload":"never closed"#));
+    }
+    assert_eq!(s.invalid_lines(), 0, "an ignored type must not be parsed at all");
+    assert!(s.unknown_kinds().is_empty(), "ignored types are known, not unknown: {:?}", s.unknown_kinds());
+}
+
+#[test]
+fn unknown_record_types_are_counted_without_being_parsed() {
+    let mut s = State::new(Tool::Claude);
+    s.feed_line(r#"{"type":"api-request-blob","blob":"truncated"#);
+    s.feed_line(r#"{"type":"api-request-blob","blob":"truncated"#);
+    s.feed_line(r#"{"type":"api-request","n":1}"#);
+    assert_eq!(s.invalid_lines(), 0);
+    let want: BTreeMap<String, usize> = [("api-request-blob".to_string(), 2), ("api-request".to_string(), 1)].into();
+    assert_eq!(s.unknown_kinds(), &want);
+}
+
+#[test]
+fn conversation_record_types_are_never_skipped() {
+    let mut s = State::new(Tool::Claude);
+    for ty in ["user", "assistant", "system", "attachment", "progress"] {
+        s.feed_line(&format!(r#"{{"type":"{ty}","x":"never closed"#));
+    }
+    assert_eq!(s.invalid_lines(), 5, "these must go through the real parser (and here fail it)");
+}
+
+#[test]
+fn a_type_that_is_not_first_or_has_escapes_takes_the_normal_path() {
+    let mut s = State::new(Tool::Claude);
+    s.feed_line(r#"{"uuid":"x","type":"api-request","n":1}"#); // type not first: normal parse, counted unknown there
+    s.feed_line(r#"{"type":"api-request","n":1}"#); // escaped: normal parse
+    s.feed_line(r#"{"type":"#); // no closing quote: normal parse, invalid
+    assert_eq!(s.invalid_lines(), 1);
+    assert_eq!(s.unknown_kinds().get("api-request"), Some(&2));
+}
+
+#[test]
+fn codex_lines_are_not_prefix_filtered() {
+    let mut s = State::new(Tool::Codex);
+    s.feed_line(r#"{"type":"mode","x":"never closed"#);
+    assert_eq!(s.invalid_lines(), 1, "the shortcut is claude-only; codex rollouts have their own record kinds");
+}
