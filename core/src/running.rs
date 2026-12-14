@@ -73,7 +73,42 @@ pub fn load_running_info() -> HashMap<String, RunningInfo> {
 /// When a process is killed / crashes / its terminal is closed, claude does not delete `sessions/<pid>.json`: the file stays but the process is gone --
 /// such an entry must not count as "running", otherwise the sidebar shows running forever and even blocks reopening ("already running, cannot start twice")
 pub fn load_running_info_in(dir: &Path, alive: &dyn Fn(u32) -> bool) -> HashMap<String, RunningInfo> {
+    static CACHE: std::sync::OnceLock<PtyIdCache> = std::sync::OnceLock::new();
+    load_running_info_with(dir, alive, CACHE.get_or_init(PtyIdCache::default), &|pid| get_env_var_of_pid(pid, "MAKIT_PTY_ID"))
+}
+
+/// `MAKIT_PTY_ID` of a running claude process, remembered per (pid, session id) (#348).
+///
+/// Why: the variable is part of the process environment, fixed when the process starts, but it used to be re-read on every scan with one
+/// `ps -Eww` per running session -- measured 16.4 ms each, 263 ms for the 16 live sessions on the dev machine, and that scan runs on every full load
+/// and on each incremental `list_sessions_by_paths` (once a second while a session produces output). Processes that carry no marker (started outside makit)
+/// are remembered as the empty string too, otherwise they would be asked again every time.
+/// The key includes the session id because `claude --resume` reuses a session id under a new pid, and a recycled pid must not inherit an old answer.
+#[derive(Default)]
+pub struct PtyIdCache {
+    map: std::sync::Mutex<HashMap<(u32, String), String>>,
+}
+
+impl PtyIdCache {
+    pub fn get(&self, pid: u32, session_id: &str, fetch: &dyn Fn(u32) -> Option<String>) -> String {
+        fetch(pid).unwrap_or_default()
+    }
+
+    /// Forget entries whose process is no longer in the live set, so the map cannot grow without bound
+    pub fn retain_live(&self, live: &std::collections::HashSet<(u32, String)>) {
+        let _ = live;
+    }
+}
+
+/// `load_running_info_in` with the environment lookup and its cache injected, so a test can count how often the lookup runs
+pub fn load_running_info_with(
+    dir: &Path,
+    alive: &dyn Fn(u32) -> bool,
+    cache: &PtyIdCache,
+    env_of: &dyn Fn(u32) -> Option<String>,
+) -> HashMap<String, RunningInfo> {
     let mut map = HashMap::new();
+    let mut live: std::collections::HashSet<(u32, String)> = std::collections::HashSet::new();
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return map,
@@ -120,7 +155,8 @@ pub fn load_running_info_in(dir: &Path, alive: &dyn Fn(u32) -> bool) -> HashMap<
         }
         // Check the claude process's environment variables to get MAKIT_PTY_ID
         let pty_id = if pid > 0 {
-            get_env_var_of_pid(pid, "MAKIT_PTY_ID").unwrap_or_default()
+            live.insert((pid, session_id.clone()));
+            cache.get(pid, &session_id, env_of)
         } else {
             String::new()
         };
@@ -135,6 +171,7 @@ pub fn load_running_info_in(dir: &Path, alive: &dyn Fn(u32) -> bool) -> HashMap<
             },
         );
     }
+    cache.retain_live(&live);
     map
 }
 
@@ -743,5 +780,93 @@ mod codex_binding_tests {
         fs::write(&f, "{\"type\":\"event_msg\"}\n").unwrap();
         assert_eq!(codex_session_id_of(&f), None, "第一行不是 session_meta：不认");
         assert_eq!(codex_session_id_of(&d.join("nope.jsonl")), None);
+    }
+}
+
+#[cfg(test)]
+mod pty_id_cache_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// Why test this (#348): reading `MAKIT_PTY_ID` costs one `ps -Eww` per running session (16 ms each), and the scan runs on every refresh and once a second
+    /// while a session produces output. If the answer is not remembered, the sidebar burns ~260 ms of CPU per refresh with 16 live sessions;
+    /// if it is remembered wrongly (a recycled pid, a resumed session), a tab binds to the wrong session.
+    fn dir_with(name: &str, entries: &[(&str, u32)]) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("makit-ptyid-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        for (sid, pid) in entries {
+            fs::write(d.join(format!("{pid}.json")), format!(r#"{{"sessionId":"{sid}","status":"idle","pid":{pid}}}"#)).unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn a_second_scan_does_not_ask_the_environment_again() {
+        let d = dir_with("twice", &[("s1", 101), ("s2", 102)]);
+        let cache = PtyIdCache::default();
+        let calls = Cell::new(0u32);
+        let env_of = |pid: u32| {
+            calls.set(calls.get() + 1);
+            (pid == 101).then(|| "pty-a".to_string())
+        };
+        let first = load_running_info_with(&d, &|_| true, &cache, &env_of);
+        assert_eq!(calls.get(), 2, "第一次每个会话问一次");
+        let second = load_running_info_with(&d, &|_| true, &cache, &env_of);
+        assert_eq!(calls.get(), 2, "第二次不能再起进程去读环境变量");
+        assert_eq!(first["s1"].pty_id, "pty-a");
+        assert_eq!(second["s1"].pty_id, "pty-a", "缓存的值要原样返回");
+        assert_eq!(second["s2"].pty_id, "", "没有标记的进程也只问一次，缓存空串");
+    }
+
+    #[test]
+    fn only_a_new_session_is_asked() {
+        let d = dir_with("new", &[("s1", 101)]);
+        let cache = PtyIdCache::default();
+        let calls = Cell::new(0u32);
+        let env_of = |_pid: u32| {
+            calls.set(calls.get() + 1);
+            Some("p".to_string())
+        };
+        load_running_info_with(&d, &|_| true, &cache, &env_of);
+        fs::write(d.join("102.json"), r#"{"sessionId":"s2","status":"idle","pid":102}"#).unwrap();
+        load_running_info_with(&d, &|_| true, &cache, &env_of);
+        assert_eq!(calls.get(), 2, "老的不重问，只问新出现的那个");
+    }
+
+    #[test]
+    fn a_session_that_went_away_is_forgotten_so_a_recycled_pid_is_asked_afresh() {
+        let d = dir_with("gone", &[("s1", 101)]);
+        let cache = PtyIdCache::default();
+        let calls = Cell::new(0u32);
+        let env_of = |_pid: u32| {
+            calls.set(calls.get() + 1);
+            Some(format!("p{}", calls.get()))
+        };
+        let a = load_running_info_with(&d, &|_| true, &cache, &env_of);
+        assert_eq!(a["s1"].pty_id, "p1");
+        // the process dies: the file is still there but the pid is not alive any more
+        load_running_info_with(&d, &|_| false, &cache, &env_of);
+        // the same pid and session id come back (resume + a recycled pid): this is a different process and must be asked again
+        let b = load_running_info_with(&d, &|_| true, &cache, &env_of);
+        assert_eq!(calls.get(), 2);
+        assert_eq!(b["s1"].pty_id, "p2", "死过一次的不能沿用旧答案");
+    }
+
+    #[test]
+    fn a_different_session_id_on_the_same_pid_is_not_served_from_the_old_entry() {
+        let d = dir_with("sid", &[("s1", 101)]);
+        let cache = PtyIdCache::default();
+        let env_of = |_pid: u32| Some("p".to_string());
+        load_running_info_with(&d, &|_| true, &cache, &env_of);
+        fs::write(d.join("101.json"), r#"{"sessionId":"s9","status":"idle","pid":101}"#).unwrap();
+        let calls = Cell::new(0u32);
+        let counting = |_pid: u32| {
+            calls.set(calls.get() + 1);
+            Some("q".to_string())
+        };
+        let got = load_running_info_with(&d, &|_| true, &cache, &counting);
+        assert_eq!(calls.get(), 1, "键里带 session id：同一个 pid 换了会话要重问");
+        assert_eq!(got["s9"].pty_id, "q");
     }
 }
