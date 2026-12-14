@@ -116,6 +116,9 @@ impl State {
         if line.is_empty() {
             return vec![];
         }
+        if self.tool == Tool::Claude && claude::skip_by_prefix(self, line) {
+            return vec![];
+        }
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             self.invalid_lines += 1;
             return vec![];

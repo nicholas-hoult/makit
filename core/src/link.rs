@@ -76,6 +76,8 @@ pub const MAX_LIMIT: usize = 200;
 pub const PAGE_ITEMS: usize = 300;
 /// How many transcript readers `CoreBackend` keeps; the least recently used one is dropped beyond this.
 const MAX_READERS: usize = 8;
+/// A `transcript` poll slower than this is written to perf.log (#348)
+const SLOW_POLL_MS: f64 = 100.0;
 
 /// First index to return for `cursor` when the conversation has `total` items.
 pub fn cursor_start(total: usize, cursor: Cursor) -> usize {
@@ -1367,9 +1369,8 @@ pub const SESSIONS_CACHE_TTL: Duration = Duration::from_secs(5);
 
 /// The real backend: sessions from `sessions::list_sessions`, conversations from cached `TranscriptReader`s.
 pub struct CoreBackend {
-    /// session id -> (reader, last use tick)
-    readers: Mutex<HashMap<String, (TranscriptReader, u64)>>,
-    tick: Mutex<u64>,
+    /// One reader per session, each with its own lock so a long first read does not block other sessions (#348)
+    readers: crate::reader_pool::ReaderPool<TranscriptReader>,
     /// The full (unfiltered, unsorted) scan result, shared by all `sessions` calls within `SESSIONS_CACHE_TTL`
     sessions: TtlCache<Vec<crate::sessions::SessionMeta>>,
 }
@@ -1383,8 +1384,7 @@ impl Default for CoreBackend {
 impl CoreBackend {
     pub fn new() -> Self {
         Self {
-            readers: Mutex::new(HashMap::new()),
-            tick: Mutex::new(0),
+            readers: crate::reader_pool::ReaderPool::new(MAX_READERS),
             sessions: TtlCache::new(SESSIONS_CACHE_TTL),
         }
     }
@@ -1412,25 +1412,26 @@ impl Backend for CoreBackend {
     }
 
     fn transcript(&self, session_id: &str, cursor: Cursor) -> Result<TranscriptPage, String> {
-        let tick = {
-            let mut t = self.tick.lock().expect("tick");
-            *t += 1;
-            *t
-        };
-        let mut readers = self.readers.lock().expect("readers");
-        if !readers.contains_key(session_id) {
+        let got = self.readers.get_or_create(session_id, || {
             let (path, tool): (PathBuf, Tool) = crate::sessions::locate_session_file(session_id).ok_or("session not found")?;
-            if readers.len() >= MAX_READERS {
-                if let Some(oldest) = readers.iter().min_by_key(|(_, (_, used))| *used).map(|(k, _)| k.clone()) {
-                    readers.remove(&oldest);
-                }
-            }
-            readers.insert(session_id.to_string(), (TranscriptReader::new(path, tool), tick));
+            Ok(TranscriptReader::new(path, tool))
+        })?;
+        let mut reader = got.reader.lock().unwrap_or_else(|e| e.into_inner());
+        let t0 = std::time::Instant::now();
+        reader.poll().map_err(|e| e.to_string())?;
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        if ms >= SLOW_POLL_MS {
+            // `first` + `evicted` tell a one-off big read from a client cycling through more sessions than the pool holds
+            crate::perf::record(serde_json::json!({
+                "kind": "transcript-poll",
+                "session": session_id.chars().take(8).collect::<String>(),
+                "ms": ms.round(),
+                "first": got.created,
+                "evicted": got.evicted,
+                "items": reader.len(),
+            }));
         }
-        let entry = readers.get_mut(session_id).expect("just inserted");
-        entry.1 = tick;
-        entry.0.poll().map_err(|e| e.to_string())?;
-        Ok(Self::page(&entry.0, cursor))
+        Ok(Self::page(&reader, cursor))
     }
 
     fn archive(&self, session_id: &str) -> Result<(), String> {

@@ -26,12 +26,35 @@ const IGNORED: &[&str] = &[
     "summary",
 ];
 
+/// The five record types that can produce Items (or carry the chain): everything else is dropped by `feed`.
+const CONVERSATION_TYPES: &[&str] = &["user", "assistant", "system", "attachment", "progress"];
+
+/// Shortcut for lines `feed` would drop anyway: when a line starts with `{"type":"<t>"` and `<t>` is an ignored or unknown
+/// record type, handle it from the prefix alone and never parse the rest of the line. A fifth to a quarter of the bytes
+/// of real files are such records (`api-request*`, `file-history-snapshot`, `mode`...), and parsing is what makes the
+/// first read of a long session cost seconds (#348). Returns whether the line was handled.
+///
+/// Falls through (returns false) for anything it is not sure about: the type not being first, an escape inside it, no
+/// closing quote, and every conversation type -- those take the normal path and its error accounting.
+pub(super) fn skip_by_prefix(st: &mut State, line: &str) -> bool {
+    let Some(rest) = line.strip_prefix(r#"{"type":""#) else { return false };
+    let Some(end) = rest.find('"') else { return false };
+    let ty = &rest[..end];
+    if ty.is_empty() || ty.contains('\\') || CONVERSATION_TYPES.contains(&ty) {
+        return false;
+    }
+    if !IGNORED.contains(&ty) {
+        st.count_unknown(ty.into());
+    }
+    true
+}
+
 pub(super) fn feed(st: &mut State, v: &Value) -> Vec<usize> {
     let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
     if IGNORED.contains(&ty) {
         return vec![];
     }
-    if !matches!(ty, "user" | "assistant" | "system" | "attachment" | "progress") {
+    if !CONVERSATION_TYPES.contains(&ty) {
         st.count_unknown(if ty.is_empty() { "<no type>".into() } else { ty.into() });
         return vec![];
     }

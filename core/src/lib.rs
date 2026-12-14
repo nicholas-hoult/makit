@@ -43,6 +43,7 @@ pub mod process;
 pub mod pty_batch;
 pub mod statusline_store;
 pub mod pty_prep;
+pub mod reader_pool;
 pub mod recovery;
 pub mod running;
 pub mod scan_cache;
