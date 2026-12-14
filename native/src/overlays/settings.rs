@@ -767,7 +767,18 @@ impl Render for SettingsView {
                                         this.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.session_context = !p.session_context));
                                         crate::app::refresh_session_settings(&this.state, cx);
                                     })))
-                                    .child(hint(&tr!("settings.session.hint"))),
+                                    .child(hint(&tr!("settings.session.hint")))
+                                    // What the switch really does right now: on alone does not prove the note file is there
+                                    .child({
+                                        use makit_core::statusline_store::NoteStatus;
+                                        let status = dirs::home_dir().map(|h| makit_core::statusline_store::note_status(&h, prefs.session_context)).unwrap_or(NoteStatus::Off);
+                                        let (text, color) = match status {
+                                            NoteStatus::Ready => (tr!("settings.session.state_ready"), theme.fg),
+                                            NoteStatus::Missing => (tr!("settings.session.state_missing"), theme.accent),
+                                            NoteStatus::Off => (tr!("settings.session.state_off"), theme.fg_muted),
+                                        };
+                                        div().id("session-note-status").text_size(px(11.0)).text_color(color).mt(px(6.0)).child(text)
+                                    }),
                             )
                             // 会话资源上限 + 置换策略（#316/#D-2090）
                             .child({

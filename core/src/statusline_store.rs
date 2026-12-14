@@ -213,6 +213,27 @@ pub fn context_json() -> String {
     json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": SESSION_CONTEXT } }).to_string()
 }
 
+/// What Settings shows under the note's switch.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum NoteStatus {
+    /// The switch is off: new sessions get no note.
+    Off,
+    /// On, and the file the hook prints holds the current note.
+    Ready,
+    /// On, but the file is absent or outdated (it is rewritten when the app starts and when the switch changes).
+    Missing,
+}
+
+pub fn note_status(home: &Path, on: bool) -> NoteStatus {
+    if !on {
+        return NoteStatus::Off;
+    }
+    match std::fs::read_to_string(context_path(home)) {
+        Ok(text) if text == context_json() => NoteStatus::Ready,
+        _ => NoteStatus::Missing,
+    }
+}
+
 /// Single-quote a path for the shell command Claude Code runs a hook with.
 fn sh_quote(p: &Path) -> String {
     format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
@@ -293,6 +314,22 @@ mod tests {
             five_hour: five.map(|(p, r)| Window { used_pct: p, resets_at: r }),
             ..Snapshot::default()
         }
+    }
+
+    /// Settings shows whether the makit note will really reach new sessions: the switch alone says nothing about the file the
+    /// hook prints. Ready only when the switch is on AND the file holds exactly the current note.
+    #[test]
+    fn note_status_needs_the_switch_and_the_current_file() {
+        let home = tmp("note-status");
+        assert_eq!(note_status(&home, false), NoteStatus::Off, "off stays off even if a file is lying around");
+        assert_eq!(note_status(&home, true), NoteStatus::Missing, "on, but nothing written yet");
+        std::fs::create_dir_all(context_path(&home).parent().unwrap()).unwrap();
+        std::fs::write(context_path(&home), "{\"stale\":true}").unwrap();
+        assert_eq!(note_status(&home, true), NoteStatus::Missing, "an old note from another version does not count");
+        std::fs::write(context_path(&home), context_json()).unwrap();
+        assert_eq!(note_status(&home, true), NoteStatus::Ready);
+        assert_eq!(note_status(&home, false), NoteStatus::Off);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
