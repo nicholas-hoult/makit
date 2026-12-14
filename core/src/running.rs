@@ -91,12 +91,24 @@ pub struct PtyIdCache {
 
 impl PtyIdCache {
     pub fn get(&self, pid: u32, session_id: &str, fetch: &dyn Fn(u32) -> Option<String>) -> String {
-        fetch(pid).unwrap_or_default()
+        let key = (pid, session_id.to_string());
+        if let Some(v) = self.map.lock().ok().and_then(|m| m.get(&key).cloned()) {
+            return v;
+        }
+        // the lock is not held while `ps` runs
+        let v = fetch(pid).unwrap_or_default();
+        if let Ok(mut m) = self.map.lock() {
+            m.insert(key, v.clone());
+        }
+        v
     }
 
     /// Forget entries whose process is no longer in the live set, so the map cannot grow without bound
+    /// and a pid that is recycled later is asked again instead of inheriting a dead process's answer
     pub fn retain_live(&self, live: &std::collections::HashSet<(u32, String)>) {
-        let _ = live;
+        if let Ok(mut m) = self.map.lock() {
+            m.retain(|k, _| live.contains(k));
+        }
     }
 }
 
