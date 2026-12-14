@@ -9,9 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.38] - 2026-12-15
+
 ### Fixed
 
-- Dragging a tab in the top row of panes no longer drags the whole window (0.2.35 and later): the macOS title strip stopped moving the window, and only the bar above the sidebar does (#350)
+- Dragging a tab in the top row of panes no longer drags the whole window (0.2.35 and later): the macOS title strip stopped moving the window, and only the bar above the sidebar does. Dragging the empty part of the top bar moves the window again (#350)
+
+### Added
+
+- Settings › Sessions now shows whether the note about makit is in effect for new sessions: in effect, not yet in effect, or off (#351)
+
+### Changed
+
+- The active pane tab shows its working directory in muted text and follows `cd`; the pane action icons stay quiet until you hover the pane; the focused pane is the bright one and the others are dimmed, without an accent outline (#353)
+- The local session link answers `sessions` from the app's live list instead of rescanning the session folder on every poll (#343)
 
 ## [0.2.37] - 2026-12-12
 
