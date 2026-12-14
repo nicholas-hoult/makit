@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.39] - 2026-12-15
+
+### Fixed
+
+- A terminal link that cannot be opened (for example a path that has since been deleted) now shows a short message instead of doing nothing
+
+### Changed
+
+- Scanning sessions is lighter when many Claude sessions are running: makit remembers each process's terminal id instead of spawning one `ps` per running session on every scan, and finds Codex and OpenCode processes from the system process table instead of spawning `pgrep`
+- Reading a session's transcript for the local session link skips records that produce nothing without parsing them, and one large transcript no longer holds up reads of the others
+
+### Added
+
+- `perf.log` now records the delay between terminal output and the next paint for each burst of output, to help track down slow redraws
 ## [0.2.38] - 2026-12-15
 
 ### Fixed
