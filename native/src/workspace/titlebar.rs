@@ -52,9 +52,19 @@ impl Global for TitlebarResizerHot {}
 /// in the bar must stay a click.
 const WINDOW_DRAG_THRESHOLD: f32 = 4.0;
 
-/// Where the left button went down on the bar, until it is released or the drag has started.
-#[derive(Clone, Copy, Default)]
-struct WindowDragArm(Option<(f32, f32)>);
+/// The AppKit mouse-down event of the press (macOS keeps it for `performWindowDragWithEvent:`, which wants the event the button
+/// went down with; handing it a mouse-dragged event starts nothing).
+#[cfg(target_os = "macos")]
+type NativeDown = Option<objc2::rc::Retained<objc2::runtime::AnyObject>>;
+#[cfg(not(target_os = "macos"))]
+type NativeDown = ();
+
+/// Where the left button went down on the bar (and with which native event), until it is released or the drag has started.
+#[derive(Default)]
+struct WindowDragArm {
+    down: Option<(f32, f32)>,
+    native: NativeDown,
+}
 impl Global for WindowDragArm {}
 
 /// Has the pointer moved far enough from where it went down to count as dragging?
@@ -63,36 +73,50 @@ pub fn window_drag_started(down: (f32, f32), now: (f32, f32)) -> bool {
     (dx * dx + dy * dy).sqrt() > WINDOW_DRAG_THRESHOLD
 }
 
-/// Hands the current mouse event to AppKit, which then moves the window until the button is released. The window is created with
-/// `is_movable: false` (see `app.rs`), so only the bar above the sidebar drags it: with the native title strip movable, a drag on
-/// a tab in the top row of panes moved the whole window (#350).
+/// The event AppKit is dispatching right now; inside a GPUI mouse-down handler that is the mouse-down event.
 #[cfg(target_os = "macos")]
-pub fn start_window_drag() {
+fn current_native_event() -> NativeDown {
     use objc2::msg_send;
+    use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
-    log::info!(target: "window", "window drag started from the titlebar");
-    let Some(cls) = AnyClass::get(c"NSApplication") else { return };
-    // SAFETY: `sharedApplication` / `currentEvent` / `window` return autoreleased objects or nil (checked); `performWindowDragWithEvent:`
-    // takes the event that is being dispatched right now, which is the case inside a GPUI mouse handler
+    let cls = AnyClass::get(c"NSApplication")?;
+    // SAFETY: `sharedApplication` / `currentEvent` return autoreleased objects or nil; nil is handled and the event is retained
     unsafe {
         let app: *mut AnyObject = msg_send![cls, sharedApplication];
         if app.is_null() {
-            return;
+            return None;
         }
         let ev: *mut AnyObject = msg_send![app, currentEvent];
-        if ev.is_null() {
-            return;
-        }
-        let win: *mut AnyObject = msg_send![ev, window];
-        if win.is_null() {
-            return;
-        }
-        let _: () = msg_send![win, performWindowDragWithEvent: ev];
+        Retained::retain(ev)
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn start_window_drag() {}
+fn current_native_event() -> NativeDown {}
+
+/// Hands the press's mouse-down event to AppKit, which then moves the window until the button is released. The window is created
+/// with `is_movable: false` (see `app.rs`), so only the bar above the sidebar drags it: with the native title strip movable, a drag
+/// on a tab in the top row of panes moved the whole window (#350).
+#[cfg(target_os = "macos")]
+fn start_window_drag(down: NativeDown) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    log::info!(target: "window", "window drag started from the titlebar (native event: {})", down.is_some());
+    let Some(ev) = down else { return };
+    let ev_ptr = Retained::as_ptr(&ev) as *mut AnyObject;
+    // SAFETY: `ev` is a live NSEvent (retained above); `window` returns an object or nil (checked)
+    unsafe {
+        let win: *mut AnyObject = msg_send![ev_ptr, window];
+        if win.is_null() {
+            return;
+        }
+        let _: () = msg_send![win, performWindowDragWithEvent: ev_ptr];
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_window_drag(_down: NativeDown) {}
 
 /// 标题栏图标按钮的外壳（24×22、圆角 4、0.5 透明度，hover 到 1 并加底色）。给 E 包画铃铛也可以用
 pub fn icon_button(id: &'static str, icon: &'static str, size: f32, cx: &App) -> gpui::Stateful<gpui::Div> {
@@ -138,18 +162,18 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
         })
         // Dragging the bar moves the window (the native drag is off, see `start_window_drag`)
         .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| {
-            cx.set_global(WindowDragArm(Some((f32::from(ev.position.x), f32::from(ev.position.y)))));
+            cx.set_global(WindowDragArm { down: Some((f32::from(ev.position.x), f32::from(ev.position.y))), native: current_native_event() });
         })
         .on_mouse_move(|ev: &MouseMoveEvent, _, cx| {
-            let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.0) else { return };
+            let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.down) else { return };
             if ev.pressed_button != Some(MouseButton::Left) {
-                cx.set_global(WindowDragArm(None));
+                cx.set_global(WindowDragArm::default());
             } else if window_drag_started(down, (f32::from(ev.position.x), f32::from(ev.position.y))) {
-                cx.set_global(WindowDragArm(None));
-                start_window_drag();
+                let arm = std::mem::take(cx.global_mut::<WindowDragArm>());
+                start_window_drag(arm.native);
             }
         })
-        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm(None)))
+        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm::default()))
         // 左段：镜像侧栏宽度，承接侧栏的右边框，让竖线从 y=0 贯穿
         .child(
             div()
