@@ -9,6 +9,18 @@ use makit_core::SessionMeta;
 use super::model::{PaneTab, TabKind};
 use crate::sidebar::groups::{run_state, session_title, RunState};
 
+/// The directory shown, in a muted tone, after the active tab's title: the home directory becomes `~`, and a deep
+/// path keeps only its last two parts (`~/a/b/c/d` -> `…/c/d`) so it never crowds the title. Empty in, empty out.
+pub fn pane_dir_label(cwd: &str, home: &str) -> String {
+    let short = makit_core::paths::tilde(cwd.trim_end_matches('/'), home);
+    let parts: Vec<&str> = short.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() > 3 {
+        format!("…/{}", parts[parts.len() - 2..].join("/"))
+    } else {
+        short
+    }
+}
+
 /// 路径最后一段（`/a/b/` → `b`），空了就原样返回（同 App.tsx `basename`）
 pub fn basename(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
@@ -114,6 +126,16 @@ mod tests {
             label: label.into(),
             stopped: false, pinned: false,
         }
+    }
+
+    #[test]
+    fn pane_dir_label_vectors() {
+        assert_eq!(pane_dir_label("/Users/me/code/storefront", "/Users/me"), "~/code/storefront");
+        assert_eq!(pane_dir_label("/Users/me", "/Users/me"), "~");
+        assert_eq!(pane_dir_label("/Users/me/", "/Users/me"), "~", "trailing slash is dropped");
+        assert_eq!(pane_dir_label("/Users/me/a/b/c/d", "/Users/me"), "…/c/d", "a deep path keeps its last two parts");
+        assert_eq!(pane_dir_label("/srv/app", "/Users/me"), "/srv/app", "outside home stays as is");
+        assert_eq!(pane_dir_label("", "/Users/me"), "");
     }
 
     #[test]

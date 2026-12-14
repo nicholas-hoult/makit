@@ -54,7 +54,7 @@ use crate::terminal::{SearchResults, SpawnSpec, TerminalEvent, TerminalSpawnEven
 use crate::theme::{ActiveTheme, Theme};
 use dnd::{SessionDrag, TabDrag};
 use drop::{accepts_pane_drop, insert_marker, is_tab_drag, overlay_fraction, tab_insert_index, DragKind};
-use labels::{kind_icon, tab_status, tab_title};
+use labels::{kind_icon, pane_dir_label, tab_status, tab_title};
 use model::{
     collect_containers, find_container, find_nearest_container, layout_tree, resume_cmd, split_id, tabs_to_close, CloseScope,
     ContainerNode, Dir, Direction, LayoutNode, Rect, Side, SplitNode, TabKind,
@@ -66,8 +66,11 @@ use splitter::{drag_ratio, PaneResizing, HIT_PX};
 pub const TAB_BAR_H: f32 = 32.0;
 /// Pane card texture: rim opacity (neutral / focused pane, accent) and the header strip's lift over the body colour.
 const CARD_RIM: f32 = 0.06;
-const CARD_RIM_ACTIVE: f32 = 0.26;
+/// How much of the chrome colour is laid over a pane that does not have focus: focus is told by brightness, not by an outline.
+const CARD_DIM: f32 = 0.38;
 const CARD_HEADER_LIFT: f32 = 0.03;
+/// Opacity of the pane action icons (new, split, maximize) while the pane is focused but not hovered.
+const ACTIONS_REST: f32 = 0.5;
 /// Panes are rounded cards on the chrome colour; this is the gap between two cards (and to the window chrome), PANE_RADIUS their corner radius (#348)
 pub const PANE_GAP: f32 = 6.0;
 pub const PANE_RADIUS: f32 = 8.0;
@@ -954,20 +957,15 @@ impl WorkspaceView {
             .child(canvas(move |b, _, _| { rects.borrow_mut().insert(rect_id, b); }, |_, _, _, _| {}).absolute().size_full())
             .child(tab_bar)
             .child(body)
+            .when(!is_active, |d| d.child(div().absolute().top_0().left_0().size_full().bg(theme.bg_soft.opacity(CARD_DIM))))
             .when_some(self.flash.as_ref().filter(|f| f.container_id == c.id), |d, f| d.child(render_flash(f, &theme)))
             .child(corner(0.0, div().absolute().top_0().left_0()))
             .child(corner(1.0, div().absolute().top_0().right_0()))
             .child(corner(2.0, div().absolute().bottom_0().right_0()))
             .child(corner(3.0, div().absolute().bottom_0().left_0()))
             // A hairline rim over everything, corners included (it is a rounded border quad, drawn after the corner covers): it
-            // separates the card from the gap and from its neighbours; the focused pane's rim takes the accent colour.
-            .child(
-                div().absolute().top_0().left_0().size_full().rounded(px(PANE_RADIUS)).border_1().border_color(if is_active && focused {
-                    theme.accent.opacity(CARD_RIM_ACTIVE)
-                } else {
-                    theme.fg.opacity(CARD_RIM)
-                }),
-            );
+            // separates the card from the gap and from its neighbours. It is the same on every pane; focus shows as brightness.
+            .child(div().absolute().top_0().left_0().size_full().rounded(px(PANE_RADIUS)).border_1().border_color(theme.fg.opacity(CARD_RIM)));
         div()
             .id(SharedString::from(format!("pane-{}", c.id)))
             .size_full()
@@ -1010,6 +1008,11 @@ impl WorkspaceView {
                     let s = self.state.read(cx);
                     tab_status(t, t.session_id.as_deref().and_then(|id| s.session(id)))
                 };
+                // The active tab also names its directory, in a quieter tone (the live one reported by the shell, else the start dir).
+                let dir = active.then(|| {
+                    let live = self.terminals.get(&t.id).map(|x| x.view.read(cx).cwd()).filter(|d| !d.is_empty());
+                    pane_dir_label(&live.unwrap_or_else(|| t.cwd.clone()), &std::env::var("HOME").unwrap_or_default())
+                });
                 let (before, after) = insert_marker(drop_idx, idx, len);
                 let dragging = self.dragging_tab.as_deref() == Some(t.id.as_str());
                 let accent_top = active && is_active && focused;
@@ -1081,6 +1084,17 @@ impl WorkspaceView {
                                 d.child(svg().path("icons/tab-pin.svg").size(px(11.0)).flex_none().text_color(theme.fg_muted))
                             })
                             .child(div().min_w(px(20.0)).max_w(px(220.0)).truncate().child(title))
+                            .when_some(dir.filter(|d| !d.is_empty()), |d, dir| {
+                                d.child(
+                                    div()
+                                        .max_w(px(150.0))
+                                        .truncate()
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(theme.fg_muted.opacity(0.75))
+                                        .child(dir),
+                                )
+                            })
                             .when_some(status.filter(|st| crate::sidebar::status_icon::shown(*st)), |d, st| d.child(render_status_icon(st, theme)))
                             .child({
                                 let (cid, tid) = (cid.clone(), tid.clone());
@@ -1165,8 +1179,7 @@ impl WorkspaceView {
                 .py(px(3.0))
                 .rounded(px(4.0))
                 .cursor_pointer()
-                .opacity(if on { 1.0 } else { 0.6 })
-                .hover(|s| s.bg(theme.bg_hover).opacity(1.0))
+                .hover(|s| s.bg(theme.bg_hover))
                 .tooltip(crate::tooltip::tip(tip))
                 .child(
                     svg()
@@ -1184,8 +1197,9 @@ impl WorkspaceView {
             .gap(px(2.0))
             .ml_auto()
             .items_center()
-            // 多 pane 时非活跃 pane 的按钮收起来，hover 再露出
-            .when(!is_active, |d| d.opacity(0.0).group_hover(pane_group, |s| s.opacity(1.0)))
+            // The row is quiet at rest and lights up while the pane is hovered; on a pane without focus it is hidden until then.
+            .opacity(if is_active { ACTIONS_REST } else { 0.0 })
+            .group_hover(pane_group, |s| s.opacity(1.0))
             .child(btn(format!("btn-new-{}", c.id), "icons/container-new-terminal.svg", false, tr!("workspace.tooltip.new_terminal")).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
