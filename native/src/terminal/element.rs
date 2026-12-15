@@ -81,6 +81,38 @@ impl Run {
     }
 }
 
+/// While an input method is composing (marked text), the preedit is painted over the cursor cell. Dim text to the
+/// right of the cursor on the same row is a program's ghost text (a suggested prompt, a shell autosuggestion): it
+/// would show through next to the preedit and read as overlapping it, so it is not drawn until the composition ends.
+fn hidden_under_preedit(composing_at: Option<(i32, usize)>, row: i32, col: usize, dim: bool) -> bool {
+    match composing_at {
+        Some((cursor_row, cursor_col)) => dim && row == cursor_row && col >= cursor_col,
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod preedit_tests {
+    use super::hidden_under_preedit;
+
+    // Why a separate test: the overlap is only visible with a real input method, which synthetic events cannot drive,
+    // so the decision is kept as a pure function. Wrong = a pinyin preedit drawn on top of a grey suggestion.
+    #[test]
+    fn only_dim_cells_right_of_the_cursor_on_its_row_are_hidden_while_composing() {
+        let at = Some((5, 10));
+        assert!(hidden_under_preedit(at, 5, 10, true), "ghost text starts at the cursor cell");
+        assert!(hidden_under_preedit(at, 5, 40, true), "and runs to the right");
+        assert!(!hidden_under_preedit(at, 5, 9, true), "dim text left of the cursor stays");
+        assert!(!hidden_under_preedit(at, 4, 12, true), "other rows stay");
+        assert!(!hidden_under_preedit(at, 5, 12, false), "normal-brightness text stays (editing mid-line)");
+    }
+
+    #[test]
+    fn nothing_is_hidden_when_not_composing() {
+        assert!(!hidden_under_preedit(None, 5, 12, true));
+    }
+}
+
 fn hsla(v: u32) -> Hsla {
     gpui::rgb(v).into()
 }
@@ -239,6 +271,7 @@ impl Element for TerminalElement {
         let content = term.renderable_content();
         let overrides = content.colors;
         let offset = content.display_offset as i32;
+        let composing_at = marked_text.is_some().then(|| (content.cursor.point.line.0 + offset, content.cursor.point.column.0));
         let origin = match region {
             Some(r) => point(bounds.origin.x, bounds.origin.y - line_h * r.start as f32),
             None => bounds.origin,
@@ -324,6 +357,9 @@ impl Element for TerminalElement {
             }
             let wide = flags.contains(Flags::WIDE_CHAR);
             let dim = fg_dim || flags.contains(Flags::DIM);
+            if hidden_under_preedit(composing_at, row_i, col, dim) {
+                continue;
+            }
             let fg_rgb = cell_fg(bg, fg, dim, cell.c);
             let italic = flags.contains(Flags::ITALIC);
             let underline = flags.intersects(Flags::ALL_UNDERLINES) || link_mask[row * cols + col];
