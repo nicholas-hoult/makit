@@ -120,6 +120,26 @@ pub fn install_claude_hook() -> Result<String, String> {
     install_claude_hook_in(&home)
 }
 
+/// Whether every event in `HOOK_EVENTS` already has a makit hook registered in `~/.claude/settings.json` (#356). Read-only: a missing,
+/// unreadable or unparsable file simply counts as "not installed", and nothing is written.
+pub fn claude_hook_installed() -> bool {
+    dirs::home_dir().is_some_and(|home| claude_hook_installed_in(&home))
+}
+
+pub fn claude_hook_installed_in(home: &Path) -> bool {
+    let Ok(raw) = fs::read_to_string(home.join(".claude").join("settings.json")) else { return false };
+    let Ok(settings) = serde_json::from_str::<serde_json::Value>(&raw) else { return false };
+    HOOK_EVENTS.iter().all(|event| {
+        settings.get("hooks").and_then(|h| h.get(*event)).and_then(|g| g.as_array()).is_some_and(|groups| {
+            groups.iter().any(|g| {
+                g.get("hooks").and_then(|h| h.as_array()).is_some_and(|cmds| {
+                    cmds.iter().any(|c| c.get("command").and_then(|v| v.as_str()).is_some_and(|s| s.contains("makit-hook.sh")))
+                })
+            })
+        })
+    })
+}
+
 /// Returns `"installed"` (first install) / `"updated"` (missing events added) / `"already_installed"`.
 /// If settings.json exists but cannot be parsed, it is **left untouched** and an error is returned (it used to be replaced with an empty config and written back, wiping the user's whole Claude configuration)
 pub fn install_claude_hook_in(home: &Path) -> Result<String, String> {
@@ -208,6 +228,29 @@ mod tests {
     use std::io::Read;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    // #356: the first-run guide shows a Hook as done only when install_claude_hook_in would find nothing left to add.
+    #[test]
+    fn hook_installed_check_agrees_with_the_installer() {
+        let home = std::env::temp_dir().join(format!("mk-hook-installed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        assert!(!claude_hook_installed_in(&home), "no settings.json yet");
+        fs::write(home.join(".claude").join("settings.json"), "{ not json").unwrap();
+        assert!(!claude_hook_installed_in(&home), "unparsable settings.json counts as not installed and is left alone");
+        assert_eq!(fs::read_to_string(home.join(".claude").join("settings.json")).unwrap(), "{ not json");
+        fs::write(home.join(".claude").join("settings.json"), "{}").unwrap();
+        assert_eq!(install_claude_hook_in(&home).unwrap(), "installed");
+        assert!(claude_hook_installed_in(&home), "after a real install");
+        assert_eq!(install_claude_hook_in(&home).unwrap(), "already_installed", "and the installer agrees");
+        // One event missing is not "installed": the installer would still add it.
+        let path = home.join(".claude").join("settings.json");
+        let mut v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        v["hooks"].as_object_mut().unwrap().remove("Stop");
+        fs::write(&path, v.to_string()).unwrap();
+        assert!(!claude_hook_installed_in(&home));
+        let _ = fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn delivers_one_line_and_replies_empty_object() {

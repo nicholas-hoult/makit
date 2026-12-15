@@ -30,6 +30,8 @@ pub struct Root {
     workspace: Entity<WorkspaceView>,
     /// D 浮层：铺满窗口的最上层（右键菜单、toast、⌘K、设置……）
     overlays: Entity<OverlayHost>,
+    /// First-run quick setup card (#356): painted only while `prefs.onboarding_done` is false
+    onboarding: Entity<crate::onboarding::OnboardingCard>,
     /// 兜底焦点：窗口里什么都没聚焦时（空工作区、浮层刚关掉）键盘事件的派发路径只有根节点，
     /// 挂在根 div 上的全局 action（⌘K、⌘T……）收不到。给根 div 一个焦点、没人聚焦时落到它上
     focus: gpui::FocusHandle,
@@ -47,6 +49,7 @@ impl Root {
         let sidebar = cx.new(|cx| SidebarView::new(state.clone(), cx));
         let workspace = cx.new(|cx| WorkspaceView::new(state.clone(), cx));
         let overlays = OverlayHost::install(state.clone(), workspace.clone(), cx);
+        let onboarding = cx.new(|cx| crate::onboarding::OnboardingCard::new(state.clone(), cx));
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         // B 侧栏：Esc 把焦点还给当前终端
         cx.subscribe(&sidebar, |this: &mut Self, _, ev: &SidebarEvent, cx| match ev {
@@ -66,7 +69,7 @@ impl Root {
         })
         .detach();
         wire_search(workspace.clone(), cx);
-        Self { state, sidebar, workspace, overlays, focus: cx.focus_handle(), first_frame_marked: false, startup_reported: false }
+        Self { state, sidebar, workspace, overlays, onboarding, focus: cx.focus_handle(), first_frame_marked: false, startup_reported: false }
     }
 }
 
@@ -83,9 +86,9 @@ impl Render for Root {
             self.first_frame_marked = true;
             window.on_next_frame(|_, _| perf::mark("first frame"));
         }
-        let (loaded, n, collapsed) = {
+        let (loaded, n, collapsed, onboarding_pending) = {
             let s = self.state.read(cx);
-            (s.loaded, s.sessions.len(), s.prefs.sidebar.collapsed)
+            (s.loaded, s.sessions.len(), s.prefs.sidebar.collapsed, !s.prefs.onboarding_done)
         };
         if loaded && !self.startup_reported {
             self.startup_reported = true;
@@ -223,6 +226,8 @@ impl Render for Root {
                     .child(div().flex_none().h_full().flex().flex_col().child(titlebar).child(div().flex_1().min_h_0().child(self.sidebar.clone())))
                     .child(div().flex_1().min_w_0().h_full().child(self.workspace.clone()))
             })
+            // First-run quick setup card (#356): floats bottom-right, above the workspace, below menus and the notification drawer
+            .when(onboarding_pending, |d| d.child(self.onboarding.clone()))
             // E 通知：⌘I 抽屉 + 窗口闪一下（deferred 浮层）
             .child(crate::notify::layer(window, cx))
             .child(self.overlays.clone())

@@ -56,6 +56,15 @@ pub struct NativeState {
     /// 本机会话接口 `open` 的 `trust: true` 只对这些根目录下面的路径生效（#D-2168）。**默认空**：没有任何目录会被
     /// 自动标成已信任，用户要自己在设置里加。每一项是一个目录，自动信任覆盖它自己和它下面的所有子目录
     pub trust_roots: Vec<String>,
+    /// The first-run quick setup card has been finished or dismissed (#356). A brand-new install (no state file) starts at `false` and sees
+    /// the card; a state file written before this field existed belongs to someone already using makit, so it reads as `true`.
+    #[serde(default = "legacy_onboarding_done")]
+    pub onboarding_done: bool,
+}
+
+/// What a state file without an `onboarding_done` field means: an existing user, who is not shown the first-run card.
+fn legacy_onboarding_done() -> bool {
+    true
 }
 
 /// 保存的窗口位置和大小（逻辑像素，坐标是全局的：外接屏在主屏左边时 x 为负，合法）。
@@ -98,6 +107,7 @@ impl Default for NativeState {
             window: None,
             capacity: CapacityPrefs::default(),
             trust_roots: Vec::new(),
+            onboarding_done: false,
         }
     }
 }
@@ -266,6 +276,17 @@ mod tests {
     }
 
     use super::*;
+
+    /// Why this matters (#356): the first-run card must reach a brand-new install and nobody else. If an old state file (written
+    /// before the field existed) read as `false`, every existing user would be shown a "quick setup" for things they set up long ago.
+    #[test]
+    fn first_run_card_is_for_new_installs_only() {
+        assert!(!NativeState::default().onboarding_done, "a new install (no state file) starts with the card pending");
+        let old: NativeState = serde_json::from_str(r#"{"version":1}"#).unwrap();
+        assert!(old.onboarding_done, "a state file from before the field existed is an existing user");
+        let pending: NativeState = serde_json::from_str(r#"{"onboarding_done":false}"#).unwrap();
+        assert!(!pending.onboarding_done, "an explicit false (the card was re-opened from Settings) is kept");
+    }
 
     #[test]
     fn old_state_file_missing_new_fields_still_loads() {

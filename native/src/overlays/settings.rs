@@ -131,7 +131,7 @@ impl SettingsView {
         self.focus.clone()
     }
 
-    fn apply_theme(state: &Entity<AppState>, id: String, imported: Option<Vec<ThemeSource>>, cx: &mut App) {
+    pub(crate) fn apply_theme(state: &Entity<AppState>, id: String, imported: Option<Vec<ThemeSource>>, cx: &mut App) {
         state.update(cx, |s, cx| {
             s.update_prefs(cx, |p| {
                 p.theme.id = id;
@@ -145,7 +145,7 @@ impl SettingsView {
     }
 
     /// 「跟随系统」：把「主动选过」清掉，主题回到按系统外观自动选（#256 A6）
-    fn follow_system(state: &Entity<AppState>, cx: &mut App) {
+    pub(crate) fn follow_system(state: &Entity<AppState>, cx: &mut App) {
         state.update(cx, |s, cx| s.update_prefs(cx, |p| p.theme.chosen = false));
         crate::theme::auto::refresh(state, cx);
     }
@@ -223,17 +223,7 @@ impl SettingsView {
 
     fn open_language_menu(&mut self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.clone();
-        super::show_context_menu(ev.position(), window, cx, move |cx| {
-            let cur = state.read(cx).prefs.language.clone();
-            std::iter::once(crate::i18n::PREF_SYSTEM)
-                .chain(makit_core::i18n::LOCALES.iter().copied())
-                .map(|pref| {
-                    let state = state.clone();
-                    MenuItem::action(language_label(pref), move |_, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.language = pref.to_string())))
-                        .checked(language_matches(&cur, pref))
-                })
-                .collect()
-        });
+        super::show_context_menu(ev.position(), window, cx, move |cx| language_menu_items(&state, cx));
     }
 
     fn open_icon_menu(&mut self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -321,9 +311,22 @@ impl SettingsView {
     }
 }
 
+/// The language menu: "follow system" plus every language under its own name, the current one checked. Shared with the first-run card (#356).
+pub(crate) fn language_menu_items(state: &Entity<AppState>, cx: &App) -> Vec<MenuItem> {
+    let cur = state.read(cx).prefs.language.clone();
+    std::iter::once(crate::i18n::PREF_SYSTEM)
+        .chain(makit_core::i18n::LOCALES.iter().copied())
+        .map(|pref| {
+            let state = state.clone();
+            MenuItem::action(language_label(pref), move |_, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.language = pref.to_string())))
+                .checked(language_matches(&cur, pref))
+        })
+        .collect()
+}
+
 /// Menu / select label for a language preference: "follow system" is written in the current language, every real
 /// language under its own name (so it stays readable after a wrong switch).
-fn language_label(pref: &str) -> String {
+pub(crate) fn language_label(pref: &str) -> String {
     match pref {
         crate::i18n::PREF_SYSTEM => ts!("settings.language.system"),
         code if makit_core::i18n::LOCALES.contains(&code) => crate::i18n::language_name(code),
@@ -741,7 +744,13 @@ impl Render for SettingsView {
                                 section()
                                     .child(label(&tr!("settings.about.title")))
                                     .child(div().text_size(px(12.0)).text_color(theme.fg).child(concat!("makit ", env!("CARGO_PKG_VERSION"))))
-                                    .child(hint(&tr!("settings.about.hint"))),
+                                    .child(hint(&tr!("settings.about.hint")))
+                                    // #356: bring the first-run quick setup card back
+                                    .child(
+                                        action_btn(&theme, "reopen-onboarding", tr!("settings.about.reopen_onboarding"))
+                                            .mt(px(8.0))
+                                            .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.onboarding_done = false)))),
+                                    ),
                             )
                             // 对话视图（#231）
                             .child(
