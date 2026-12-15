@@ -499,7 +499,7 @@
   "onboarding.notify.allow": "允许通知",
   "onboarding.notify.test": "发送测试",
   "onboarding.hook.title": "Claude Code Hook",
-  "onboarding.hook.desc": "让「等待批准」的提醒即时推送；会在 ~/.claude/settings.json 里登记",
+  "onboarding.hook.desc": "让「等待批准」的提醒即时推送；会写入 ~/.claude/settings.json",
   "onboarding.hook.desc_installing": "正在写入 ~/.claude/settings.json…",
   "onboarding.hook.desc_installed": "已安装。正在运行的 Claude Code 重启后生效",
   "onboarding.hook.not_installed": "未安装",

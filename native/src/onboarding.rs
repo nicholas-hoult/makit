@@ -265,7 +265,7 @@ impl Render for OnboardingCard {
         // ---- notifications ----
         let (n_mark, n_status, n_tone) = match notify {
             NotifyStep::Loading => (Mark::Todo, tr!("onboarding.notify.loading"), theme.fg_muted),
-            NotifyStep::NotAllowed => (Mark::Todo, tr!("onboarding.notify.not_allowed"), theme.warning),
+            NotifyStep::NotAllowed => (Mark::Todo, tr!("onboarding.notify.not_allowed"), theme.attention),
             NotifyStep::Allowed => (Mark::Done, tr!("onboarding.notify.allowed"), theme.success),
         };
         let n_desc = if notify == NotifyStep::NotAllowed { ts!("onboarding.notify.desc_denied") } else { ts!("onboarding.notify.desc") };
@@ -286,7 +286,7 @@ impl Render for OnboardingCard {
         // ---- the Claude Code hook (only when Claude Code was found) ----
         let hook_row = hook.map(|step| {
             let (mark, status, tone, desc) = match &step {
-                HookStep::NotInstalled => (Mark::Todo, tr!("onboarding.hook.not_installed"), theme.warning, ts!("onboarding.hook.desc")),
+                HookStep::NotInstalled => (Mark::Todo, tr!("onboarding.hook.not_installed"), theme.attention, ts!("onboarding.hook.desc")),
                 HookStep::Installing => (Mark::Busy, tr!("onboarding.hook.installing"), theme.fg_muted, ts!("onboarding.hook.desc_installing")),
                 HookStep::Installed => (Mark::Done, tr!("onboarding.hook.installed"), theme.success, ts!("onboarding.hook.desc_installed")),
                 HookStep::Failed(e) => (Mark::Failed, tr!("onboarding.hook.failed"), theme.danger, e.clone()),
