@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.40] - 2026-12-15
+
+### Fixed
+
+- While an input method is composing (for example the first pinyin letters), the grey suggested text to the right of the cursor, such as a suggested prompt, is hidden until the composition ends, so the two no longer overlap (#355)
+
 ## [0.2.39] - 2026-12-15
 
 ### Fixed
