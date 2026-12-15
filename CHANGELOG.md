@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.41] - 2026-12-15
+
+### Added
+
+- A quick setup card for new installs: the first time makit opens, a small card in the bottom-right corner walks through allowing system notifications, installing the Claude Code hook, and choosing a theme and language (one click applies a theme; it follows the system by default). It can be dismissed at any time and brought back from Settings › About. People who already use makit are not shown it (#356)
+
 ## [0.2.40] - 2026-12-15
 
 ### Fixed
