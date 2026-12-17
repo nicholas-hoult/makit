@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.42] - 2026-12-17
+
+### Changed
+
+- Opening a session that is already running in another terminal now shows a dialog instead of a 3-second toast: it names the process (PID), the directory and the resume command, and has buttons to copy the PID (for `kill`) or the command (to find the terminal that runs it) (#1)
+
 ## [0.2.41] - 2026-12-15
 
 ### Added
