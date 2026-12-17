@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+## [0.2.43] - 2026-12-17
+
+### 修复
+
+- 恢复已停止的会话不再让应用崩溃。停止标签上的「恢复」按钮、在它上面按回车、终端里的「按回车恢复」，之前都会让 makit 直接闪退（报 “cannot update WorkspaceView while it is already being updated”，0.2.41 及更早版本）
+
 ## [0.2.42] - 2026-12-17
 
 ### 变更

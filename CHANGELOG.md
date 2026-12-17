@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.43] - 2026-12-17
+
+### Fixed
+
+- Resuming a stopped session no longer crashes the app. The "Resume" button on a stopped tab, pressing Enter on it, and a terminal's "press Enter to resume" all aborted makit with a "cannot update WorkspaceView while it is already being updated" error (0.2.41 and earlier)
+
 ## [0.2.42] - 2026-12-17
 
 ### Changed
