@@ -589,9 +589,15 @@ pub fn open_session_split(session_id: &str, dir: Dir, window: &mut Window, cx: &
 }
 
 fn do_resume_tab(tab_id: &str, cx: &mut App) {
-    let Some(h) = host(cx) else { return };
-    let ws = h.read(cx).workspace.clone();
-    ws.update(cx, |w, cx| w.resume_tab(tab_id, cx));
+    let tab_id = tab_id.to_string();
+    // Most callers are already inside a `WorkspaceView` update: the stopped page's own button, Enter on a stopped tab, a terminal that asks to
+    // be resumed. Updating that same entity again from here is a double lease, which GPUI answers by aborting the whole app. So the update is
+    // deferred until the current one has finished (stopped-session resume crashed on every use, 0.2.41 and earlier).
+    cx.defer(move |cx| {
+        let Some(h) = host(cx) else { return };
+        let ws = h.read(cx).workspace.clone();
+        ws.update(cx, |w, cx| w.resume_tab(&tab_id, cx));
+    });
 }
 
 /// Resumes a tab the user already knows about: a stopped tab's own "恢复" button, the sidebar's right-click "恢复",
