@@ -187,7 +187,6 @@
   "sidebar.tooltip.expand": "Expand \"%{label}\"",
   "sidebar.tooltip.collapse": "Collapse \"%{label}\"",
   "sidebar.tooltip.new_session": "New session in %{name} (⌘-click for a plain shell)",
-  "sidebar.toast.already_running": "This session is already running (PID %{pid}) in %{cwd} and cannot be started twice",
   "sidebar.toast.archive_failed": "Archiving failed: %{error}",
   "sidebar.archive.confirm_detail": "This session is running (PID %{pid}); archiving will close the terminal and kill its child processes.",
   "sidebar.menu.archive_selected": "Archive selected (%{n})",
@@ -514,5 +513,10 @@
   "onboarding.look.all": "All %{n}…",
   "onboarding.look.fewer": "Show fewer",
   "onboarding.look.language": "Language: %{name}",
-  "settings.about.reopen_onboarding": "Reopen the first-run guide"
+  "settings.about.reopen_onboarding": "Reopen the first-run guide",
+  "session.blocked.title": "This session is already running in another terminal",
+  "session.blocked.detail": "Process PID %{pid}, directory %{cwd}. A session cannot be opened twice at once; to open it in makit, end that process (kill %{pid}) or find the terminal that runs it.\n\nResume command:\n%{cmd}",
+  "session.blocked.copy_pid": "Copy PID",
+  "session.blocked.copy_cmd": "Copy resume command",
+  "session.blocked.close": "Close"
 }

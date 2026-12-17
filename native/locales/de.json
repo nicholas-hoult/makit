@@ -187,7 +187,6 @@
   "sidebar.tooltip.expand": "\"%{label}\" ausklappen",
   "sidebar.tooltip.collapse": "\"%{label}\" einklappen",
   "sidebar.tooltip.new_session": "Neue Sitzung in %{name} (⌘-Klick für eine reine Shell)",
-  "sidebar.toast.already_running": "Diese Sitzung läuft bereits (PID %{pid}) in %{cwd} und kann nicht zweimal gestartet werden",
   "sidebar.toast.archive_failed": "Archivieren fehlgeschlagen: %{error}",
   "sidebar.archive.confirm_detail": "Diese Sitzung läuft (PID %{pid}); beim Archivieren wird das Terminal geschlossen und seine Kindprozesse werden beendet.",
   "sidebar.menu.archive_selected": "Auswahl archivieren (%{n})",
@@ -514,5 +513,10 @@
   "onboarding.look.all": "Alle %{n}…",
   "onboarding.look.fewer": "Weniger anzeigen",
   "onboarding.look.language": "Sprache: %{name}",
-  "settings.about.reopen_onboarding": "Einführung erneut öffnen"
+  "settings.about.reopen_onboarding": "Einführung erneut öffnen",
+  "session.blocked.title": "Diese Sitzung läuft bereits in einem anderen Terminal",
+  "session.blocked.detail": "Prozess-PID %{pid}, Ordner %{cwd}. Eine Sitzung lässt sich nicht zweimal gleichzeitig öffnen; um sie in makit zu öffnen, beende diesen Prozess (kill %{pid}) oder suche das Terminal, in dem sie läuft.\n\nBefehl zum Fortsetzen:\n%{cmd}",
+  "session.blocked.copy_pid": "PID kopieren",
+  "session.blocked.copy_cmd": "Fortsetzen-Befehl kopieren",
+  "session.blocked.close": "Schließen"
 }

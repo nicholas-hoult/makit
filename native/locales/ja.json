@@ -187,7 +187,6 @@
   "sidebar.tooltip.expand": "「%{label}」を展開",
   "sidebar.tooltip.collapse": "「%{label}」を折りたたむ",
   "sidebar.tooltip.new_session": "%{name} で新しいセッション（⌘ を押しながらクリックで通常のシェル）",
-  "sidebar.toast.already_running": "このセッションはすでに %{cwd} で実行中です（PID %{pid}）。二重には起動できません",
   "sidebar.toast.archive_failed": "アーカイブに失敗しました: %{error}",
   "sidebar.archive.confirm_detail": "このセッションは実行中です（PID %{pid}）。アーカイブするとターミナルが閉じ、子プロセスも終了します。",
   "sidebar.menu.archive_selected": "選択した項目をアーカイブ（%{n}）",
@@ -514,5 +513,10 @@
   "onboarding.look.all": "すべて %{n} 種…",
   "onboarding.look.fewer": "折りたたむ",
   "onboarding.look.language": "言語：%{name}",
-  "settings.about.reopen_onboarding": "初回ガイドをもう一度開く"
+  "settings.about.reopen_onboarding": "初回ガイドをもう一度開く",
+  "session.blocked.title": "このセッションは別のターミナルで実行中です",
+  "session.blocked.detail": "プロセス PID %{pid}、ディレクトリ %{cwd}。同じセッションを同時に二重に開くことはできません。makit で開くには、そのプロセスを終了する（kill %{pid}）か、実行中のターミナルを探してください。\n\n再開コマンド：\n%{cmd}",
+  "session.blocked.copy_pid": "PID をコピー",
+  "session.blocked.copy_cmd": "再開コマンドをコピー",
+  "session.blocked.close": "閉じる"
 }

@@ -242,6 +242,16 @@ fn ensure_symlink(s: &SessionMeta) {
     }
 }
 
+/// What the "already running elsewhere" dialog copies for the button the user pressed: 0 = the PID, 1 = the resume command, anything else
+/// (Close, Escape, a dismissed dialog) copies nothing (#1).
+fn blocked_copy_text(choice: Option<usize>, pid: u32, command: String) -> Option<String> {
+    match choice {
+        Some(0) => Some(pid.to_string()),
+        Some(1) => Some(command),
+        _ => None,
+    }
+}
+
 /// 打开一条会话（`openResumeTab`）：已经在本软件的某个标签里（resume 标签、被绑定的 shell 标签、或进程的 `MAKIT_PTY_ID`
 /// 指向某个标签）就切过去；是别的终端里的进程就 toast 拦下；否则先过一遍容量上限（`capacity_decision`），再确保软链、开
 /// resume 标签。判定见 `state::binding::decide_open`（#253）。`window` 只在容量上限触发且策略是「每次问」时才用得上
@@ -265,7 +275,22 @@ pub fn open_session(session_id: &str, window: &mut Window, cx: &mut App) {
             });
         }
         OpenDecision::BlockedExternal { pid, cwd } => {
-            show_toast(ts!("sidebar.toast.already_running", pid = pid, cwd = cwd), toast::ALREADY_RUNNING, cx);
+            // A toast vanished in 3 seconds and could not be copied from: the user needs the PID to `kill` it and the command to find the
+            // terminal that runs it (#1), so this is a dialog with the two things worth copying.
+            let command = resume_command(&s);
+            let rx = window.prompt(
+                PromptLevel::Info,
+                &ts!("session.blocked.title"),
+                Some(&ts!("session.blocked.detail", pid = pid, cwd = cwd, cmd = command)),
+                &[PromptButton::ok(ts!("session.blocked.copy_pid")), PromptButton::new(ts!("session.blocked.copy_cmd")), PromptButton::cancel(ts!("session.blocked.close"))],
+                cx,
+            );
+            let command = resume_command(&s);
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                let Some(text) = blocked_copy_text(rx.await.ok(), pid, command) else { return };
+                let _ = cx.update(|cx| copy_text(text, &ts!("common.copied"), cx));
+            })
+            .detach();
         }
         OpenDecision::OpenNew => open_new_session(s, window, cx),
     }
@@ -630,5 +655,21 @@ mod tests {
         // need force
         s.waiting_for = "input needed".into();
         assert!(refuse_unless_force(&s, false).is_ok(), "settled prompt-wait is not a real waiting state");
+    }
+}
+
+#[cfg(test)]
+mod blocked_dialog_tests {
+    use super::blocked_copy_text;
+
+    /// Why this is tested: the dialog exists so the user can paste the PID into `kill` or the command into another terminal. Swapped
+    /// buttons would put the command where a PID is expected, and Close must never touch the clipboard.
+    #[test]
+    fn each_button_copies_its_own_thing_and_close_copies_nothing() {
+        let cmd = "cd /p && claude -r abc".to_string();
+        assert_eq!(blocked_copy_text(Some(0), 4242, cmd.clone()), Some("4242".to_string()));
+        assert_eq!(blocked_copy_text(Some(1), 4242, cmd.clone()), Some(cmd.clone()));
+        assert_eq!(blocked_copy_text(Some(2), 4242, cmd.clone()), None, "Close");
+        assert_eq!(blocked_copy_text(None, 4242, cmd), None, "dialog dismissed");
     }
 }

@@ -187,7 +187,6 @@
   "sidebar.tooltip.expand": "Développer « %{label} »",
   "sidebar.tooltip.collapse": "Réduire « %{label} »",
   "sidebar.tooltip.new_session": "Nouvelle session dans %{name} (⌘-clic pour un simple shell)",
-  "sidebar.toast.already_running": "Cette session est déjà en cours (PID %{pid}) dans %{cwd} et ne peut pas être lancée deux fois",
   "sidebar.toast.archive_failed": "Échec de l’archivage : %{error}",
   "sidebar.archive.confirm_detail": "Cette session est en cours (PID %{pid}) ; l’archiver fermera le terminal et arrêtera ses processus enfants.",
   "sidebar.menu.archive_selected": "Archiver la sélection (%{n})",
@@ -514,5 +513,10 @@
   "onboarding.look.all": "Les %{n}…",
   "onboarding.look.fewer": "Réduire",
   "onboarding.look.language": "Langue : %{name}",
-  "settings.about.reopen_onboarding": "Rouvrir le guide de démarrage"
+  "settings.about.reopen_onboarding": "Rouvrir le guide de démarrage",
+  "session.blocked.title": "Cette session est déjà en cours dans un autre terminal",
+  "session.blocked.detail": "Processus PID %{pid}, dossier %{cwd}. Une session ne peut pas être ouverte deux fois en même temps ; pour l'ouvrir dans makit, terminez ce processus (kill %{pid}) ou retrouvez le terminal qui l'exécute.\n\nCommande de reprise :\n%{cmd}",
+  "session.blocked.copy_pid": "Copier le PID",
+  "session.blocked.copy_cmd": "Copier la commande de reprise",
+  "session.blocked.close": "Fermer"
 }

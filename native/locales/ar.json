@@ -187,7 +187,6 @@
   "sidebar.tooltip.expand": "توسيع «%{label}»",
   "sidebar.tooltip.collapse": "طي «%{label}»",
   "sidebar.tooltip.new_session": "جلسة جديدة في %{name} (⌘ مع النقر لصدفة عادية)",
-  "sidebar.toast.already_running": "هذه الجلسة قيد التشغيل مسبقًا (PID %{pid}) في %{cwd} ولا يمكن تشغيلها مرتين",
   "sidebar.toast.archive_failed": "فشلت الأرشفة: %{error}",
   "sidebar.archive.confirm_detail": "هذه الجلسة قيد التشغيل (PID %{pid})؛ ستؤدي الأرشفة إلى إغلاق الطرفية وإنهاء عملياتها الفرعية.",
   "sidebar.menu.archive_selected": "أرشفة المحدد (%{n})",
@@ -514,5 +513,10 @@
   "onboarding.look.all": "كل الـ %{n}…",
   "onboarding.look.fewer": "عرض أقل",
   "onboarding.look.language": "اللغة: %{name}",
-  "settings.about.reopen_onboarding": "إعادة فتح دليل البدء"
+  "settings.about.reopen_onboarding": "إعادة فتح دليل البدء",
+  "session.blocked.title": "هذه الجلسة تعمل بالفعل في طرفية أخرى",
+  "session.blocked.detail": "العملية PID %{pid}، المجلد %{cwd}. لا يمكن فتح الجلسة نفسها مرتين في الوقت ذاته؛ لفتحها في makit أنهِ تلك العملية (kill %{pid}) أو ابحث عن الطرفية التي تشغّلها.\n\nأمر الاستئناف:\n%{cmd}",
+  "session.blocked.copy_pid": "نسخ PID",
+  "session.blocked.copy_cmd": "نسخ أمر الاستئناف",
+  "session.blocked.close": "إغلاق"
 }

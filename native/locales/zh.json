@@ -187,7 +187,6 @@
   "sidebar.tooltip.expand": "展开「%{label}」",
   "sidebar.tooltip.collapse": "折叠「%{label}」",
   "sidebar.tooltip.new_session": "在 %{name} 新建 session（⌘点击新建 shell）",
-  "sidebar.toast.already_running": "该 session 正在运行中（PID %{pid}，目录 %{cwd}），不能重复启动",
   "sidebar.toast.archive_failed": "归档失败: %{error}",
   "sidebar.archive.confirm_detail": "该 session 正在运行中（PID %{pid}），归档将关闭终端并杀死子进程。",
   "sidebar.menu.archive_selected": "归档所选（%{n}）",
@@ -514,5 +513,10 @@
   "onboarding.look.all": "全部 %{n} 套…",
   "onboarding.look.fewer": "收起",
   "onboarding.look.language": "语言：%{name}",
-  "settings.about.reopen_onboarding": "重新打开新手引导"
+  "settings.about.reopen_onboarding": "重新打开新手引导",
+  "session.blocked.title": "这个会话已在别的终端里运行",
+  "session.blocked.detail": "进程 PID %{pid}，目录 %{cwd}。同一个会话不能同时开两次；要在 makit 里打开，先结束那个进程（kill %{pid}），或到运行它的终端里找到它。\n\n恢复命令：\n%{cmd}",
+  "session.blocked.copy_pid": "复制 PID",
+  "session.blocked.copy_cmd": "复制恢复命令",
+  "session.blocked.close": "关闭"
 }

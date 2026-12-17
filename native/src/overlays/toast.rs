@@ -6,8 +6,6 @@ pub const COPY_OK: u64 = 1400;
 pub const COPY_FAIL: u64 = 2000;
 /// 已定位 session
 pub const REVEALED: u64 = 1500;
-/// 「该 session 正在运行中（PID x），不能重复启动」
-pub const ALREADY_RUNNING: u64 = 3000;
 /// 恢复启动目录成功（显示 detail）
 pub const RECOVERED: u64 = 4000;
 /// 恢复后面板需要关掉重开
