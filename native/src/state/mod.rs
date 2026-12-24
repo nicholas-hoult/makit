@@ -1,27 +1,27 @@
-//! `AppState`：全应用共享的数据（GPUI 实体，挂成全局 `GlobalAppState`）。
+//! `AppState`: data shared across the whole app (a GPUI entity, installed as the global `GlobalAppState`).
 //!
-//! 装什么：会话列表（core watcher 回调 + 增量解析，替掉原型的 2s / 30s 轮询）、工作区模型、
-//! 持久化的偏好（置顶 / 侧栏选项 / 主题 / 通知记录 / 各开关，`NativeState`）。
-//! 不装什么：视图自己的临时状态（hover、滚动位置、终端实体……）留在各自的视图里。
+//! Holds: the session list (core watcher callbacks + incremental parsing, replacing the prototype's 2s / 30s polling), the workspace model,
+//! persisted prefs (pins / sidebar options / theme / notification log / switches, `NativeState`).
+//! Does not hold: views' own transient state (hover, scroll position, terminal entities...), which stays in each view.
 //!
-//! ## 怎么读
+//! ## Reading
 //! ```ignore
 //! let state = AppState::global(cx);            // Entity<AppState>
 //! let s = state.read(cx);
 //! s.sessions / s.workspace.state / s.prefs.pinned_sessions …
 //! ```
-//! 视图在 `new` 里 `cx.observe(&state, |_, _, cx| cx.notify()).detach()`，数据一变就重画；
-//! 要区分「什么变了」就 `cx.subscribe(&state, |this, _, ev: &AppEvent, cx| …)`。
+//! A view calls `cx.observe(&state, |_, _, cx| cx.notify()).detach()` in `new` and redraws whenever data changes;
+//! to tell "what changed", use `cx.subscribe(&state, |this, _, ev: &AppEvent, cx| …)`.
 //!
-//! ## 怎么写
+//! ## Writing
 //! ```ignore
 //! state.update(cx, |s, cx| {
-//!     s.workspace.split(&cid, Dir::V);   // 改工作区
-//!     s.workspace_changed(cx);           // → 通知 + 发 AppEvent::WorkspaceChanged + 防抖存盘
+//!     s.workspace.split(&cid, Dir::V);   // change the workspace
+//!     s.workspace_changed(cx);           // → notify + emit AppEvent::WorkspaceChanged + debounced save
 //! });
-//! state.update(cx, |s, cx| s.update_prefs(cx, |p| p.sidebar.collapsed ^= true)); // 改偏好 + 存盘
+//! state.update(cx, |s, cx| s.update_prefs(cx, |p| p.sidebar.collapsed ^= true)); // change prefs + save
 //! ```
-//! 改完**一定**调对应的 `*_changed` / `update_prefs`，否则不存盘、别的视图也不知道。
+//! After a change **always** call the matching `*_changed` / `update_prefs`, otherwise nothing is saved and other views don't know.
 
 pub mod binding;
 pub mod capacity;
@@ -39,18 +39,18 @@ use makit_core::SessionMeta;
 use crate::persist::{NativeState, Saver};
 use crate::workspace::model::{default_workspace, Workspace};
 
-/// AppState 发出的事件（`cx.subscribe` 收）。简单视图用 `cx.observe` 就够了。
+/// Events emitted by AppState (received via `cx.subscribe`). Simple views only need `cx.observe`.
 #[derive(Clone, Debug)]
 pub enum AppEvent {
-    /// 会话列表变了（全量 / 增量 / 运行状态）
+    /// The session list changed (full / incremental / running state)
     SessionsChanged,
-    /// 工作区树变了（开关标签、分屏、切焦点……）
+    /// The workspace tree changed (tab open/close, splits, focus switch...)
     WorkspaceChanged,
-    /// 持久化的偏好变了
+    /// Persisted prefs changed
     PrefsChanged,
 }
 
-/// 检测本机的 Claude Code / Codex，并把结果记进日志（出问题时能从日志里看到「当时检测到了什么」，#254）
+/// Detect Claude Code / Codex on this machine and log the result (so when something breaks the log shows "what was detected at the time", #254)
 fn detect_tools() -> makit_core::environment::ToolPresence {
     let t = makit_core::environment::detect();
     log::info!(
@@ -62,26 +62,26 @@ fn detect_tools() -> makit_core::environment::ToolPresence {
 }
 
 pub struct AppState {
-    /// 全部会话，按 mtime 降序（最近在前）。`loaded` 之前是空的
+    /// All sessions, by mtime descending (most recent first). Empty before `loaded`
     pub sessions: Vec<SessionMeta>,
     pub loaded: bool,
-    /// 本机有没有 Claude Code / Codex 的迹象（#197，没有会话时欢迎卡的提示用）。启动时测一次，会话列表变化时刷新
+    /// Whether this machine shows signs of Claude Code / Codex (#197, used by the welcome card hint when there are no sessions). Checked once at startup, refreshed when the session list changes
     pub tools: makit_core::environment::ToolPresence,
-    /// 工作区模型（纯逻辑，见 workspace/model.rs）。持久化时写进 `prefs.workspace`
+    /// Workspace model (pure logic, see workspace/model.rs). Written into `prefs.workspace` when persisting
     pub workspace: Workspace,
-    /// 其余持久化的偏好。**`prefs.workspace` 只在存盘时由 `workspace` 填**，平时别读它
+    /// The rest of the persisted prefs. **`prefs.workspace` is only filled from `workspace` when saving**, don't read it otherwise
     pub prefs: NativeState,
-    /// 正在归档写盘的会话（这期间增量结果不覆盖它，同 TS 版的 archivingRef）
+    /// Sessions being archived to disk (incremental results don't overwrite them meanwhile, same as archivingRef in the TS version)
     pub archiving: HashSet<String>,
-    /// 被容量上限的置换队列挑中休眠的会话（#D-2106，侧栏用来和"用户自己 #287 停止的"区分开）。不持久化、不去记"为什么"
-    /// 停的——只要这个会话又在跑了（不管是被这几条 resume 路径恢复、还是用户在别的终端自己 `claude -r` 起来的），
-    /// `sessions_changed` 就会把它从这个集合里摘掉，自愈，不依赖每条 resume 路径都记得清理
+    /// Sessions picked for hibernation by the capacity-limit eviction queue (#D-2106; the sidebar uses it to tell them from "stopped by the user, #287"). Not persisted, and "why"
+    /// it stopped isn't recorded -- as soon as the session runs again (whether resumed by one of these resume paths or started by the user with `claude -r` in another terminal),
+    /// `sessions_changed` removes it from this set: self-healing, without relying on every resume path remembering to clean up
     pub evicted_sessions: HashSet<String>,
     saver: Option<Saver>,
-    /// 上次读 `~/.claude/sessions/*.json` 绑标签的时间（running-changed 活跃时每 500ms 一发，2s 节流，同 Tauri）
+    /// Last time `~/.claude/sessions/*.json` was read to bind tabs (running-changed fires every 500ms while active; 2s throttle, same as Tauri)
     last_bind_attempt: Option<std::time::Instant>,
-    /// 最近一次扫描会话失败的原因（同 Tauri App.tsx 的 error 状态，Root 画一条「加载失败」横幅）。
-    /// 失败时不清空已有的 sessions——不能拿一次扫描失败把用户已经看到的会话列表清没
+    /// Reason the latest session scan failed (same as the error state in Tauri App.tsx; Root draws a "load failed" banner).
+    /// Existing sessions are not cleared on failure -- one failed scan must not wipe the session list the user already sees
     pub load_error: Option<String>,
 }
 
@@ -91,7 +91,7 @@ pub struct GlobalAppState(pub Entity<AppState>);
 impl Global for GlobalAppState {}
 
 impl AppState {
-    /// 建实体并挂成全局；启动全量扫描和目录监听。`saver` 为 None 时不写盘（测试用）
+    /// Create the entity and install it as a global; start the full scan and directory watching. With `saver` None nothing is written to disk (for tests)
     pub fn init(mut prefs: NativeState, saver: Option<Saver>, cx: &mut App) -> Entity<Self> {
         let first_launch = prefs.workspace.is_none();
         let mut workspace = Workspace::new(prefs.workspace.take().unwrap_or_else(default_workspace));
@@ -123,8 +123,8 @@ impl AppState {
         cx.global::<GlobalAppState>().0.clone()
     }
 
-    /// 启动时全量扫一次，之后靠 watcher 增量：RunningChanged → 运行状态合并；
-    /// SessionsChanged(路径) → 只解析这几个文件（再做 800ms 尾部合并，同 TS 版）。
+    /// One full scan at startup, then incremental via the watcher: RunningChanged → merge running state;
+    /// SessionsChanged(paths) → parse only those files (with an 800ms trailing coalesce, same as the TS version).
     fn start_session_feed(&mut self, cx: &mut Context<Self>) {
         self.refresh(cx);
         let (tx, mut rx) = unbounded::<WatchEvent>();
@@ -141,8 +141,8 @@ impl AppState {
                 };
                 let first_is_file = matches!(first, WatchEvent::SessionsChanged(_));
                 absorb(first);
-                // 尾部合并只给 jsonl 那条路（每次都要解析文件，标题同步不在乎这点延迟）；
-                // 运行状态收到就处理，同 Tauri（running-changed 立即 list_running_sessions）
+                // Trailing coalesce is only for the jsonl path (each time parses files; title sync doesn't mind the delay);
+                // running state is handled on arrival, same as Tauri (running-changed immediately calls list_running_sessions)
                 if first_is_file {
                     cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
                 }
@@ -172,10 +172,10 @@ impl AppState {
                         Ok(list) => {
                             s.load_error = None;
                             s.apply_updated(list, cx);
-                            // codex 不写 ~/.claude/sessions，运行状态那条路触发不了绑定；它的会话文件一变就试一次（有 2 秒节流）
+                            // codex doesn't write ~/.claude/sessions, so the running-state path can't trigger binding; try once whenever its session file changes (2s throttle)
                             s.bind_pending_tabs(false, cx);
                         }
-                        // 增量解析失败：不动现有列表，只记下原因，等下一次成功的扫描自然清掉
+                        // Incremental parse failed: leave the current list alone, just record the reason; the next successful scan clears it
                         Err(e) => s.load_error = Some(e),
                     });
                     if ok.is_err() {
@@ -186,10 +186,10 @@ impl AppState {
         })
         .detach();
 
-        // 存活巡检：进程被 kill / 崩溃 / 终端被关时不会有任何文件事件（`sessions/<pid>.json` 没人删），
-        // 靠监听永远等不到「已停止」。有会话在跑时每 3 秒重读一次运行状态（读的都是几十字节的小文件，
-        // 死进程会被 `list_running_sessions` 过滤掉），没有在跑的会话就什么都不做。
-        // codex 不写任何文件，它的启动 / 退出也只能靠这一轮发现：列表里有 codex 会话就一直巡（#288，见 `needs_running_patrol`）
+        // Liveness patrol: a killed / crashed process or a closed terminal produces no file events (nobody deletes `sessions/<pid>.json`),
+        // so watching alone never sees "stopped". While any session runs, reread the running state every 3s (all tiny files of a few dozen bytes;
+        // dead processes are filtered out by `list_running_sessions`); with no running session, do nothing.
+        // codex writes no files, so its start / exit can only be found by this patrol: keep patrolling while the list has a codex session (#288, see `needs_running_patrol`)
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
             let any_running = match this.update(cx, |s, _| sessions::needs_running_patrol(&s.sessions)) {
@@ -207,7 +207,7 @@ impl AppState {
         .detach();
     }
 
-    /// 全量重扫（启动、⌘R）
+    /// Full rescan (startup, ⌘R)
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let t = std::time::Instant::now();
@@ -235,7 +235,7 @@ impl AppState {
 
     fn apply_running(&mut self, list: Vec<makit_core::RunningMeta>, cx: &mut Context<Self>) {
         let archiving = self.archiving.clone();
-        // 已归档的不合并运行状态（同 Tauri mergeRunning 的 `s.archived || archivingRef`）
+        // Archived sessions don't merge running state (same as `s.archived || archivingRef` in Tauri mergeRunning)
         if sessions::merge_running(&mut self.sessions, &list, |s| s.archived || archiving.contains(&s.session_id)) {
             self.sessions_changed(cx);
         }
@@ -273,14 +273,14 @@ impl AppState {
         });
     }
 
-    // ---- 改完之后的出口 ----
+    // ---- Exits to call after a change ----
 
     pub fn sessions_changed(&mut self, cx: &mut Context<Self>) {
-        // 只在还没有会话时刷新检测（有会话就不会显示提示；几次 stat，很便宜）
+        // Refresh detection only while there are no sessions (with sessions the hint isn't shown; a few stats, cheap)
         if self.sessions.is_empty() {
             self.tools = detect_tools();
         }
-        // 自愈：不管是哪条路径让它又跑起来了，都不该再顶着"休眠"的标记（#D-2106）
+        // Self-heal: whichever path got it running again, it should no longer carry the "hibernated" mark (#D-2106)
         if !self.evicted_sessions.is_empty() {
             let sessions = &self.sessions;
             self.evicted_sessions.retain(|id| sessions.iter().find(|m| &m.session_id == id).is_none_or(|m| !m.running));
@@ -290,7 +290,7 @@ impl AppState {
         self.bind_running_tabs(cx);
     }
 
-    /// 运行中会话的 `pty_id` 等于某个未绑定标签的 id → 绑上（同 Tauri App.tsx 的 `[sessions]` effect）
+    /// A running session's `pty_id` equals an unbound tab's id → bind it (same as the `[sessions]` effect in Tauri App.tsx)
     fn bind_running_tabs(&mut self, cx: &mut Context<Self>) {
         let pending = binding::pending_tabs(&self.workspace.state.root);
         if pending.is_empty() {
@@ -309,8 +309,8 @@ impl AppState {
         self.workspace_changed(cx);
     }
 
-    /// 还没发第一条消息（jsonl 不存在、不在会话列表里）的 claude：读 `~/.claude/sessions/<pid>.json`
-    /// （core `resolve_pty_bindings`，同 Tauri `tryBindPtyTabs`）。没有待绑定标签就什么都不做；2s 节流，`force` 跳过节流
+    /// For claude that hasn't sent its first message yet (no jsonl, not in the session list): read `~/.claude/sessions/<pid>.json`
+    /// (core `resolve_pty_bindings`, same as Tauri `tryBindPtyTabs`). Does nothing without tabs waiting to bind; 2s throttle, `force` skips it
     pub fn bind_pending_tabs(&mut self, force: bool, cx: &mut Context<Self>) {
         let pending = binding::pending_tabs(&self.workspace.state.root);
         if pending.is_empty() {
@@ -323,7 +323,7 @@ impl AppState {
         self.last_bind_attempt = Some(now);
         let ids: Vec<String> = pending.iter().map(|p| p.tab_id.clone()).collect();
         cx.spawn(async move |this, cx| {
-            // claude 靠 ~/.claude/sessions/<pid>.json；codex 靠进程环境里的 MAKIT_PTY_ID + 它开着的 rollout 文件
+            // claude relies on ~/.claude/sessions/<pid>.json; codex on MAKIT_PTY_ID in the process environment + the rollout file it has open
             let bindings = cx
                 .background_executor()
                 .spawn(async move {
@@ -337,7 +337,7 @@ impl AppState {
                 return;
             }
             let _ = this.update(cx, |s, cx| {
-                // 等后台跑完的这段时间里标签可能已经被别的路径绑上 / 关掉：以现在的工作区为准
+                // While the background job ran, the tab may have been bound / closed by another path: go by the current workspace
                 let still = binding::pending_tabs(&s.workspace.state.root);
                 let mut changed = false;
                 for b in bindings {
@@ -373,7 +373,7 @@ impl AppState {
         self.save();
     }
 
-    /// 当前全部持久化内容（工作区 + 偏好）
+    /// All current persisted content (workspace + prefs)
     pub fn snapshot(&self) -> NativeState {
         let mut s = self.prefs.clone();
         s.workspace = Some(self.workspace.state.clone());
@@ -386,7 +386,7 @@ impl AppState {
         }
     }
 
-    /// 退出前调：立刻把防抖中的状态写掉
+    /// Call before quitting: flush debounced state immediately
     pub fn flush(&self) {
         if let Some(saver) = &self.saver {
             saver.save(self.snapshot());

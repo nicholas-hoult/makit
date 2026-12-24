@@ -1,7 +1,7 @@
-//! 设置面板 ⌘,（照 App.tsx:2424-2686 + App.css `.settings-*`）。Esc 能关（#224：Tauri 版不能）。
+//! Settings panel ⌘, (after App.tsx:2424-2686 + App.css `.settings-*`). Esc closes it (#224: the Tauri version couldn't).
 //!
-//! 不迁的：「列表显示 → 顶部需要操作区域」开关（`makit-show-attention`，没有任何地方读，#224 死开关）。
-//! 系统通知的授权状态 / 请求授权 / 测试通知归 E 通知包：它调 `set_notify_hooks` 接进来，没接之前显示「读取中…」。
+//! Not ported: the 「列表显示 → 顶部需要操作区域」 (List display → top action area) switch (`makit-show-attention`, read nowhere, #224 dead switch).
+//! Notification auth status / request auth / test notification belong to the E notifications package: it plugs in via `set_notify_hooks`; until then 「读取中…」 (Loading...) shows.
 
 use crate::{tr, ts};
 use std::path::PathBuf;
@@ -25,12 +25,12 @@ use crate::state::AppState;
 use crate::theme::derive::{is_light, ThemeSource};
 use crate::theme::{builtin::builtin_themes, itermcolors::import_itermcolors, ActiveTheme, Theme};
 
-// ---------- 纯逻辑 ----------
+// ---------- Pure logic ----------
 
-// pane 落点图标套的数据在 `workspace::flash`（闪牌也用它），这里只引用，不再留第二份
+// The pane landing-icon set data lives in `workspace::flash` (the flash badge uses it too); only referenced here, no second copy
 use crate::workspace::flash::{pane_icons_for, PANE_ICON_SETS};
 
-/// 导入的主题按 id 同名覆盖（位置不变），新的追加在后
+/// Imported themes with the same id overwrite in place (position unchanged); new ones are appended
 pub fn upsert_imported(list: &[ThemeSource], t: ThemeSource) -> Vec<ThemeSource> {
     let mut out = list.to_vec();
     match out.iter_mut().find(|x| x.id == t.id) {
@@ -40,7 +40,7 @@ pub fn upsert_imported(list: &[ThemeSource], t: ThemeSource) -> Vec<ThemeSource>
     out
 }
 
-/// 主题菜单里的显示顺序：深色内置 → 浅色内置 → 导入（和 `open_theme_menu` 一致）
+/// Display order in the theme menu: built-in dark → built-in light → imported (matches `open_theme_menu`)
 pub fn theme_menu_order(imported: &[ThemeSource]) -> Vec<String> {
     let builtin = builtin_themes();
     let dark = builtin.iter().filter(|t| !is_light(&t.bg));
@@ -48,7 +48,7 @@ pub fn theme_menu_order(imported: &[ThemeSource]) -> Vec<String> {
     dark.chain(light).chain(imported.iter()).map(|t| t.id.clone()).collect()
 }
 
-/// 删掉导入的 `deleted` 后该用哪个主题：删的正是当前主题 → 菜单里它上面那一个（排第一就用下面那个）；删的不是当前 → 保持当前
+/// Which theme to use after deleting the imported `deleted`: it was the current theme → the one above it in the menu (the one below if it was first); otherwise → keep current
 pub fn theme_after_delete(order: &[String], current: &str, deleted: &str) -> String {
     if current != deleted {
         return current.to_string();
@@ -58,31 +58,31 @@ pub fn theme_after_delete(order: &[String], current: &str, deleted: &str) -> Str
     neighbour.cloned().unwrap_or_else(|| builtin_themes().remove(0).id)
 }
 
-/// 找主题、下载 `.itermcolors` 的网站（iTerm2-Color-Schemes 的官方继任站）。批量下载用它的 GitHub 仓库
+/// Site for finding themes and downloading `.itermcolors` (the official successor site of iTerm2-Color-Schemes). Use its GitHub repo for bulk downloads
 pub const THEME_SITE: &str = "https://terminalthemes.com/";
 
-/// 主题下拉列表最宽多少（选择框更宽时也不跟着撑满）
+/// Maximum width of the theme dropdown (doesn't stretch even when the select box is wider)
 const THEME_MENU_MAX_W: f32 = 560.0;
 
-/// 删掉导入的主题 `deleted` 之后要不要切换主题（#256 A6）：只有**主动选了它、而且它正是当前主题**才要切到菜单里它上面那个；
-/// 没主动选过（跟随系统）时存着的 id 不是实际在用的，删别的主题也不该让自动模式变成固定
+/// Whether to switch themes after deleting the imported theme `deleted` (#256 A6): only if it was **explicitly chosen and is the current theme** switch to the one above it in the menu;
+/// when never chosen (following the system) the stored id isn't what's actually in use, and deleting another theme must not turn auto mode into a fixed one
 pub fn switch_after_delete(order: &[String], chosen: bool, current: &str, deleted: &str) -> Option<String> {
     (chosen && current == deleted).then(|| theme_after_delete(order, current, deleted))
 }
 
 pub const HOVER_MODES: [(&str, &str); 3] = [("always", "settings.hover.always"), ("cmd", "settings.hover.cmd"), ("off", "settings.hover.off")];
 
-/// 会话资源上限的置换策略菜单项（id 和存盘字符串一致，见 `capacity::policy_from_str`）
+/// Menu items for the session resource cap eviction policy (ids match the saved strings, see `capacity::policy_from_str`)
 pub const CAPACITY_POLICIES: [(&str, &str); 3] = [("auto", "settings.capacity.policy.auto"), ("ask", "settings.capacity.policy.ask"), ("off", "settings.capacity.policy.off")];
 
-// ---------- 通知包的接口 ----------
+// ---------- Notifications package interface ----------
 
-/// E 通知包提供的系统通知能力。`permission`：Some(true) 已允许 / Some(false) 未允许 / None 读取中
+/// System notification capability provided by the E notifications package. `permission`: Some(true) allowed / Some(false) not allowed / None loading
 #[derive(Clone)]
 pub struct NotifyHooks {
     pub permission: Rc<dyn Fn(&App) -> Option<bool>>,
     pub request_permission: Rc<dyn Fn(&mut Window, &mut App)>,
-    /// 发一条测试横幅；未授权时由实现方自己弹 warning 对话框
+    /// Send a test banner; when not authorized the implementer shows its own warning dialog
     pub send_test: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
@@ -92,7 +92,7 @@ pub fn set_notify_hooks(h: NotifyHooks, cx: &mut App) {
     cx.set_global(h);
 }
 
-// ---------- 视图 ----------
+// ---------- View ----------
 
 pub enum SettingsEvent {
     Close,
@@ -103,16 +103,16 @@ pub struct SettingsView {
     focus: FocusHandle,
     scroll: gpui::ScrollHandle,
     scrollbar: Entity<crate::scrollbar::Scrollbar>,
-    /// 主题选择框这一帧在窗口里的位置（`on_children_prepainted` 写入），下拉列表贴着它展开
+    /// The theme select box's position in the window this frame (written by `on_children_prepainted`); the dropdown opens against it
     theme_select: Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
-    /// 环境检查（#283）：None = 还没跑过
+    /// Environment check (#283): None = not run yet
     doctor: Option<Vec<makit_core::doctor::Check>>,
     doctor_running: bool,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
 
-/// 系统对话框（NSAlert）提示一句话
+/// Show a one-line message in a system dialog (NSAlert)
 fn message(window: &mut Window, cx: &mut App, level: PromptLevel, title: &str, detail: &str) {
     let _ = window.prompt(level, title, Some(detail), &[PromptButton::ok(tr!("common.ok"))], cx);
 }
@@ -135,7 +135,7 @@ impl SettingsView {
         state.update(cx, |s, cx| {
             s.update_prefs(cx, |p| {
                 p.theme.id = id;
-                p.theme.chosen = true; // 主动选了主题：不再跟系统外观（#256 A6）
+                p.theme.chosen = true; // theme explicitly chosen: stop following system appearance (#256 A6)
                 if let Some(v) = imported {
                     p.theme.imported = v;
                 }
@@ -144,7 +144,7 @@ impl SettingsView {
         crate::theme::auto::refresh(state, cx);
     }
 
-    /// 「跟随系统」：把「主动选过」清掉，主题回到按系统外观自动选（#256 A6）
+    /// 「跟随系统」 (Follow system): clear "explicitly chosen", so the theme goes back to auto-picking by system appearance (#256 A6)
     pub(crate) fn follow_system(state: &Entity<AppState>, cx: &mut App) {
         state.update(cx, |s, cx| s.update_prefs(cx, |p| p.theme.chosen = false));
         crate::theme::auto::refresh(state, cx);
@@ -152,7 +152,7 @@ impl SettingsView {
 
     fn open_theme_menu(&mut self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.clone();
-        // 贴着选择框展开：左边对齐、紧挨下方、宽度和选择框一致（最宽 THEME_MENU_MAX_W）；拿不到位置才退回鼠标点的地方
+        // Open against the select box: left-aligned, right below it, same width (at most THEME_MENU_MAX_W); fall back to the mouse position only without bounds
         let (pos, min_w) = match self.theme_select.get() {
             // `b` is the select box's real on-screen bounds; `pos` stays in that same real-pixel space (plus a
             // scaled gap), but `min_w` feeds into render_menu's own menu_width(...).max(min_w) -- which the caller
@@ -187,7 +187,7 @@ impl SettingsView {
         });
     }
 
-    /// 选文件 → 解析 → 同名覆盖存下 → 立即切过去；失败弹系统错误框「导入失败」
+    /// Pick a file → parse → save, overwriting by id → switch to it right away; on failure show a system error dialog 「导入失败」 (Import failed)
     fn import_itermcolors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("settings.theme.import").into()) });
         let (state, handle) = (self.state.clone(), window.window_handle());
@@ -207,7 +207,7 @@ impl SettingsView {
         .detach();
     }
 
-    /// 删掉一个导入的主题；删的正是主动选中的当前主题就换成菜单里它上面的那一个（`switch_after_delete`），否则只是从列表里去掉
+    /// Delete an imported theme; if it is the explicitly chosen current theme, switch to the one above it in the menu (`switch_after_delete`), otherwise just drop it from the list
     fn delete_imported_theme(state: &Entity<AppState>, id: &str, cx: &mut App) {
         let p = state.read(cx).prefs.theme.clone();
         let next = switch_after_delete(&theme_menu_order(&p.imported), p.chosen, &p.id, id);
@@ -275,7 +275,7 @@ impl SettingsView {
         });
     }
 
-    /// 后台跑环境检查（要问登录 shell、跑几个 `--version`，几秒），跑完刷新结果
+    /// Run the environment check in the background (asks the login shell and runs a few `--version`, takes seconds), refresh results when done
     fn run_doctor(&mut self, cx: &mut Context<Self>) {
         if self.doctor_running {
             return;
@@ -343,8 +343,8 @@ fn language_matches(stored: &str, pref: &str) -> bool {
     }
 }
 
-/// 一个数字设置的「－ 值 ＋」行（会话上限的三个阈值）：标签靠左，步进控件靠右，和别的设置行（toggle/select_box）
-/// 一样占一整行
+/// A "− value +" row for a numeric setting (the three session cap thresholds): label on the left, stepper on the right, taking a full row
+/// like the other setting rows (toggle/select_box)
 fn stepper_row(theme: &Theme, label: &str, dec: gpui::Stateful<gpui::Div>, value: String, inc: gpui::Stateful<gpui::Div>) -> gpui::Div {
     div()
         .flex()
@@ -364,7 +364,7 @@ fn stepper_row(theme: &Theme, label: &str, dec: gpui::Stateful<gpui::Div>, value
 }
 
 fn select_box(theme: &Theme, id: &'static str, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
-    // `.settings-select`：--bg 底、--border 边、6px 8px、12px
+    // `.settings-select`: --bg background, --border border, 6px 8px, 12px
     div()
         .id(id)
         .w_full()
@@ -384,7 +384,7 @@ fn select_box(theme: &Theme, id: &'static str, label: impl Into<SharedString>) -
         .child(div().text_color(theme.fg_subtle).child("▾"))
 }
 
-/// 环境检查结果：每项一行，左边是分级标记，右边标题 / 详情 / 手动修复建议
+/// Environment check results: one row per item, severity mark on the left, title / details / manual fix hint on the right
 fn doctor_results(theme: &Theme, checks: &[makit_core::doctor::Check]) -> gpui::Div {
     use makit_core::doctor::Level;
     div().mt(px(10.0)).flex().flex_col().gap(px(8.0)).children(checks.iter().map(|c| {
@@ -542,7 +542,7 @@ impl Render for SettingsView {
                             ),
                     )
                     .child(
-                        // 滚动条是滚动容器的同级、绝对定位（见 scrollbar.rs 文件头）
+                        // The scrollbar is a sibling of the scroll container, absolutely positioned (see the scrollbar.rs header)
                         div()
                             .relative()
                             .flex()
@@ -565,7 +565,7 @@ impl Render for SettingsView {
                                     .child(select_box(&theme, "language-select", language_label(&prefs.language)).on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.open_language_menu(ev, window, cx))))
                                     .child(hint(&tr!("settings.language.hint"))),
                             )
-                            // 外观主题
+                            // Appearance theme
                             .child(
                                 section()
                                     .child(label(&tr!("settings.theme.title")))
@@ -600,7 +600,7 @@ impl Render for SettingsView {
                                     )
                                     .child(hint(&tr!("settings.theme.hint"))),
                             )
-                            // pane 落点图标
+                            // Pane landing icons
                             .child(
                                 section()
                                     .child(label(&tr!("settings.icons.title")))
@@ -629,7 +629,7 @@ impl Render for SettingsView {
                                     })
                                     .child(hint(&tr!("settings.icons.hint"))),
                             )
-                            // 系统通知
+                            // System notifications
                             .child(
                                 section()
                                     .child(label(&tr!("settings.notify.title")))
@@ -641,7 +641,7 @@ impl Render for SettingsView {
                                             .child(toggle("n-system", prefs.notify.system, tr!("settings.notify.enable")).on_click(set_notify(|n| n.system = !n.system)))
                                             .child(toggle("n-approval", prefs.notify.approval, tr!("settings.notify.approval")).on_click(set_notify(|n| n.approval = !n.approval)))
                                             .child(toggle("n-user", prefs.notify.user, tr!("settings.notify.user")).on_click(set_notify(|n| n.user = !n.user)))
-                                            // #215 新增的两项（Tauri 版没有）：不给开关的话「已完成」横幅和提示音就关不掉
+                                            // Two items added in #215 (not in the Tauri version): without switches the 「已完成」 (Done) banner and sound can't be turned off
                                             .child(toggle("n-completed", prefs.notify.completed, tr!("settings.notify.completed")).on_click(set_notify(|n| n.completed = !n.completed)))
                                             .child(toggle("n-sound", prefs.notify.sound, tr!("settings.notify.sound")).on_click(set_notify(|n| n.sound = !n.sound))),
                                     )
@@ -686,7 +686,7 @@ impl Render for SettingsView {
                                     .child(action_btn(&theme, "install-hook", tr!("settings.hook.install")).mt(px(8.0)).on_click(cx.listener(|this, _, window, cx| this.install_hook(window, cx))))
                                     .child(hint(&tr!("settings.hook.hint"))),
                             )
-                            // 诊断（#254）：出问题时把日志目录和诊断信息交出去
+                            // Diagnostics (#254): hand over the log directory and diagnostic info when something goes wrong
                             .child(
                                 section()
                                     .child(label(&tr!("settings.diagnostics.title")))
@@ -706,7 +706,7 @@ impl Render for SettingsView {
                                             })),
                                     )
                                     .child(hint(&tr!("settings.diagnostics.hint")))
-                                    // 环境检查（#283）
+                                    // Environment check (#283)
                                     .child(
                                         div()
                                             .mt(px(10.0))
@@ -739,7 +739,7 @@ impl Render for SettingsView {
                                     ))
                                     .child(hint(&tr!("settings.update.hint"))),
                             )
-                            // 关于（#199）：提 issue 时要报版本号
+                            // About (#199): bug reports need the version number
                             .child(
                                 section()
                                     .child(label(&tr!("settings.about.title")))
@@ -752,14 +752,14 @@ impl Render for SettingsView {
                                             .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.onboarding_done = false)))),
                                     ),
                             )
-                            // 对话视图（#231）
+                            // Conversation view (#231)
                             .child(
                                 section()
                                     .child(label(&tr!("settings.reflow.title")))
                                     .child(toggle("reflow-view", prefs.reflow_view, tr!("settings.reflow.toggle")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.reflow_view = !p.reflow_view)))))
                                     .child(hint(&tr!("settings.reflow.hint"))),
                             )
-                            // 本机会话接口（#299）
+                            // Local session API (#299)
                             .child(
                                 section()
                                     .child(label(&tr!("settings.link.title")))
@@ -789,7 +789,7 @@ impl Render for SettingsView {
                                         div().id("session-note-status").text_size(px(11.0)).text_color(color).mt(px(6.0)).child(text)
                                     }),
                             )
-                            // 会话资源上限 + 置换策略（#316/#D-2090）
+                            // Session resource cap + eviction policy (#316/#D-2090)
                             .child({
                                 let cap = prefs.capacity.clone();
                                 let (min_a, max_a, step_a) = capacity::MAX_ACTIVE_RANGE;
@@ -830,14 +830,14 @@ impl Render for SettingsView {
                                     .child(div().mt(px(10.0)).child(select_box(&theme, "capacity-policy-select", policy_name).on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.open_capacity_policy_menu(ev, window, cx)))))
                                     .child(hint(&tr!("settings.capacity.hint")))
                             })
-                            // Hover 详情卡片
+                            // Hover detail card
                             .child(
                                 section()
                                     .child(label(&tr!("settings.hover.title")))
                                     .child(select_box(&theme, "hover-select", hover_name).on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.open_hover_menu(ev, window, cx))))
                                     .child(hint(&tr!("settings.hover.hint"))),
                             )
-                            // 快捷键（读唯一的快捷键表）
+                            // Shortcuts (read from the single keymap)
                             .child(section().child(label(&tr!("settings.shortcuts.title"))).child(shortcut_head).children(shortcut_groups_el))
                             )
                             .child(self.scrollbar.clone()),
@@ -874,7 +874,7 @@ mod tests {
         ThemeSource { id: id.into(), name: id.into(), bg: "#000000".into(), fg: "#ffffff".into(), ansi: vec![], selection: None }
     }
 
-    /// 为什么要测：删掉正在用的导入主题后，错了在界面上就是回到一个莫名其妙的主题（以前总是回到第一个深色），或者指向已被删掉的 id 导致配色错乱
+    /// Why test: after deleting the imported theme in use, a bug shows up as falling back to some random theme (it used to always go to the first dark one), or pointing at a deleted id and garbling colors
     #[test]
     fn deleting_current_imported_theme_falls_back_to_the_one_above() {
         let list = [imported("imported:a"), imported("imported:b"), imported("imported:c")];
@@ -895,7 +895,7 @@ mod tests {
         assert_eq!(theme_after_delete(&order, "imported:a", "imported:b"), "imported:a");
     }
 
-    /// 为什么要测：跟随系统时删一个导入的主题，如果被当成「选了新主题」，自动模式就悄悄变成固定了
+    /// Why test: deleting an imported theme while following the system, if treated as "chose a new theme", silently turns auto mode into a fixed one
     #[test]
     fn deleting_a_theme_only_switches_when_the_current_chosen_one_goes() {
         let order = theme_menu_order(&[imported("imported:a"), imported("imported:b")]);

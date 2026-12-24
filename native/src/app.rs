@@ -1,11 +1,11 @@
-//! 启动流程 + 根视图。
+//! Startup flow + root view.
 //!
-//! 启动：读持久化（首启从 WebKit localStorage 导入）→ 装 Theme 全局 → 建 AppState 全局 →
-//! 绑整张快捷键表 → 开窗口，根视图 = 侧栏 + 工作区。
+//! Startup: load persisted state (first run imports from WebKit localStorage) → install the Theme global → create the AppState global →
+//! bind the whole keymap → open the window; root view = sidebar + workspace.
 //!
-//! 根视图是全局 action 的落脚点：焦点在哪都能收到（GPUI 沿焦点链冒泡到根）。
-//! 工作区 action 转发给 `WorkspaceView`；还没实现的 action 挂占位（打一行日志，写明归哪个包）——
-//! 各包实现时删掉对应占位，在自己的视图上 `.on_action`。
+//! The root view is where global actions land: they arrive wherever focus is (GPUI bubbles along the focus chain up to the root).
+//! Workspace actions are forwarded to `WorkspaceView`; actions not implemented yet get a placeholder (logs one line naming the owning package) --
+//! each package deletes its placeholder when it implements the action, and does `.on_action` on its own view.
 
 use crate::ts;
 use std::time::Duration;
@@ -28,19 +28,19 @@ pub struct Root {
     state: Entity<AppState>,
     sidebar: Entity<SidebarView>,
     workspace: Entity<WorkspaceView>,
-    /// D 浮层：铺满窗口的最上层（右键菜单、toast、⌘K、设置……）
+    /// D overlays: the topmost layer covering the whole window (context menus, toasts, ⌘K, settings...)
     overlays: Entity<OverlayHost>,
     /// First-run quick setup card (#356): painted only while `prefs.onboarding_done` is false
     onboarding: Entity<crate::onboarding::OnboardingCard>,
-    /// 兜底焦点：窗口里什么都没聚焦时（空工作区、浮层刚关掉）键盘事件的派发路径只有根节点，
-    /// 挂在根 div 上的全局 action（⌘K、⌘T……）收不到。给根 div 一个焦点、没人聚焦时落到它上
+    /// Fallback focus: when nothing in the window is focused (empty workspace, overlay just closed) the key dispatch path is only the root node,
+    /// so global actions on the root div (⌘K, ⌘T...) never arrive. Give the root div a focus handle and fall back to it when nothing is focused
     focus: gpui::FocusHandle,
     first_frame_marked: bool,
     startup_reported: bool,
 }
 
 impl Root {
-    /// 工作区视图（自检 / 别的包要调工作区方法时用，比如 E 包从通知跳转后闪牌）
+    /// Workspace view (for self-tests / other packages calling workspace methods, e.g. package E flashing the badge after a notification jump)
     pub fn workspace_view(&self) -> Entity<WorkspaceView> {
         self.workspace.clone()
     }
@@ -51,12 +51,12 @@ impl Root {
         let overlays = OverlayHost::install(state.clone(), workspace.clone(), cx);
         let onboarding = cx.new(|cx| crate::onboarding::OnboardingCard::new(state.clone(), cx));
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
-        // B 侧栏：Esc 把焦点还给当前终端
+        // B sidebar: Esc hands focus back to the current terminal
         cx.subscribe(&sidebar, |this: &mut Self, _, ev: &SidebarEvent, cx| match ev {
             SidebarEvent::ReturnFocus => this.workspace.update(cx, |w, cx| w.refocus(cx)),
         })
         .detach();
-        // E 通知跳转：会话在某个标签里 → C 在那个 pane 上闪落点牌；不在 → B 在侧栏定位它（只定位，不打开）
+        // E notification jump: session is in a tab → C flashes the landing badge on that pane; otherwise → B locates it in the sidebar (locate only, don't open)
         cx.subscribe(&crate::notify::Notifier::global(cx), |this: &mut Self, _, ev: &crate::notify::NotifyEvent, cx| match ev {
             crate::notify::NotifyEvent::FlashPane { container_id } => {
                 this.workspace.update(cx, |w, cx| w.flash_container(container_id, cx));
@@ -74,7 +74,7 @@ impl Root {
 }
 
 impl Root {
-    /// 自检用（selftest.rs 的 sidebar 模式）
+    /// For self-tests (sidebar mode in selftest.rs)
     pub fn sidebar(&self) -> Entity<SidebarView> {
         self.sidebar.clone()
     }
@@ -112,13 +112,13 @@ impl Render for Root {
             .bg(theme.bg)
             .text_color(theme.fg)
             .font_family(".SystemUIFont")
-            // ---- F0 已实现 ----
+            // ---- F0 implemented ----
             .on_action(|_: &app_act::Quit, _, cx| cx.quit())
             .on_action({
                 let state = state.clone();
                 move |_: &app_act::Refresh, _, cx| state.update(cx, |s, cx| s.refresh(cx))
             })
-            // ---- E 通知 ----
+            // ---- E notifications ----
             .on_action(|_: &notify_act::ToggleNotificationCenter, window, cx| {
                 crate::notify::Notifier::global(cx).update(cx, |n, cx| n.toggle(window, cx))
             })
@@ -126,7 +126,7 @@ impl Render for Root {
                 let state = state.clone();
                 move |_: &app_act::ToggleSidebar, _, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.sidebar.collapsed = !p.sidebar.collapsed))
             })
-            // ---- A 终端字号：全局键。焦点在终端里时终端自己先处理；焦点在侧栏 / 面板 / 空工作区时转给当前标签的终端（同 Tauri）----
+            // ---- A terminal font size: global keys. A focused terminal handles it first; from sidebar / panel / empty workspace, forward to the current tab's terminal (as Tauri) ----
             .on_action({
                 let ws = self.workspace.clone();
                 move |_: &term_act::FontIncrease, _, cx| zoom_active(&ws, crate::terminal::zoom::Zoom::In, cx)
@@ -139,7 +139,7 @@ impl Render for Root {
                 let ws = self.workspace.clone();
                 move |_: &term_act::FontReset, _, cx| zoom_active(&ws, crate::terminal::zoom::Zoom::Reset, cx)
             })
-            // ---- 整体缩放（#277）：偏好变化会让侧栏等重新算尺寸 ----
+            // ---- Overall UI scale (#277): a prefs change makes the sidebar etc. recompute sizes ----
             .on_action({
                 let state = state.clone();
                 move |_: &app_act::UiScaleIn, _, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.ui_scale = crate::ui_scale::next(p.ui_scale, crate::ui_scale::Step::In)))
@@ -152,7 +152,7 @@ impl Render for Root {
                 let state = state.clone();
                 move |_: &app_act::UiScaleReset, _, cx| state.update(cx, |s, cx| s.update_prefs(cx, |p| p.ui_scale = crate::ui_scale::next(p.ui_scale, crate::ui_scale::Step::Reset)))
             })
-            // ---- D 浮层 ----
+            // ---- D overlays ----
             .on_action({
                 let host = self.overlays.clone();
                 move |_: &ov::TogglePalette, window, cx| host.update(cx, |o, cx| o.toggle_palette(window, cx))
@@ -165,7 +165,7 @@ impl Render for Root {
                 let host = self.overlays.clone();
                 move |_: &ov::OpenSettings, window, cx| host.update(cx, |o, cx| o.toggle_settings(window, cx))
             })
-            // ---- B 侧栏：先展开侧栏（折叠时侧栏不渲染，收不到 action），再转给侧栏 ----
+            // ---- B sidebar: expand the sidebar first (a collapsed sidebar isn't rendered and gets no actions), then forward to it ----
             .on_action({
                 let (state, sidebar) = (state.clone(), self.sidebar.clone());
                 move |_: &sb::FocusSearch, _, cx| {
@@ -187,12 +187,12 @@ impl Render for Root {
                     sidebar.update(cx, |s, cx| s.toggle_all_groups(cx));
                 }
             });
-        // A 终端：⌘= / ⌘- / ⌘0 由 TerminalView 自己处理（快捷键表里限定在 Terminal 上下文），不再挂占位
+        // A terminal: ⌘= / ⌘- / ⌘0 are handled by TerminalView itself (scoped to the Terminal context in the keymap), no placeholder any more
         let el = workspace::register_actions(el, self.workspace.clone(), cx);
-        // C 工作区：自绘标题栏在最上面一条（红绿灯 / 折叠按钮 / 标题），下面是侧栏 + 工作区
+        // C workspace: the custom-drawn title bar is the top strip (traffic lights / collapse button / title), below it sidebar + workspace
         let titlebar = workspace::titlebar::render_titlebar(&self.state, window, cx);
         el.flex_col()
-            // 会话扫描失败：不能吞掉，吞了界面上就是一片「什么都没有」（同 Tauri App.tsx 的 .error 横幅）
+            // Session scan failed: don't swallow it, or the UI just shows "nothing at all" (same as the .error banner in Tauri App.tsx)
             .when_some(load_error, |d, e| {
                 d.child(
                     div()
@@ -228,7 +228,7 @@ impl Render for Root {
             })
             // First-run quick setup card (#356): floats bottom-right, above the workspace, below menus and the notification drawer
             .when(onboarding_pending, |d| d.child(self.onboarding.clone()))
-            // E 通知：⌘I 抽屉 + 窗口闪一下（deferred 浮层）
+            // E notifications: ⌘I drawer + window flash (deferred overlay)
             .child(crate::notify::layer(window, cx))
             .child(self.overlays.clone())
     }
@@ -250,7 +250,7 @@ fn zoom_active(ws: &Entity<WorkspaceView>, z: crate::terminal::zoom::Zoom, cx: &
     }
 }
 
-/// D 的 ⌘F 搜索条 → A 当前终端的搜索引擎；搜索条贴当前 pane（C）的右上角
+/// D's ⌘F search bar → A's search engine for the current terminal; the bar sticks to the top-right of the current pane (C)
 fn wire_search(ws: Entity<WorkspaceView>, cx: &mut App) {
     use crate::overlays::search_bar::{set_hooks, SearchDir, SearchHooks};
     let (w1, w2, w3) = (ws.clone(), ws.clone(), ws);
@@ -275,7 +275,7 @@ fn wire_search(ws: Entity<WorkspaceView>, cx: &mut App) {
     );
 }
 
-/// E 通知 → D 设置页：授权状态、请求授权、测试通知
+/// E notifications → D settings page: authorization status, request authorization, test notification
 fn wire_notify_settings(cx: &mut App) {
     use crate::notify::{system::Permission, Notifier};
     crate::overlays::settings::set_notify_hooks(
@@ -288,7 +288,7 @@ fn wire_notify_settings(cx: &mut App) {
             request_permission: std::rc::Rc::new(|_, cx| Notifier::global(cx).read(cx).request_permission()),
             send_test: std::rc::Rc::new(|window, cx| {
                 if !Notifier::global(cx).read(cx).send_test(cx) {
-                    // Tauri 版：总开关关着 / 没授权时弹 warning，不静默
+                    // Tauri version: show a warning when the master switch is off / not authorized, don't stay silent
                     let _ = window.prompt(
                         gpui::PromptLevel::Warning,
                         &ts!("app.test_notify.none"),
@@ -303,15 +303,14 @@ fn wire_notify_settings(cx: &mut App) {
     );
 }
 
-/// 应用入口（main.rs 只调这个）
-/// 当前的显示器列表（主屏在最前）。`MAKIT_DISPLAY=1280x800` 可覆盖，dev 里不用真换屏
+/// Current display list (primary first). `MAKIT_DISPLAY=1280x800` overrides it, so dev doesn't need a real display change
 fn display_rects(cx: &App) -> Vec<crate::window_placement::Rect> {
     if let Some(v) = std::env::var("MAKIT_DISPLAY").ok().and_then(|v| crate::window_placement::parse_displays(&v)) {
         return v;
     }
     let primary = cx.primary_display().map(|d| d.id());
     let mut displays = cx.displays();
-    displays.sort_by_key(|d| Some(d.id()) != primary); // false 排前面：主屏第一
+    displays.sort_by_key(|d| Some(d.id()) != primary); // false sorts first: primary display first
     displays
         .iter()
         .map(|d| {
@@ -321,7 +320,7 @@ fn display_rects(cx: &App) -> Vec<crate::window_placement::Rect> {
         .collect()
 }
 
-/// 把窗口现在的位置和大小存进偏好（没变就不写）。全屏只存还原大小，不记全屏本身（TRD #256 §5.3）
+/// Save the window's current position and size into prefs (no write if unchanged). Fullscreen saves only the restore size, not fullscreen itself (TRD #256 §5.3)
 fn save_window(state: &Entity<AppState>, window: &Window, cx: &mut App) {
     let (b, maximized) = match window.window_bounds() {
         WindowBounds::Windowed(b) => (b, false),
@@ -396,6 +395,7 @@ fn activate_pid(_pid: u32) -> bool {
     false
 }
 
+/// App entry point (main.rs only calls this)
 pub fn run() {
     crate::logging::init();
     // held until `run` returns, which is when the app quits
@@ -416,15 +416,15 @@ pub fn run() {
         };
         crate::i18n::apply(&prefs.language);
         crate::ui_scale::set(prefs.ui_scale);
-        // 选中的主题被撤下了（授权原因，#255/#D-2114）就原地换成色值最接近的现存主题；只有真的在用它
-        // （主动选过）才值得启动后弹一次提示，没主动选过的话 id 只是个没用上的记忆，悄悄纠正就行
+        // If the selected theme was withdrawn (licensing, #255/#D-2114), swap it in place for the closest remaining theme by color; only when it was
+        // really in use (explicitly chosen) is a notice after startup worth it; if never chosen the id is just an unused memory, fix it quietly
         let theme_notice = crate::theme::migrate_removed_theme(&mut prefs.theme.id).filter(|_| prefs.theme.chosen);
-        // 终端主字体 JetBrains Mono 随程序打包（对标 对标产品 / 对标终端，见 terminal/fonts.rs）
+        // The main terminal font JetBrains Mono is bundled with the app (matching the reference product / reference terminal, see terminal/fonts.rs)
         if let Err(e) = cx.text_system().add_fonts(crate::terminal::fonts::embedded_fonts()) {
             log::warn!(target: "font", "failed to load the bundled fonts: {e}");
         }
         let window_prefs = prefs.window;
-        // 没主动选过主题就按系统外观选（#256 A6）
+        // If no theme was explicitly chosen, pick by system appearance (#256 A6)
         let startup_dark = crate::theme::auto::system_is_dark(cx);
         let startup_theme = crate::theme::auto::effective_theme_id(prefs.theme.chosen, &prefs.theme.id, startup_dark);
         log::info!(target: "theme", "startup theme: {startup_theme} ({}, system appearance {})", if prefs.theme.chosen { "chosen by the user" } else { "follows the system" }, if startup_dark { "dark" } else { "light" });
@@ -443,7 +443,7 @@ pub fn run() {
         // never touches (a separate terminal, say) ever made it into the snapshot.
         let snapshot_state = state.clone();
         cx.on_app_quit(move |cx| {
-            // 退出 / 重启 / 升级都走这同一条路：总管靠它决定重启后恢复哪些、按什么顺序（#D-2122）
+            // Quit / restart / upgrade all go through this same path: the supervisor relies on it to decide what to restore after restart, and in what order (#D-2122)
             let snapshot: Vec<makit_core::last_running::LastRunning> = snapshot_state
                 .read(cx)
                 .sessions
@@ -459,12 +459,12 @@ pub fn run() {
         // terminal exists. Nothing is written when the helper is not next to the executable (development builds).
         refresh_session_settings(&state, cx);
         crate::notify::Notifier::init(state.clone(), cx);
-        // 本机会话接口（#299）：默认关，设置里开；开关即时生效
+        // Local session API (#299): off by default, enabled in settings; toggling takes effect immediately
         let link_writes = crate::link_switch::init(&state, cx);
         wire_notify_settings(cx);
         actions::bind_all(cx);
 
-        // 窗口位置和大小（#256 A7）：没记过就按屏幕大小给默认（小屏上收缩），记过就按**当前**显示器校正后还原
+        // Window position and size (#256 A7): if never saved, default by screen size (shrunk on small screens); if saved, restore after correcting for the **current** displays
         let placement = crate::window_placement::fit_window(window_prefs.as_ref(), &display_rects(cx));
         let r = placement.rect;
         let bounds = Bounds { origin: gpui::point(px(r.x), px(r.y)), size: size(px(r.w), px(r.h)) };
@@ -474,13 +474,13 @@ pub fn run() {
             .open_window(
                 WindowOptions {
                     window_bounds: Some(if placement.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
-                    // C 工作区：透明标题栏（= Tauri 的 titleBarStyle Overlay + hiddenTitle），标题栏由 workspace::titlebar 自绘
+                    // C workspace: transparent title bar (= Tauri's titleBarStyle Overlay + hiddenTitle), drawn by workspace::titlebar
                     titlebar: Some(TitlebarOptions { title: Some(SharedString::from(app_name())), appears_transparent: true, ..Default::default() }),
                     window_min_size: Some(size(px(900.0), px(560.0))),
                     // macOS: the native title strip must not drag the window, or dragging a tab in the top row of panes moves it (#350);
                     // the bar above the sidebar starts the drag itself (`workspace::titlebar::start_window_drag`)
                     is_movable: !cfg!(target_os = "macos"),
-                    // 自检时用：不抢用户正在用的键盘焦点（B 侧栏包加的，见 sidebar/selftest.rs）
+                    // For self-tests: don't steal the keyboard focus the user is using (added by the B sidebar package, see sidebar/selftest.rs)
                     focus: std::env::var_os("MAKIT_NATIVE_BACKGROUND").is_none(),
                     ..Default::default()
                 },
@@ -488,8 +488,8 @@ pub fn run() {
             )
             .expect("failed to create the window");
         perf::mark("window created");
-        // 选中的主题因授权原因被撤下、已经原地换成最接近的现存主题（#255/#D-2114）：弹一次系统对话框说清楚，
-        // 不是静默换掉——用户选主题是主动行为，换掉却不说一声会显得像个莫名其妙的 bug
+        // The selected theme was withdrawn for licensing and already swapped in place for the closest remaining one (#255/#D-2114): show a system dialog once,
+        // not a silent swap -- choosing a theme is a deliberate act, and swapping it without a word would look like an inexplicable bug
         if let Some(m) = theme_notice {
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = window.prompt(
@@ -501,7 +501,7 @@ pub fn run() {
                 );
             });
         }
-        // 窗口失去焦点时记一下位置和大小（#256 A7）。GPUI 没有公开的「移动 / 缩放」监听，所以用失去焦点 + 退出两个时机
+        // Record position and size when the window loses focus (#256 A7). GPUI has no public "move / resize" listener, so use focus loss + quit
         {
             let window_state = state.clone();
             let _ = handle.update(cx, |_, window, cx| {
@@ -513,7 +513,7 @@ pub fn run() {
                 .detach();
             });
         }
-        // 系统切深色 / 浅色时，没主动选过主题的用户跟着变；选过的不动（#256 A6）
+        // When the system switches dark / light, users who never chose a theme follow it; those who chose one are left alone (#256 A6)
         {
             let theme_state = state.clone();
             let _ = handle.update(cx, |_, window, _| {
@@ -527,24 +527,24 @@ pub fn run() {
             });
         }
         crate::notify::attach_window(handle, cx);
-        // 本机会话接口的写入（回话、批准）要回到主线程写终端（#299）
+        // Writes from the local session API (replies, approvals) must go back to the main thread to write the terminal (#299)
         crate::link_switch::attach_window(handle, link_writes, cx);
-        // `update install` 重启后接上总管指定的那个会话（#D-2122）；绝大多数启动这里什么都不做
+        // After an `update install` restart, reattach the session the supervisor named (#D-2122); almost every startup does nothing here
         crate::update::after_restart::resume_if_pending(handle, cx);
 
-        // 退出前把防抖中的状态写掉（last_running 快照已经提前注册过了，见上面 #D-2149 的注释）
+        // Flush debounced state before quitting (the last_running snapshot was registered earlier, see the #D-2149 comment above)
         let quit_state = state.clone();
         let quit_handle = handle;
         cx.on_app_quit(move |cx| {
-            // 先记窗口位置再落盘：Cmd-Q 前没有失去焦点，只靠这一下
+            // Record the window position before writing to disk: there is no focus loss before Cmd-Q, this is the only chance
             let _ = quit_handle.update(cx, |_, window, cx| save_window(&quit_state, window, cx));
             quit_state.read(cx).flush();
             async {}
         })
         .detach();
 
-        // 调试用：屏幕锁着 / 窗口被挡住时 GPUI 会停掉 display link、一帧都不画。
-        // 设了这个变量就每 16ms 手动 draw 一次（不上屏），让布局 / 绘制代码照样跑，好在无人值守时抓 panic
+        // Debug only: with the screen locked / window covered GPUI stops the display link and draws no frames.
+        // With this variable set, draw manually every 16ms (not presented) so layout / paint code still runs, to catch panics while unattended
         if std::env::var_os("MAKIT_NATIVE_FORCE_DRAW").is_some() {
             let any: gpui::AnyWindowHandle = handle.into();
             cx.spawn(async move |cx| loop {
@@ -557,7 +557,7 @@ pub fn run() {
             })
             .detach();
         }
-        // 调试用：`MAKIT_NATIVE_RESIZE=<毫秒>:<宽>x<高>`，启动后隔一会儿把窗口改成这个大小（复现「启动后拉大窗口」）
+        // Debug only: `MAKIT_NATIVE_RESIZE=<ms>:<width>x<height>`, resizes the window to this size a while after startup (reproduces "enlarge window after startup")
         if let Some((ms, w, h)) = std::env::var("MAKIT_NATIVE_RESIZE").ok().and_then(|v| {
             let (ms, wh) = v.split_once(':')?;
             let (w, h) = wh.split_once('x')?;
@@ -586,18 +586,18 @@ pub fn run() {
     });
 }
 
-/// 显示用的应用名：线上是 `makit`；`dev.sh` 通过 `MAKIT_APP_NAME` 传 `makit-dev`，用来在窗口上一眼区分 dev 和线上（#242）
+/// Display app name: release is `makit`; `dev.sh` passes `makit-dev` via `MAKIT_APP_NAME`, to tell dev from release at a glance on the window (#242)
 pub fn app_name_from(env: Option<String>) -> String {
     env.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "makit".to_string())
 }
 
-/// 当前进程的应用名（启动时定一次）
+/// App name of the current process (decided once at startup)
 pub fn app_name() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| app_name_from(std::env::var("MAKIT_APP_NAME").ok()))
 }
 
-/// 不是线上的默认名 → 是 dev（或别的非正式实例），标题栏要醒目标出来
+/// Not the release default name → dev (or another unofficial instance); the title bar should mark it prominently
 pub fn is_dev_instance() -> bool {
     app_name() != "makit"
 }
@@ -606,7 +606,7 @@ pub fn is_dev_instance() -> bool {
 mod app_name_tests {
     use super::*;
 
-    /// 为什么要测：错了在界面上就是「dev 和线上长得一样，关错窗口」，或者线上莫名显示成 dev
+    /// Why test: if wrong, the UI shows "dev and release look the same, wrong window closed", or release oddly shows as dev
     #[test]
     fn default_is_makit_and_dev_name_comes_from_env() {
         assert_eq!(app_name_from(None), "makit");

@@ -1,5 +1,5 @@
-//! 会话操作（界面清单 M 节）：置顶、归档 / 取消归档（运行中先弹系统确认框）、复制、Finder 显示、打开会话。
-//! 侧栏右键菜单、⌘K、详情面板共用这一份，别的包直接调。
+//! Session operations (UI checklist section M): pin, archive / unarchive (running sessions get a system confirm dialog first), copy, reveal in Finder, open session.
+//! Shared by the sidebar context menu, ⌘K and the detail panel; other packages call these directly.
 
 use crate::ts;
 use gpui::{App, AsyncApp, ClipboardItem, PromptButton, PromptLevel, Window};
@@ -14,7 +14,7 @@ fn tool_of(s: &SessionMeta) -> Option<&str> {
     makit_core::ai_provider::tool_arg(&s.tool)
 }
 
-/// 复制恢复命令：`cd <cwd> && claude -r <id>`（codex 是 `codex resume <id>`）
+/// The resume command to copy: `cd <cwd> && claude -r <id>` (for codex, `codex resume <id>`)
 pub fn resume_command(s: &SessionMeta) -> String {
     format!("cd {} && {}", s.cwd, resume_cmd(&s.session_id, tool_of(s), None))
 }
@@ -24,19 +24,19 @@ pub fn toggle_pin(session_id: &str, cx: &mut App) {
     state.update(cx, |s, cx| s.toggle_pin(session_id, cx));
 }
 
-/// 复制到剪贴板 + toast（「已复制 / 已复制路径 / 已复制命令」1.4s）。
-/// GPUI 的剪贴板写入没有失败返回，所以没有「复制失败」那一支
+/// Copy to the clipboard + toast (「已复制 / 已复制路径 / 已复制命令」 (Copied / Path copied / Command copied), 1.4s).
+/// GPUI's clipboard write returns no failure, so there is no 「复制失败」 (Copy failed) branch
 pub fn copy_text(text: impl Into<String>, ok_msg: &str, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
     show_toast(ok_msg.to_string(), toast::COPY_OK, cx);
 }
 
-/// 静默复制（侧栏菜单里的复制不弹 toast，清单 M 节）
+/// Silent copy (copies from the sidebar menu show no toast, checklist section M)
 pub fn copy_silent(text: impl Into<String>, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
 }
 
-/// 在 Finder 中显示（`open_path reveal`）。调用方传路径：会话优先用 last_cwd
+/// Reveal in Finder (`open_path reveal`). The caller passes the path: for sessions prefer last_cwd
 pub fn reveal_in_finder(path: String, cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let r = cx.background_executor().spawn(async move { makit_core::paths::open_path(path, true) }).await;
@@ -47,7 +47,7 @@ pub fn reveal_in_finder(path: String, cx: &mut App) {
     .detach();
 }
 
-/// 会话最近所在的目录（Finder 显示用）：last_cwd 优先
+/// The session's most recent directory (for reveal in Finder): last_cwd first
 pub fn best_cwd(s: &SessionMeta) -> String {
     if s.last_cwd.is_empty() { s.cwd.clone() } else { s.last_cwd.clone() }
 }
@@ -62,8 +62,8 @@ fn update_session(session_id: &str, cx: &mut App, f: impl FnOnce(&mut SessionMet
     });
 }
 
-/// 归档 / 取消归档。运行中的会话归档前弹**系统**确认框（NSAlert，不自绘）：
-/// 归档会关掉这个会话的所有标签（连同杀子进程）。成功后乐观地把 running 置 false、status 置 idle。
+/// Archive / unarchive. Archiving a running session first shows a **system** confirm dialog (NSAlert, not custom-drawn):
+/// archiving closes all of this session's tabs (killing child processes too). On success, optimistically set running to false and status to idle.
 pub fn toggle_archive(session_id: &str, window: &mut Window, cx: &mut App) {
     let state = AppState::global(cx);
     let Some(s) = state.read(cx).session(session_id).cloned() else { return };
@@ -96,7 +96,7 @@ pub fn toggle_archive(session_id: &str, window: &mut Window, cx: &mut App) {
                 return;
             }
         }
-        // 先标记：挡住写盘期间后台的运行状态合并把归档状态冲掉（同 TS 的 archivingRef）
+        // Mark first: stops the background running-state merge from overwriting the archive state while writing to disk (same as archivingRef in TS)
         let _ = cx.update(|cx| AppState::global(cx).update(cx, |st, _| st.archiving.insert(id.clone())));
         let sid = id.clone();
         let r = cx.background_executor().spawn(async move { makit_core::archive::archive_session(sid) }).await;
@@ -206,7 +206,7 @@ fn update_sessions(ids: &[String], cx: &mut App, f: impl Fn(&mut SessionMeta)) {
     });
 }
 
-/// 关掉这个会话的所有标签（WorkspaceView::close_tab 会一并杀终端和它记下的子进程）。
+/// Close all of this session's tabs (WorkspaceView::close_tab also kills the terminal and its recorded child processes).
 /// Not open in any tab: still kill its recorded child processes (the ones that escaped the process group), as the
 /// sidebar's own archive used to — otherwise they would outlive the archived session.
 fn close_session_tabs(session_id: &str, cx: &mut App) {
@@ -232,7 +232,7 @@ fn close_session_tabs(session_id: &str, cx: &mut App) {
     }
 }
 
-/// 恢复前确保存储路径的软链在（`ensureSessionPath`）。失败不拦着用户（还是会去开 resume），但要留痕
+/// Before resuming, make sure the storage path symlink exists (`ensureSessionPath`). Failure doesn't block the user (resume still opens), but leaves a log trace
 fn ensure_symlink(s: &SessionMeta) {
     if s.cwd.is_empty() || s.storage_folder.is_empty() {
         return;
@@ -252,10 +252,10 @@ fn blocked_copy_text(choice: Option<usize>, pid: u32, command: String) -> Option
     }
 }
 
-/// 打开一条会话（`openResumeTab`）：已经在本软件的某个标签里（resume 标签、被绑定的 shell 标签、或进程的 `MAKIT_PTY_ID`
-/// 指向某个标签）就切过去；是别的终端里的进程就 toast 拦下；否则先过一遍容量上限（`capacity_decision`），再确保软链、开
-/// resume 标签。判定见 `state::binding::decide_open`（#253）。`window` 只在容量上限触发且策略是「每次问」时才用得上
-/// （本机确认框，#D-2090）——其余分支都不需要它
+/// Open a session (`openResumeTab`): if it is already in one of this app's tabs (a resume tab, a bound shell tab, or the process's `MAKIT_PTY_ID`
+/// points at a tab), switch to it; a process in another terminal gets a dialog with its PID and resume command (#357); otherwise check the capacity cap
+/// (`capacity_decision`), ensure the symlink, open a resume tab. Decision logic in `state::binding::decide_open` (#253). `window` is for those two dialogs: the
+/// blocked-session one and the capacity cap's 「每次问」 (Ask each time) confirm (#D-2090)
 pub fn open_session(session_id: &str, window: &mut Window, cx: &mut App) {
     let state = AppState::global(cx);
     let Some(s) = state.read(cx).session(session_id).cloned() else { return };
@@ -296,7 +296,7 @@ pub fn open_session(session_id: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Opens a brand-new tab for `s`, going through the capacity cap first (#D-2090 接线阶段). Shared by the sidebar's
+/// Opens a brand-new tab for `s`, going through the capacity cap first (#D-2090 wiring phase). Shared by the sidebar's
 /// own open (this file) and link.sock's `resume` when it has nowhere to revive (`resume_session` below). Returns
 /// the tab id that now holds it, so a remote caller (link.sock) can force its terminal to actually spawn before
 /// replying (#D-2118) -- the local sidebar/⌘K callers just discard it, same as before.
@@ -313,7 +313,7 @@ fn do_open_new(s: &SessionMeta, permission_mode: Option<&str>, cx: &mut App) -> 
     })
 }
 
-/// The capacity cap acting on a **local** trigger (sidebar click / ⌘K / Enter / "恢复"): unlike the remote
+/// The capacity cap acting on a **local** trigger (sidebar click / ⌘K / Enter / "恢复" (Resume)): unlike the remote
 /// link.sock path, the person triggering this is sitting right at the machine, so `AskEachTime` gets an actual
 /// confirm dialog here instead of degrading to a refusal (#D-2090; see `capacity_block` below for the remote side
 /// of that split). `action` is the thing to actually do once there is room -- opening a new tab, a split, or
@@ -382,7 +382,7 @@ fn sleep_eviction_victim(session_id: &str, cx: &mut App) {
     });
 }
 
-/// The live capacity decision (#D-2090 接线阶段): resource readings + the active session list + the user's chosen
+/// The live capacity decision (#D-2090 wiring phase): resource readings + the active session list + the user's chosen
 /// threshold/policy settings. `None` means there is room, proceed as normal. Returns the triggering `CapacityLimit`
 /// alongside the decision so callers that end up refusing (`Blocked`, or a remote caller's `AskToSleep`) have a
 /// reason to report without recomputing it.
@@ -403,7 +403,7 @@ pub fn capacity_decision(cx: &App) -> Option<(crate::state::capacity::CapacityLi
     Some((limit, decide_eviction(limit, victim, policy)))
 }
 
-/// The three capacity thresholds (#316), as the local-session link protocol tags them (#D-2099: 总管's own
+/// The three capacity thresholds (#316), as the local-session link protocol tags them (#D-2099: the supervisor's own
 /// automation wants to switch on this instead of parsing the English message).
 fn core_capacity_kind(limit: crate::state::capacity::CapacityLimit) -> makit_core::link::CapacityLimitKind {
     use crate::state::capacity::CapacityLimit::*;
@@ -417,7 +417,7 @@ fn core_capacity_kind(limit: crate::state::capacity::CapacityLimit) -> makit_cor
 
 /// The capacity cap acting on `open` / `resume` through the local-session link (#D-2066, #D-2078, #D-2090): a
 /// remote caller never gets asked interactively -- it cannot see or answer a confirm dialog on this machine (TRD
-/// #316: "跨 link 的调用方不能代替本机用户做决定") -- so `AskToSleep` resolves the same as `Off` here, a plain
+/// #316: "a caller across the link cannot decide on behalf of the local user") -- so `AskToSleep` resolves the same as `Off` here, a plain
 /// refusal with the reason. `Auto` still actually sleeps the victim and lets the request through; `None` means
 /// there is room. Readings that cannot be taken (non-macOS, `vm_stat` missing) fail open: a cap nobody can
 /// satisfy would make the cap itself the outage.
@@ -441,20 +441,20 @@ pub fn capacity_block(cx: &mut App) -> Option<makit_core::link::OpenError> {
 /// one path that rebuilds the terminal in both cases.
 ///
 /// Whether to open a *new* tab when there is nothing to reuse is the caller's call, not makit's (#D-2138/#D-2140:
-/// that policy belongs to whoever is orchestrating resumes across sessions -- 总管's own loop, which defaults to
+/// that policy belongs to whoever is orchestrating resumes across sessions -- the supervisor's own loop, which defaults to
 /// `allow_new_tab: false`). When it is `false` and `decide_link_resume` comes back `OpenNew`, this refuses with
 /// `OpenError::no_tab` and opens nothing.
 ///
 /// Remote-only (called from `link_switch`'s `MainOp::Resume`, which already ran `capacity_block` before this):
 /// the local sidebar/palette resume a stopped tab through `WorkspaceView::resume_tab` directly, uncapped for now
-/// (#D-2090 分期：手动恢复自己已知的某一个标签是一次性、可见的动作，不是这次事故的成因，留作后续)
+/// (#D-2090 phasing: manually resuming one tab you already know is a one-off, visible action, not the cause of this incident; left for later)
 ///
 /// Returns the tab id it just revived / opened and which it was -- the caller (`link_switch::run`) uses the id to
 /// force that one tab's terminal to actually spawn before replying `ok` (#D-2118: this used to reply `ok` right
 /// after this call returned, while the PTY itself only gets built on the next render pass, so a fast follow-up
 /// `screen` / `input` from the other side saw "session not open in makit").
-/// `permission_mode`（#D-2168）只有 `OpenNew` 分支真的新开一个标签时才用得上：`Revive` 分支复用的是已有标签，
-/// 启动命令早就定了，没有新命令可拼，静默忽略——这是架构上的限制，不是漏做
+/// `permission_mode` (#D-2168) only matters when the `OpenNew` branch really opens a new tab: the `Revive` branch reuses an existing tab,
+/// whose launch command was fixed long ago, so there is no new command to build and it is silently ignored -- an architectural limit, not an omission
 pub fn resume_session(session_id: &str, allow_new_tab: bool, permission_mode: Option<&str>, cx: &mut App) -> Result<(String, makit_core::link::ResumeAction), makit_core::link::OpenError> {
     use makit_core::link::{OpenError, ResumeAction, ResumePlan};
     let state = AppState::global(cx);
@@ -502,8 +502,8 @@ pub fn stoppable_tabs(ws: &crate::workspace::model::WorkspaceState, session_id: 
         .collect()
 }
 
-/// `stop`/`close` 的共用把关（#D-2299/#D-2300）：会话忙着跑或等批准时默认拒绝——本机界面的等价操作是弹一个确认
-/// 框问「真的要停吗」，而远端调用方没有人能点那个框，所以直接拒绝，回结构化原因；`force:true` 等同于点了确认。
+/// Shared gate for `stop`/`close` (#D-2299/#D-2300): refuse by default while the session is busy or waiting for approval -- the local UI equivalent shows a confirm
+/// dialog asking 「真的要停吗」 (Really stop?), but no one on a remote caller can click it, so refuse outright with a structured reason; `force:true` equals clicking confirm.
 fn refuse_unless_force(s: &SessionMeta, force: bool) -> Result<(), makit_core::link::OpenError> {
     use crate::sidebar::groups::{run_state, RunState};
     use makit_core::link::OpenError;
@@ -519,10 +519,10 @@ fn refuse_unless_force(s: &SessionMeta, force: bool) -> Result<(), makit_core::l
     Err(OpenError::needs_force(format!("session {} is {label}; pass force:true to do this anyway", s.short_id)))
 }
 
-/// Link.sock 的 `stop`（#D-2299）：按 `session_id` 停掉它绑定的那一个标签（协议假设一个会话只绑一个标签，和
-/// `resume`/`has_tab` 一样）的进程，标签本身留着（侍栏「停止会话」的等价物，跳过确认框直接执行）。没有标签绑
-/// 着它（已经是 `none`/`stopped` 状态）当作没什么可做，回 `Ok` 而不是报错——`force` 只管要不要绕过忙碌确认，
-/// 不改变"没有可停的"这件事本身的含义。
+/// Link.sock `stop` (#D-2299): by `session_id`, stop the process of the one tab bound to it (the protocol assumes one tab per session, like
+/// `resume`/`has_tab`), keeping the tab itself (equivalent to the sidebar's 「停止会话」 (Stop session), run directly without the confirm dialog). No tab bound
+/// to it (already `none`/`stopped`) counts as nothing to do and returns `Ok`, not an error -- `force` only decides whether to bypass the busy confirm,
+/// it doesn't change what "nothing to stop" means.
 pub fn stop_session_for_link(session_id: &str, force: bool, cx: &mut App) -> Result<(), makit_core::link::OpenError> {
     use makit_core::link::OpenError;
     let state = AppState::global(cx);
@@ -539,9 +539,9 @@ pub fn stop_session_for_link(session_id: &str, force: bool, cx: &mut App) -> Res
     Ok(())
 }
 
-/// Link.sock 的 `close`（#D-2300）：按 `session_id` 真正关掉它绑定的那一个标签（标签消失，不是留着标 stopped），
-/// 进程按关标签原来那套杀法（#3 的 `MAKIT_PTY_ID` 清理）。拒绝规则同 [`stop_session_for_link`]；没有标签绑着它
-/// 也是"没什么可做"，回 `Ok`。
+/// Link.sock `close` (#D-2300): by `session_id`, actually close the one tab bound to it (the tab goes away, not kept marked stopped);
+/// the process is killed the usual close-tab way (#3's `MAKIT_PTY_ID` cleanup). Refusal rules as in [`stop_session_for_link`]; no tab bound to it
+/// is also "nothing to do" and returns `Ok`.
 pub fn close_session_for_link(session_id: &str, force: bool, cx: &mut App) -> Result<(), makit_core::link::OpenError> {
     use makit_core::link::OpenError;
     let state = AppState::global(cx);
@@ -587,8 +587,8 @@ fn do_open_split(s: &SessionMeta, dir: Dir, cx: &mut App) {
     });
 }
 
-/// ⌘K 分屏打开（`handleSplitWithSession`，dir V = 左右、H = 上下）：capacity-checked like `open_session` (#D-2106 --
-/// #D-2090 left this one unchecked, and 总管 asked for it to close the gap)
+/// ⌘K open in split (`handleSplitWithSession`, dir V = side by side, H = stacked): capacity-checked like `open_session` (#D-2106 --
+/// #D-2090 left this one unchecked, and the supervisor asked for it to close the gap)
 pub fn open_session_split(session_id: &str, dir: Dir, window: &mut Window, cx: &mut App) {
     let Some(s) = AppState::global(cx).read(cx).session(session_id).cloned() else { return };
     with_capacity_check(window, cx, move |cx| do_open_split(&s, dir, cx));
@@ -606,10 +606,10 @@ fn do_resume_tab(tab_id: &str, cx: &mut App) {
     });
 }
 
-/// Resumes a tab the user already knows about: a stopped tab's own "恢复" button, the sidebar's right-click "恢复",
+/// Resumes a tab the user already knows about: a stopped tab's own "恢复" (Resume) button, the sidebar's right-click "恢复" (Resume),
 /// Enter on a stopped tab, or a terminal whose process exited on its own offering "press Enter to resume" (#287).
 /// Capacity-checked like `open_session` (#D-2106 -- #D-2090 left this one unchecked: a one-off, visible action on a
-/// tab the user already has, not the automated mass-open that caused the original incident -- but 总管 asked for
+/// tab the user already has, not the automated mass-open that caused the original incident -- but the supervisor asked for
 /// it anyway, closing the gap). The victim `eviction_victim` might pick is never this same tab: it only ever
 /// considers *running* sessions, and a tab worth resuming is by definition not one.
 pub fn resume_known_tab(tab_id: &str, window: &mut Window, cx: &mut App) {
