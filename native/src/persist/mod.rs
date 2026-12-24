@@ -30,7 +30,8 @@ pub fn load_from(path: &Path) -> Option<NativeState> {
         Err(e) => {
             log::warn!(target: "persist", "{} failed to parse ({e}), starting with defaults, original renamed to .bad", path.display());
             let _ = std::fs::rename(path, bad_path(path));
-            Some(NativeState::default())
+            // A state file existed, so this is not a new install: don't greet them with the first-run card (#356) again.
+            Some(NativeState { onboarding_done: true, ..NativeState::default() })
         }
     }
 }
@@ -200,7 +201,7 @@ mod tests {
         let d = tmp("corrupt");
         let p = d.join("native-state.json");
         std::fs::write(&p, "{坏").unwrap();
-        assert_eq!(load_from(&p), Some(NativeState::default()));
+        assert_eq!(load_from(&p), Some(NativeState { onboarding_done: true, ..NativeState::default() }), "defaults, but not a new install (#360)");
         assert!(p.with_extension("json.bad").exists());
     }
 

@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - If the state file gets corrupted a second time, the earlier `.bad` copy kept for diagnosis is no longer overwritten; later ones are saved as `.bad.1`, `.bad.2` (#360)
+- After a corrupted state file is reset, people who already use makit are no longer shown the first-run quick setup card again (#360)
 
 ## [0.2.44] - 2026-12-24
 
