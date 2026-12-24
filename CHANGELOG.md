@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.45] - 2026-12-24
+
 ### Fixed
 
 - If the state file gets corrupted a second time, the earlier `.bad` copy kept for diagnosis is no longer overwritten; later ones are saved as `.bad.1`, `.bad.2` (#360)
