@@ -1,21 +1,21 @@
-//! 工作区模型：递归分割树（照搬 `src/workspace-types.ts` + `src/useWorkspace.ts`）。
+//! Workspace model: a recursive split tree (ported from `src/workspace-types.ts` + `src/useWorkspace.ts`).
 //!
-//! - 数据形状和 TS 版一致，serde 出来的 JSON 就是 localStorage `makit-workspace` 的格式，
-//!   所以 Tauri 版存的布局可以原样导入。
-//! - 树操作是纯函数（`find_container` / `close_tab` / `layout_tree` / `find_nearest_container` …）；
-//!   `Workspace` 把 useWorkspace 里的各个 handler 收成方法，每次改动之后统一过 `normalize` 并维护激活栈 ——
-//!   和 TS 版在 setWorkspace 出口收口是同一个理由（见 `normalize` 的注释）。
-//! - 不碰终端：关 tab 返回被关掉的 tab id，调用方（工作区视图）负责杀对应的 PTY。
+//! - The data shape matches the TS version; the serde JSON is the localStorage `makit-workspace` format,
+//!   so layouts saved by the Tauri version import as is.
+//! - Tree operations are pure functions (`find_container` / `close_tab` / `layout_tree` / `find_nearest_container` ...);
+//!   `Workspace` turns the useWorkspace handlers into methods, and every change goes through `normalize` and maintains the activation stack --
+//!   the same reason the TS version funneled everything through the setWorkspace exit (see the comment on `normalize`).
+//! - Doesn't touch terminals: closing a tab returns the closed tab id; the caller (workspace view) kills the matching PTY.
 //!
-//! 为什么单独测：放大态、激活栈、tabHistory 这些不变量以前在 TS 版里被 4 条路径各自破坏过，
-//! 错了在 UI 上是「键盘输入进了一个看不见的 pane」「关掉 tab 后焦点跳到莫名其妙的地方」。
-//! `scripts/test-workspace-invariant.ts` / `test-resume-tab.ts` / `test-context-menu.ts`（tabsToClose）/
-//! `test-tree-nav.ts`（openedOrder）里的用例逐个移植在下面的测试里。
+//! Why test separately: the maximize state, activation stack and tabHistory invariants were each broken by 4 paths in the TS version;
+//! wrong in the UI means "keyboard input goes into an invisible pane" and "after closing a tab focus jumps somewhere odd".
+//! The cases in `scripts/test-workspace-invariant.ts` / `test-resume-tab.ts` / `test-context-menu.ts` (tabsToClose) /
+//! `test-tree-nav.ts` (openedOrder) are ported one by one into the tests below.
 
 use crate::ts;
 use serde::{Deserialize, Serialize};
 
-// ---------- 数据形状 ----------
+// ---------- Data shape ----------
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -25,14 +25,14 @@ pub enum TabKind {
     Shell,
 }
 
-/// 一个标签页。`id` 就是 PTY id（环境变量 `MAKIT_PTY_ID`），持久化后不变。
+/// A tab. `id` is the PTY id (env var `MAKIT_PTY_ID`) and stays the same once persisted.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneTab {
     pub id: String,
     pub kind: TabKind,
     pub cwd: String,
-    /// 启动后像打字一样写进 shell 的命令。生成 PTY 时**只看它**，不看 kind
+    /// Command typed into the shell after startup. Spawning the PTY looks **only at this**, not at kind
     pub init_command: Option<String>,
     pub session_id: Option<String>,
     pub session_short_id: Option<String>,
@@ -58,10 +58,10 @@ pub struct ContainerNode {
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
-    /// 上下分（a 在上）
+    /// Top/bottom split (a on top)
     #[serde(rename = "h")]
     H,
-    /// 左右分（a 在左）
+    /// Left/right split (a on the left)
     #[serde(rename = "v")]
     V,
 }
@@ -86,7 +86,7 @@ pub enum LayoutNode {
 pub struct WorkspaceState {
     pub root: LayoutNode,
     pub active_container_id: String,
-    /// 非空时该 container 占满工作区，其它隐藏；container 消失会被自动清空
+    /// When set, that container fills the workspace and the others are hidden; cleared automatically if the container disappears
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximized_container_id: Option<String>,
 }
@@ -111,7 +111,7 @@ pub enum CloseScope {
     Right,
 }
 
-/// 从侧栏 / ⌘K 打开会话时的 tab 规格（`handleSplitWithSession` / `handleDropSession` 的 spec）
+/// Tab spec for opening a session from the sidebar / ⌘K (the spec of `handleSplitWithSession` / `handleDropSession`)
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabSpec {
     pub kind: TabKind,
@@ -121,7 +121,7 @@ pub struct TabSpec {
     pub session_short_id: Option<String>,
 }
 
-// ---------- ID 生成：`c_` / `t_` + base36 毫秒时间戳 + 4 位随机 ----------
+// ---------- ID generation: `c_` / `t_` + base36 millisecond timestamp + 4 random chars ----------
 
 fn base36(mut n: u64) -> String {
     const D: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
@@ -139,19 +139,19 @@ fn base36(mut n: u64) -> String {
 
 fn make_id(prefix: &str) -> String {
     use std::sync::Mutex;
-    // (上次的毫秒, 这一毫秒的起点, 这一毫秒里已经造了几个)
+    // (last millisecond, start point for this millisecond, how many made in this millisecond so far)
     static LAST: Mutex<(u64, u64, u64)> = Mutex::new((u64::MAX, 0, 0));
     const SPACE: u64 = 36 * 36 * 36 * 36;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    // 4 位「随机」= 每毫秒一个随机起点 + 这一毫秒里的序号（mod 36⁴）。
-    // 以前是 (时间 ^ 序号) 过一遍 xorshift 再逐字节 mod 36：那不是单射，36⁴ 的空间里同一毫秒造 500 个
-    // 有约 7% 的生日碰撞（并行跑测试时同一毫秒里挤进的 id 更多，偶发失败就是这么来的）。
-    // 起点 + 序号在同一毫秒内严格不重（除非一毫秒造满 36⁴ 个），跨进程靠随机起点和 pid 错开。
-    // 时间戳必须在锁里取、且不许倒退：锁外取的话，线程 A 取到第 100ms、线程 B 取到 101ms 并先拿到锁，
-    // A 再进来会把第 100ms 的序号从 0 重来 —— 和 A 之前在 100ms 造过的撞上（这就是并行跑偶发失败的第二个原因）
+    // The 4 "random" chars = a random start point per millisecond + the sequence number within it (mod 36⁴).
+    // It used to be (time ^ seq) through xorshift, then mod 36 per byte: not injective, so 500 ids in one millisecond in a 36⁴ space
+    // had about a 7% birthday collision (parallel tests squeeze more ids into one millisecond; that's where the flaky failures came from).
+    // Start + seq never repeats within a millisecond (unless all 36⁴ are used); across processes the random start and pid spread them.
+    // The timestamp must be read inside the lock and must not go backwards: read outside, thread A gets 100ms, thread B gets 101ms and takes the lock first,
+    // then A comes in and restarts the 100ms sequence at 0 -- colliding with ids A made earlier at 100ms (the second cause of the flaky parallel failures)
     let (ms, n) = {
         let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
         let ms = if g.0 != u64::MAX && now < g.0 { g.0 } else { now };
@@ -178,7 +178,7 @@ pub fn make_tab_id() -> String {
     make_id("t_")
 }
 
-// ---------- 树操作 ----------
+// ---------- Tree operations ----------
 
 pub fn empty_container(id: String) -> ContainerNode {
     ContainerNode { id, tabs: Vec::new(), active_tab_id: String::new(), tab_history: Vec::new() }
@@ -213,7 +213,7 @@ pub fn find_container_mut<'a>(node: &'a mut LayoutNode, id: &str) -> Option<&'a 
     }
 }
 
-/// 所有 container，先 a 后 b（= 屏幕上左/上先于右/下）
+/// All containers, a before b (= left/top before right/bottom on screen)
 pub fn collect_containers(node: &LayoutNode) -> Vec<&ContainerNode> {
     fn walk<'a>(n: &'a LayoutNode, out: &mut Vec<&'a ContainerNode>) {
         match n {
@@ -233,30 +233,30 @@ pub fn collect_all_tab_ids(node: &LayoutNode) -> Vec<String> {
     collect_containers(node).iter().flat_map(|c| c.tabs.iter().map(|t| t.id.clone())).collect()
 }
 
-/// 放大态的唯一不变量：**「我在看哪个」必须等于「键盘输入去哪」**。
+/// The one invariant of the maximize state: **"what I'm looking at" must equal "where keyboard input goes"**.
 ///
-/// maximized 决定谁铺满、其余隐藏，active 决定键盘输入进谁 —— 两者不等时就出现「操作一个
-/// 看不见的 pane」。TS 版以前有 4 条路径各自破坏它，所以在出口统一收口（`Workspace` 的每个方法最后都过这里）。
+/// maximized decides who fills the view (the rest hidden); active decides who gets keyboard input -- when they differ you get "operating an
+/// invisible pane". The TS version had 4 paths each breaking this, so it is enforced at the exit (every `Workspace` method ends here).
 ///
-/// 两步的顺序不能反：关掉「被放大 container 的最后一个 tab」会同时让 container 消失、
-/// active 跳到别的 container，此时正确行为是退出放大（①），而不是把新落脚的那个放大（②）。
+/// The two steps must not be swapped: closing "the last tab of the maximized container" removes the container and
+/// moves active to another container at once; the right behavior then is to leave maximize (1), not maximize where focus landed (2).
 pub fn normalize(ws: &mut WorkspaceState) {
     let Some(max_id) = ws.maximized_container_id.clone() else { return };
-    // ① 被放大的 container 已不存在 → 退出放大
+    // (1) The maximized container no longer exists -> leave maximize
     if find_container(&ws.root, &max_id).is_none() {
         ws.maximized_container_id = None;
         return;
     }
-    // ② 焦点移到了别的 container → 放大跟着焦点走；焦点落在不存在的 id 上时退出放大
+    // (2) Focus moved to another container -> maximize follows focus; if focus is on a nonexistent id, leave maximize
     if max_id != ws.active_container_id {
         ws.maximized_container_id =
             find_container(&ws.root, &ws.active_container_id).map(|_| ws.active_container_id.clone());
     }
 }
 
-/// 恢复一个已有会话要敲的命令。**只在这里拼**（测试会扫源码，别处手拼会红）。`permission_mode`（#D-2168，仅
-/// claude；调用方已经确认过 tool 是 claude 才会传）**追加在 session id 后面**——`pty_prep.rs` 解析
-/// `init_command` 时是从 `"claude -r "` 后面切第一个空格前的词当 id，参数必须放在 id 后面，不能在前面
+/// The command typed to resume an existing session. **Built only here** (a test scans the sources; building it elsewhere fails). `permission_mode` (#D-2168, claude
+/// only; callers pass it only after checking the tool is claude) is **appended after the session id** -- when `pty_prep.rs` parses
+/// `init_command` it takes the word after `"claude -r "` up to the first space as the id, so options must come after the id, not before
 pub fn resume_cmd(session_id: &str, tool: Option<&str>, permission_mode: Option<&str>) -> String {
     match tool {
         Some("codex") => format!("codex resume {session_id}"),
@@ -268,15 +268,15 @@ pub fn resume_cmd(session_id: &str, tool: Option<&str>, permission_mode: Option<
     }
 }
 
-/// resume tab 的 initCommand。前面的 clear 是为了不让 shell 自己的 banner 留在会话上方
+/// initCommand of a resume tab. The leading clear keeps the shell's own banner from staying above the session
 pub fn resume_init_command(session_id: &str, tool: Option<&str>, permission_mode: Option<&str>) -> String {
     format!("clear && {}", resume_cmd(session_id, tool, permission_mode))
 }
 
-/// 新建 AI 会话的 initCommand（`openNewSession`）。带首条消息时拼成 `claude '<文本>'`（单引号转义，
-/// 同拖拽路径用的 [`crate::terminal::drop_paths::quote_for_shell`]）：会话立刻写盘，不用空等第一条消息（#299）。
-/// `permission_mode`（#D-2168，仅 claude；调用方已经确认过 tool 是 claude 才会传）放在首条消息前面，和
-/// `claude --help` 示例里「选项在前、位置参数在后」一致
+/// initCommand for a new AI session (`openNewSession`). With a first message it becomes `claude '<text>'` (single-quote escaped,
+/// same [`crate::terminal::drop_paths::quote_for_shell`] as dropped paths): the session is written to disk at once, no waiting for a first message (#299).
+/// `permission_mode` (#D-2168, claude only; callers pass it only after checking the tool is claude) goes before the first message, matching
+/// "options first, positional args last" in the `claude --help` examples
 pub fn new_session_command(tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>) -> String {
     new_session_command_with_id(tool, text, permission_mode, None)
 }
@@ -305,8 +305,8 @@ pub fn new_session_command_with_id(tool: Option<&str>, text: Option<&str>, permi
     }
 }
 
-/// 把 shell / new tab 升级成 resume tab（用户在纯 shell 里手打了 claude，后端从 pid 文件认出了会话）。
-/// **必须连 initCommand 一起写**（见 workspace-types.ts 同名函数的注释）；已知会话起始目录时 cwd 改用它（#190）。
+/// Upgrade a shell / new tab to a resume tab (the user typed claude in a plain shell and the backend recognized the session from the pid file).
+/// **initCommand must be written along with it** (see the comment on the same-named function in workspace-types.ts); when the session's start directory is known, cwd uses it (#190).
 pub fn bind_session_to_pane_tab(t: &PaneTab, session_id: &str, short_id: &str, label: Option<&str>, session_cwd: Option<&str>) -> PaneTab {
     PaneTab {
         kind: TabKind::Resume,
@@ -322,8 +322,8 @@ pub fn bind_session_to_pane_tab(t: &PaneTab, session_id: &str, short_id: &str, l
     }
 }
 
-/// 修掉存档里的坏 tab：kind=resume、有 sessionId、却没有 initCommand。只在读持久化状态时跑一次。
-/// 返回是否改了东西。
+/// Fix bad tabs in saved state: kind=resume with a sessionId but no initCommand. Runs once when reading persisted state.
+/// Returns whether anything changed.
 pub fn repair_resume_tabs(ws: &mut WorkspaceState) -> bool {
     fn fix(n: &mut LayoutNode, changed: &mut bool) {
         match n {
@@ -375,7 +375,7 @@ pub fn clamp_tab_index(tabs: &[PaneTab], pinned: bool, idx: usize) -> usize {
     if pinned { idx.min(pinned_count) } else { idx.clamp(pinned_count, tabs.len()) }
 }
 
-/// 「关闭其他」/「关闭右侧」要关哪些 tab（显示顺序）。锚点是**右键的那个 tab**；找不到锚点返回空。
+/// Which tabs 「关闭其他」 (Close others) / 「关闭右侧」 (Close to the right) closes (display order). The anchor is **the right-clicked tab**; empty if the anchor is not found.
 pub fn tabs_to_close(tabs: &[PaneTab], anchor_id: &str, scope: CloseScope) -> Vec<String> {
     let Some(idx) = tabs.iter().position(|t| t.id == anchor_id) else { return Vec::new() };
     match scope {
@@ -385,7 +385,7 @@ pub fn tabs_to_close(tabs: &[PaneTab], anchor_id: &str, scope: CloseScope) -> Ve
     }
 }
 
-/// 「打开中」段的顺序：所有在 tab 里开着的会话 id，按屏幕上的空间顺序（先 a 后 b），去重
+/// Order of the 「打开中」 (Open) section: ids of all sessions open in tabs, in on-screen spatial order (a before b), deduplicated
 pub fn opened_order(ws: &WorkspaceState) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for c in collect_containers(&ws.root) {
@@ -402,7 +402,7 @@ pub fn opened_order(ws: &WorkspaceState) -> Vec<String> {
     out
 }
 
-/// 删掉一个 container；split 只剩一边时用那一边顶上。整棵树都删空了返回 None
+/// Remove a container; a split left with one side is replaced by that side. Returns None if the whole tree is emptied
 pub fn remove_container(node: LayoutNode, id: &str) -> Option<LayoutNode> {
     match node {
         LayoutNode::Container(c) => (c.id != id).then_some(LayoutNode::Container(c)),
@@ -417,7 +417,7 @@ pub fn remove_container(node: LayoutNode, id: &str) -> Option<LayoutNode> {
     }
 }
 
-/// 把 id 这个 container 换成 `f(它)` 的结果（用来把它包进一个新 split）
+/// Replace the container `id` with `f(it)` (used to wrap it in a new split)
 pub fn replace_container(node: LayoutNode, id: &str, f: &mut dyn FnMut(ContainerNode) -> LayoutNode) -> LayoutNode {
     match node {
         LayoutNode::Container(c) if c.id == id => f(c),
@@ -438,7 +438,7 @@ fn first_container_id(node: &LayoutNode) -> &str {
     }
 }
 
-/// split 的 id：`split-<a 子树第一个 container>-<b 子树第一个 container>`（和 layout_tree 一致）
+/// A split's id: `split-<first container of subtree a>-<first container of subtree b>` (same as layout_tree)
 pub fn split_id(s: &SplitNode) -> String {
     format!("split-{}-{}", first_container_id(&s.a), first_container_id(&s.b))
 }
@@ -456,7 +456,7 @@ pub fn set_split_ratio(node: &mut LayoutNode, split: &str, ratio: f64) -> bool {
     }
 }
 
-// ---------- 布局矩形 ----------
+// ---------- Layout rects ----------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -470,15 +470,15 @@ pub struct Rect {
 pub struct SplitInfo {
     pub id: String,
     pub dir: Dir,
-    /// 分割线本身（RESIZER_PX = 0，所以宽或高为 0）
+    /// The divider itself (RESIZER_PX = 0, so its width or height is 0)
     pub rect: Rect,
-    /// 这个 split 占的整个区域（拖动时按它换算 ratio）
+    /// The whole area this split covers (dragging converts to a ratio against it)
     pub outer_rect: Rect,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutResult {
-    /// container id → 矩形，按屏幕空间顺序（先 a 后 b）。顺序有语义：几何导航平手时取先出现的
+    /// container id -> rect, in on-screen spatial order (a before b). The order matters: geometric navigation ties go to the first one
     pub containers: Vec<(String, Rect)>,
     pub splits: Vec<SplitInfo>,
 }
@@ -520,8 +520,8 @@ pub fn layout_tree(node: &LayoutNode, rect: Rect) -> LayoutResult {
     }
 }
 
-/// 几何方向导航（⌥⌘方向键）：按中心点判方向；垂直轴上有重叠的优先，其次看边界距离。
-/// 算法参考 bonsplit 的 findBestNeighbor（同 TS 版）。
+/// Geometric directional navigation (⌥⌘ arrow keys): direction judged by center points; overlap on the perpendicular axis wins, then edge distance.
+/// Algorithm follows bonsplit's findBestNeighbor (same as the TS version).
 impl LayoutResult {
     pub fn rect(&self, id: &str) -> Option<Rect> {
         self.containers.iter().find(|(c, _)| c == id).map(|(_, r)| *r)
@@ -560,7 +560,7 @@ pub fn find_nearest_container(layout: &LayoutResult, active_id: &str, dir: Direc
         best = match best {
             None => Some(cand),
             Some(b) => {
-                // 有重叠的优先；同等时距离小的优先；再相同时保留先遇到的（TS 的 sort 是稳定的）
+                // Overlap wins; if equal, smaller distance wins; if still equal, keep the first seen (the TS sort is stable)
                 let better = (cand.0 && !b.0) || (cand.0 == b.0 && cand.1 < b.1);
                 Some(if better { cand } else { b })
             }
@@ -569,7 +569,7 @@ pub fn find_nearest_container(layout: &LayoutResult, active_id: &str, dir: Direc
     best.map(|(_, _, id)| id.clone())
 }
 
-// ---------- 旧格式迁移（localStorage `makit-open-tabs`）----------
+// ---------- Old format migration (localStorage `makit-open-tabs`) ----------
 
 fn flatten_old_pane_tree(node: &serde_json::Value, panes: &[serde_json::Value]) -> LayoutNode {
     let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
@@ -618,7 +618,7 @@ fn flatten_old_pane_tree(node: &serde_json::Value, panes: &[serde_json::Value]) 
     }
 }
 
-/// 旧版 `makit-open-tabs`（每个顶层 tab 一棵 pane 树）→ 新格式；多个旧 tab 横向排开
+/// Old `makit-open-tabs` (one pane tree per top-level tab) -> new format; multiple old tabs are laid out side by side
 pub fn migrate_workspace(old_tabs: &[serde_json::Value]) -> WorkspaceState {
     let tree = |t: &serde_json::Value| {
         let panes: Vec<serde_json::Value> = t.get("panes").and_then(|p| p.as_array()).cloned().unwrap_or_default();
@@ -650,8 +650,8 @@ pub fn migrate_workspace(old_tabs: &[serde_json::Value]) -> WorkspaceState {
     }
 }
 
-/// 读持久化的布局：新格式 JSON 优先，其次旧格式 `makit-open-tabs`，都没有 / 坏了就是默认布局。
-/// 读出来之后先 repair 再 normalize（和 useWorkspace 的初始值一致）。
+/// Read the persisted layout: new-format JSON first, then the old `makit-open-tabs`; if neither exists / both are broken, the default layout.
+/// After reading, repair then normalize (same as useWorkspace's initial value).
 pub fn load_workspace(workspace_json: Option<&str>, old_open_tabs_json: Option<&str>) -> WorkspaceState {
     let mut ws = workspace_json
         .and_then(|s| serde_json::from_str::<WorkspaceState>(s).ok())
@@ -665,20 +665,20 @@ pub fn load_workspace(workspace_json: Option<&str>, old_open_tabs_json: Option<&
     ws
 }
 
-// ---------- Workspace：useWorkspace 的各个 handler ----------
+// ---------- Workspace: the useWorkspace handlers ----------
 
-/// 打开会话的结果：已经开着就切过去（不重复开），否则新开了一个 tab
+/// Result of opening a session: if already open, switch to it (no duplicate); otherwise a new tab was opened
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opened {
     Existing { container_id: String, tab_id: String },
     New { tab_id: String },
 }
 
-/// 带激活栈的工作区。所有改动走这里的方法，方法末尾统一 `settle()`（normalize + 激活栈）。
+/// Workspace with an activation stack. All changes go through these methods, each ending in `settle()` (normalize + activation stack).
 #[derive(Clone, Debug)]
 pub struct Workspace {
     pub state: WorkspaceState,
-    /// container 激活栈：关掉当前 container 后回到最近一次激活的那个
+    /// Container activation stack: closing the current container returns to the most recently activated one
     activation: Vec<String>,
 }
 
@@ -760,14 +760,14 @@ impl Workspace {
         c.tabs.iter().find(|t| t.id == c.active_tab_id)
     }
 
-    /// 找 tab 在哪个 container
+    /// Find which container a tab is in
     pub fn locate_tab(&self, tab_id: &str) -> Option<(&ContainerNode, &PaneTab)> {
         collect_containers(&self.state.root)
             .into_iter()
             .find_map(|c| c.tabs.iter().find(|t| t.id == tab_id).map(|t| (c, t)))
     }
 
-    /// 绑了这个会话的标签 id（本机会话接口按会话 id 找终端用，#299）；没有标签绑着它返回 None
+    /// Id of the tab bound to this session (the local session API finds terminals by session id, #299); None if no tab is bound to it
     pub fn tab_of_session(&self, session_id: &str) -> Option<String> {
         if session_id.is_empty() {
             return None;
@@ -777,7 +777,7 @@ impl Workspace {
             .find_map(|c| c.tabs.iter().find(|t| t.session_id.as_deref() == Some(session_id)).map(|t| t.id.clone()))
     }
 
-    /// 新 tab 的 cwd：container 当前 tab 的，没有就 "~"
+    /// cwd for a new tab: that of the container's current tab, else "~"
     fn inherit_cwd(&self, container_id: &str) -> String {
         find_container(&self.state.root, container_id)
             .and_then(|c| c.tabs.iter().find(|t| t.id == c.active_tab_id))
@@ -800,7 +800,7 @@ impl Workspace {
         self.settle();
     }
 
-    /// 点 tab：切过去并记进 tabHistory
+    /// Click a tab: switch to it and record it in tabHistory
     pub fn tab_click(&mut self, container_id: &str, tab_id: &str) {
         self.state.active_container_id = container_id.into();
         if let Some(c) = find_container_mut(&mut self.state.root, container_id) {
@@ -812,12 +812,12 @@ impl Workspace {
         self.settle();
     }
 
-    /// 关 tab。返回被关掉的 tab id（调用方负责杀 PTY）。container 空了就删掉；整棵树空了重建一个空 container。
-    /// 关掉的是 active tab 时回到 tabHistory 里上一个还在的，没有就第一个。
+    /// Close a tab. Returns the closed tab id (the caller kills the PTY). An emptied container is removed; an emptied tree gets a fresh empty container.
+    /// When the active tab is closed, go back to the last tab in tabHistory that still exists, else the first one.
     pub fn close_tab(&mut self, container_id: &str, tab_id: &str) -> Vec<String> {
         let Some(c) = find_container(&self.state.root, container_id) else { return Vec::new() };
         if !c.tabs.iter().any(|t| t.id == tab_id) {
-            // TS 版这里照样返回 [tabId]（destroy 不存在的终端是空操作）；Rust 版不存在就不报
+            // The TS version still returned [tabId] here (destroying a nonexistent terminal is a no-op); the Rust version reports nothing if it doesn't exist
             return Vec::new();
         }
         let remaining: Vec<PaneTab> = c.tabs.iter().filter(|t| t.id != tab_id).cloned().collect();
@@ -825,7 +825,7 @@ impl Workspace {
             let root = std::mem::replace(&mut self.state.root, LayoutNode::Container(empty_container(String::new())));
             match remove_container(root, container_id) {
                 None => {
-                    // 最后一个 tab 关掉：重建空工作区（和 makeDefaultWorkspace 一样，放大态也清掉）
+                    // Last tab closed: rebuild an empty workspace (same as makeDefaultWorkspace; maximize state cleared too)
                     self.state = default_workspace();
                 }
                 Some(root) => {
@@ -848,8 +848,8 @@ impl Workspace {
         vec![tab_id.to_string()]
     }
 
-    /// 分屏（⌘D 左右 = Dir::V，⌘⇧D 上下 = Dir::H）：新 container 放一个 shell，cwd 继承当前 tab；退出放大。
-    /// 返回新 tab id
+    /// Split (⌘D left/right = Dir::V, ⌘⇧D top/bottom = Dir::H): the new container gets a shell with the current tab's cwd; leaves maximize.
+    /// Returns the new tab id
     pub fn split(&mut self, container_id: &str, dir: Dir) -> String {
         let new_id = make_container_id();
         let tab = PaneTab {
@@ -874,7 +874,7 @@ impl Workspace {
                 b: Box::new(LayoutNode::Container(new_c.take().expect("replaced only once"))),
             })
         });
-        // container 不存在时树不变，焦点也不能指到一个不存在的 id 上
+        // If the container doesn't exist the tree is unchanged, and focus must not point at a nonexistent id
         if find_container(&self.state.root, &new_id).is_some() {
             self.state.active_container_id = new_id;
         }
@@ -890,7 +890,7 @@ impl Workspace {
         }
     }
 
-    /// ⌘T：在 container 里新建 shell tab，cwd 继承当前 tab。返回 tab id
+    /// ⌘T: new shell tab in the container, cwd inherited from the current tab. Returns the tab id
     pub fn new_shell_in(&mut self, container_id: &str) -> String {
         let tab = PaneTab {
             id: make_tab_id(),
@@ -909,14 +909,14 @@ impl Workspace {
         id
     }
 
-    /// 摘出一个 tab（不关终端）：源 container 空了就删掉
+    /// Detach a tab (terminal kept alive): the source container is removed if emptied
     fn detach_tab(&mut self, src: &str, tab_id: &str) -> Option<PaneTab> {
         let c = find_container(&self.state.root, src)?;
         let tab = c.tabs.iter().find(|t| t.id == tab_id)?.clone();
         let remaining: Vec<PaneTab> = c.tabs.iter().filter(|t| t.id != tab_id).cloned().collect();
         if remaining.is_empty() {
             let root = std::mem::replace(&mut self.state.root, LayoutNode::Container(empty_container(String::new())));
-            // 整棵树只剩这一个 container 时保持原样（TS：`removeContainer(...) ?? root`）
+            // If this is the only container in the tree, keep it as is (TS: `removeContainer(...) ?? root`)
             let backup = root.clone();
             self.state.root = remove_container(root, src).unwrap_or(backup);
         } else if let Some(c) = find_container_mut(&mut self.state.root, src) {
@@ -928,7 +928,7 @@ impl Workspace {
         Some(tab)
     }
 
-    /// 拖 tab 到另一个 container 的指定位置（None = 末尾）
+    /// Drag a tab to a given position in another container (None = end)
     pub fn move_tab(&mut self, src: &str, tab_id: &str, dest: &str, target_idx: Option<usize>) {
         if find_container(&self.state.root, dest).is_none() {
             return;
@@ -949,7 +949,7 @@ impl Workspace {
         self.settle();
     }
 
-    /// 同 container 内重排：target_idx 是「插到原数组的哪个位置之前」
+    /// Reorder within a container: target_idx is "insert before this position in the original array"
     pub fn reorder_tab(&mut self, container_id: &str, tab_id: &str, target_idx: usize) {
         if let Some(c) = find_container_mut(&mut self.state.root, container_id) {
             let Some(cur) = c.tabs.iter().position(|t| t.id == tab_id) else { return };
@@ -978,7 +978,7 @@ impl Workspace {
         });
     }
 
-    /// 把一个 tab 拖到某个 pane 的边上分屏
+    /// Drag a tab to the edge of a pane to split
     pub fn split_with_tab(&mut self, src: &str, tab_id: &str, target: &str, dir: Dir, side: Side) {
         let Some(tab) = self.detach_tab(src, tab_id) else { return };
         let new_id = make_container_id();
@@ -1002,7 +1002,7 @@ impl Workspace {
         }
     }
 
-    /// 把侧栏会话拖到某个 pane 的边上分屏。返回新 tab id
+    /// Drag a sidebar session to the edge of a pane to split. Returns the new tab id
     pub fn split_with_session(&mut self, container_id: &str, dir: Dir, side: Side, spec: &TabSpec) -> String {
         let tab = Self::tab_from_spec(spec);
         let tab_id = tab.id.clone();
@@ -1015,7 +1015,7 @@ impl Workspace {
         tab_id
     }
 
-    /// 把会话加到某个 container 的 tab 条上。返回新 tab id
+    /// Add a session to a container's tab bar. Returns the new tab id
     pub fn drop_session(&mut self, container_id: &str, spec: &TabSpec) -> String {
         let tab = Self::tab_from_spec(spec);
         let id = tab.id.clone();
@@ -1025,9 +1025,9 @@ impl Workspace {
         id
     }
 
-    /// 打开（恢复）会话：已经开着就切过去，否则在当前 container 加一个 resume tab
-    /// `permission_mode`（#D-2168）只在真的开新标签时用得上；复用已有标签（`Opened::Existing`）时没有新命令可
-    /// 拼，静默忽略，调用方自己决定要不要告知这个限制
+    /// Open (resume) a session: if already open, switch to it; otherwise add a resume tab to the current container
+    /// `permission_mode` (#D-2168) only matters when a new tab is really opened; reusing an existing tab (`Opened::Existing`) has no new command to
+    /// build, so it is silently ignored, and the caller decides whether to tell the user about this limit
     pub fn open_session(&mut self, session_id: &str, short_id: &str, cwd: &str, label: Option<&str>, tool: Option<&str>, permission_mode: Option<&str>) -> Opened {
         let hit = collect_containers(&self.state.root).into_iter().find_map(|c| {
             c.tabs.iter().find(|t| t.session_id.as_deref() == Some(session_id)).map(|t| (c.id.clone(), t.id.clone()))
@@ -1057,8 +1057,8 @@ impl Workspace {
         Opened::New { tab_id: id }
     }
 
-    /// 新建 AI 会话（默认 claude，Codex 传 Some("codex")）。`text` 是首条消息（本机会话接口 `open`，#299），
-    /// 侧栏「新建会话」等界面入口传 `None`。`permission_mode`（#D-2168）同理，只有 `open` 会传。返回 tab id
+    /// New AI session (claude by default; Codex passes Some("codex")). `text` is the first message (local session API `open`, #299);
+    /// UI entry points such as the sidebar 「新建会话」 (New session) pass `None`. Same for `permission_mode` (#D-2168): only `open` passes it. Returns the tab id
     pub fn open_new_session(&mut self, cwd: &str, tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>) -> String {
         self.open_new_session_with_id(cwd, tool, text, permission_mode, None)
     }
@@ -1082,7 +1082,7 @@ impl Workspace {
         id
     }
 
-    /// 在当前 container 开一个 shell。返回 tab id
+    /// Open a shell in the current container. Returns the tab id
     pub fn open_shell(&mut self, cwd: &str) -> String {
         let tab = PaneTab {
             id: make_tab_id(),
@@ -1101,7 +1101,7 @@ impl Workspace {
         id
     }
 
-    /// 改掉某个 tab 记着的启动目录（恢复被删目录之后 / PTY 校正了 cwd 之后）
+    /// Change a tab's recorded start directory (after recovering a deleted directory / after the PTY corrected the cwd)
     pub fn update_tab_cwd(&mut self, tab_id: &str, cwd: &str) {
         let cid = self.locate_tab(tab_id).map(|(c, _)| c.id.clone());
         if let Some(c) = cid.and_then(|cid| find_container_mut(&mut self.state.root, &cid)) {
@@ -1112,7 +1112,7 @@ impl Workspace {
         self.settle();
     }
 
-    /// shell / new tab 认领到会话（见 `bind_session_to_pane_tab`）
+    /// A shell / new tab claims a session (see `bind_session_to_pane_tab`)
     pub fn bind_session_to_tab(&mut self, container_id: &str, tab_id: &str, session_id: &str, short_id: &str, label: Option<&str>, session_cwd: Option<&str>) {
         if let Some(c) = find_container_mut(&mut self.state.root, container_id) {
             if let Some(t) = c.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -1122,17 +1122,17 @@ impl Workspace {
         self.settle();
     }
 
-    /// 拖分割线（调用方把 ratio 限制在 0.1–0.9）
+    /// Drag a divider (the caller clamps ratio to 0.1–0.9)
     pub fn set_split_ratio(&mut self, split: &str, ratio: f64) {
         set_split_ratio(&mut self.state.root, split, ratio);
     }
 
-    /// 第 n 个 pane（⌥⌘1–9，按屏幕空间顺序，从 0 数）
+    /// The nth pane (⌥⌘1–9, in on-screen spatial order, counting from 0)
     pub fn nth_container(&self, n: usize) -> Option<String> {
         collect_containers(&self.state.root).get(n).map(|c| c.id.clone())
     }
 
-    /// 当前 pane 里切第 n 个 tab（⌘1–9，从 0 数）
+    /// Switch to the nth tab in the current pane (⌘1–9, counting from 0)
     pub fn activate_nth_tab(&mut self, n: usize) {
         let Some(c) = self.active_container() else { return };
         let Some(t) = c.tabs.get(n) else { return };
@@ -1140,7 +1140,7 @@ impl Workspace {
         self.tab_click(&cid, &tid);
     }
 
-    /// 当前 pane 里上一个 / 下一个 tab（循环）
+    /// Previous / next tab in the current pane (wraps around)
     pub fn cycle_tab(&mut self, delta: i32) {
         let Some(c) = self.active_container() else { return };
         let n = c.tabs.len() as i32;
@@ -1196,7 +1196,7 @@ mod tests {
             None,
             "split 后 max=null、焦点在新 pane → 不该被重新放大"
         );
-        // 幂等
+        // Idempotent
         let mut ws = WorkspaceState { root: two_pane(), active_container_id: "C2".into(), maximized_container_id: Some("C1".into()) };
         normalize(&mut ws);
         let once = ws.clone();
@@ -1223,10 +1223,10 @@ mod tests {
         assert_eq!(new_session_command(None, None, None), "claude");
         assert_eq!(new_session_command(Some("codex"), None, None), "codex");
         assert_eq!(new_session_command(Some("opencode"), None, None), "opencode");
-        // 带首条消息：拼成一个带引号的 shell 参数，这样会话立刻写盘（#299）
+        // With a first message: built into one quoted shell argument so the session is written to disk at once (#299)
         assert_eq!(new_session_command(None, Some("hello there"), None), "claude 'hello there'");
         assert_eq!(new_session_command(Some("codex"), Some("hi"), None), "codex hi");
-        // 文本本身带单引号：转义成 shell 安全的形式，不能逃出引号去跑别的命令
+        // Text containing single quotes: escaped into a shell-safe form; it must not break out of the quotes to run other commands
         assert_eq!(new_session_command(None, Some("it's me"), None), "claude 'it'\\''s me'");
         assert_eq!(resume_init_command(SID, None, None), format!("clear && claude -r {SID}"));
         assert_eq!(resume_init_command(SID, Some("codex"), None), format!("clear && codex resume {SID}"));
@@ -1305,7 +1305,7 @@ mod tests {
         collect_containers(&ws.root).into_iter().flat_map(|c| c.tabs.iter()).find(|t| t.id == id).unwrap()
     }
 
-    /// 源码扫描：恢复命令只在这个文件里拼（TS 版原来有 5 处各拼一遍，第 6 条路漏了）
+    /// Source scan: the resume command is built only in this file (the TS version built it in 5 places and a 6th path missed it)
     #[test]
     fn resume_command_is_only_built_here() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -1490,7 +1490,7 @@ mod tests {
         assert!(opened_order(&ws_of(cont("c", vec![]))).is_empty());
     }
 
-    // ---- useWorkspace 的 handler 行为 ----
+    // ---- useWorkspace handler behavior ----
 
     #[test]
     fn close_active_tab_goes_back_through_tab_history() {
@@ -1502,7 +1502,7 @@ mod tests {
         assert_eq!(w.active_tab().unwrap().id, "c", "回到上一个用过的 tab");
         w.close_tab("C", "c");
         assert_eq!(w.active_tab().unwrap().id, "a", "历史里剩下的 a（c 之前点过 a 所在的初始 active）");
-        // 关非 active 的 tab 不改 active
+        // Closing a non-active tab doesn't change active
         let mut w = Workspace::new(ws_of(container("C", &["a", "b"])));
         w.close_tab("C", "b");
         assert_eq!(w.active_tab().unwrap().id, "a");
@@ -1510,7 +1510,7 @@ mod tests {
 
     #[test]
     fn closing_last_tab_of_container_returns_to_last_activated_container() {
-        // C1 | (C2 / C3)，依次激活 C2 → C3 → C1，然后在 C1 里关掉唯一的 tab
+        // C1 | (C2 / C3), activate C2 -> C3 -> C1 in turn, then close the only tab in C1
         let root = split(container("C1", &["a"]), split(container("C2", &["b"]), container("C3", &["c"])));
         let mut w = Workspace::new(ws_of(root));
         w.set_active("C2");
@@ -1574,8 +1574,8 @@ mod tests {
         assert_eq!(collect_all_tab_ids(&w.state.root).len(), 2);
     }
 
-    // 为什么单独测：本机会话接口（#299）按会话 id 找到要写入的那个终端。找错标签 = 把手机上的回复打进别的会话；
-    // 找不到（会话没在 makit 里开着）必须明确报出来，而不是悄悄写到当前标签。
+    // Why test separately: the local session API (#299) finds the terminal to write to by session id. Wrong tab = a reply from the phone typed into another session;
+    // not found (session not open in makit) must be reported clearly, not silently written to the current tab.
     #[test]
     fn tab_of_session_finds_the_bound_tab_only() {
         let mut w = Workspace::default();
@@ -1623,7 +1623,7 @@ mod tests {
 
     #[test]
     fn layout_and_geometric_navigation() {
-        // 左 C1 | 右 (上 C2 / 下 C3)
+        // Left C1 | right (top C2 / bottom C3)
         let root = LayoutNode::Split(SplitNode {
             dir: Dir::V,
             ratio: 0.5,
@@ -1652,10 +1652,10 @@ mod tests {
         let ws = load_workspace(Some(json), None);
         assert_eq!(ws_tab(&ws, "t_1").init_command.as_deref(), Some("clear && claude -r s1"), "读的时候修坏 tab");
         assert_eq!(ws.maximized_container_id.as_deref(), Some("c_2"), "读的时候 normalize：放大跟焦点");
-        // 坏 JSON → 默认布局
+        // Bad JSON -> default layout
         let d = load_workspace(Some("{坏"), None);
         assert_eq!(collect_containers(&d.root).len(), 1);
-        // 旧格式：两个旧 tab 横向排开
+        // Old format: two old tabs laid out side by side
         let old = r#"[{"root":{"kind":"leaf","paneId":"p1"},"panes":[{"paneId":"p1","kind":"resume","cwd":"/a","initCommand":"clear && claude -r s","sessionId":"s","sessionShortId":"s"}],"activePaneId":"p1"},
                       {"root":{"kind":"leaf","paneId":"p2"},"panes":[],"activePaneId":"p2"}]"#;
         let m = load_workspace(None, Some(old));
@@ -1676,8 +1676,8 @@ mod tests {
         assert!(make_container_id().starts_with("c_"));
     }
 
-    /// 回归：并行跑测试时 ids_have_… 偶发撞 id（旧实现是非单射哈希，36⁴ 空间里有生日碰撞）。
-    /// 多线程同时造 2 万个，一个都不能撞
+    /// Regression: with parallel tests ids_have_… occasionally hit duplicate ids (the old implementation was a non-injective hash with birthday collisions in the 36⁴ space).
+    /// Many threads make 20,000 at once; not a single collision allowed
     #[test]
     fn ids_do_not_collide_across_threads() {
         let hs: Vec<_> = (0..8).map(|_| std::thread::spawn(|| (0..2500).map(|_| make_tab_id()).collect::<Vec<_>>())).collect();
@@ -1702,8 +1702,8 @@ mod tests {
     }
 }
 
-/// 自检（MAKIT_NATIVE_SELFTEST=layout）里的那个布局：左 | 中 | (右上 / 右下)，从右下 ⌥⌘← 必须到中间，
-/// 不能越过它跳到最左（边界相邻、距离 0 的优先）。
+/// The layout from the self-test (MAKIT_NATIVE_SELFTEST=layout): left | middle | (top right / bottom right); ⌥⌘← from bottom right must reach the middle,
+/// not skip past it to the far left (adjacent edges at distance 0 win).
 #[cfg(test)]
 mod nav_regression {
     use super::*;

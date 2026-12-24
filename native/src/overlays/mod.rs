@@ -1,9 +1,9 @@
-//! 浮层（D 包）：通用右键菜单、toast、⌘K 命令面板、⌘F 搜索条、会话详情、恢复 cwd 对话框、设置 ⌘,。
+//! Overlays (package D): generic context menu, toast, ⌘K command palette, ⌘F search bar, session details, recover-cwd dialog, settings ⌘,.
 //!
-//! 全部浮层挂在一个 `OverlayHost` 实体上（根视图最后一个孩子，铺满窗口、画在最上层），
-//! 它同时挂成全局 `GlobalOverlays`，别的包用下面这几个自由函数调用，不需要拿到实体。
+//! All overlays hang off one `OverlayHost` entity (the root view's last child, filling the window, drawn on top);
+//! it is also installed as the global `GlobalOverlays`, so other packages call the free functions below without holding the entity.
 //!
-//! ## 右键菜单（B 侧栏、C 工作区用）
+//! ## Context menu (used by the B sidebar and C workspace)
 //!
 //! ```ignore
 //! use crate::overlays::{self, MenuItem};
@@ -11,7 +11,7 @@
 //! div().on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
 //!     let sid = sid.clone();
 //!     overlays::show_context_menu(ev.position, window, cx, move |cx| {
-//!         // 闭包每帧都会被调一次：这里读 AppState 拿**当下**的状态，不要在外面先算好
+//!         // The closure is called every frame: read AppState here for the **current** state; don't precompute it outside
 //!         let pinned = AppState::global(cx).read(cx).is_pinned(&sid);
 //!         vec![
 //!             MenuItem::action(if pinned { "取消置顶" } else { "置顶" }, {
@@ -19,29 +19,29 @@
 //!                 move |_window, cx| overlays::session_ops::toggle_pin(&sid, cx)
 //!             }),
 //!             MenuItem::separator(),
-//!             MenuItem::action("关闭右侧", |_, _| {}).disabled(true), // 灰掉而不是不显示
+//!             MenuItem::action("关闭右侧", |_, _| {}).disabled(true), // greyed out rather than hidden
 //!         ]
 //!     });
 //!     cx.stop_propagation();
 //! }))
 //! ```
 //!
-//! - 落点：传鼠标的窗口坐标（`MouseDownEvent::position`），菜单自己量尺寸、按 `clamp_menu_position` 贴边
-//! - 关闭：点菜单外（左 / 右键）、Esc、点了某一项（先关菜单再调 handler）。关闭后焦点还给打开前的元素
-//! - handler 签名 `Fn(&mut Window, &mut App)`：里面可以再开别的浮层（详情、确认框……）
+//! - Position: pass the mouse's window coordinates (`MouseDownEvent::position`); the menu measures itself and clamps to the edges via `clamp_menu_position`
+//! - Closing: click outside the menu (left / right button), Esc, or click an item (the menu closes before the handler runs). Focus then returns to the element focused before opening
+//! - Handler signature `Fn(&mut Window, &mut App)`: it may open further overlays (details, confirm dialogs, ...)
 //!
-//! ## 其他入口
+//! ## Other entry points
 //!
-//! | 函数 | 用途 |
+//! | Function | Purpose |
 //! |---|---|
-//! | `show_toast(text, ms, cx)` | 底部居中的提示；时长常量见 `toast::` |
-//! | `open_detail(session_id, window, cx)` | 会话详情面板（侧栏右键「查看对话」） |
-//! | `session_ops::*` | 置顶 / 归档（运行中先弹系统确认框）/ 复制 / Finder 显示 / 打开会话 |
-//! | `recover::cwd_missing(tab_id, cwd, window, cx)` | 终端发现启动目录不在时调（A 包）；出的是 pane 底部的下拉选择器（#239），不是浮层 |
-//! | `search_bar::report_progress(..)` / `search_bar::set_target(..)` | ⌘F 搜索条和终端之间的接口（A 包） |
+//! | `show_toast(text, ms, cx)` | Bottom-centered notice; duration constants in `toast::` |
+//! | `open_detail(session_id, window, cx)` | Session details panel (sidebar context menu 「查看对话」 (View conversation)) |
+//! | `session_ops::*` | Pin / archive (running sessions get a system confirm dialog first) / copy / show in Finder / open session |
+//! | `recover::cwd_missing(tab_id, cwd, window, cx)` | Called when the terminal finds its start directory missing (package A); shows a dropdown picker at the bottom of the pane (#239), not an overlay |
+//! | `search_bar::report_progress(..)` / `search_bar::set_target(..)` | Interface between the ⌘F search bar and the terminal (package A) |
 //!
-//! 面板内的键（Esc / Enter / ↑↓ / ⌘Enter……）在 `actions::overlays` 里，context `Overlay`；
-//! 每个浮层的 key_context 都带 `Overlay`。输入框是 `text_input::TextInput`（带输入法），别的包也可以用。
+//! In-panel keys (Esc / Enter / ↑↓ / ⌘Enter, ...) are in `actions::overlays`, context `Overlay`;
+//! every overlay's key_context includes `Overlay`. The input box is `text_input::TextInput` (with IME support); other packages can use it too.
 
 pub mod context_menu;
 pub mod detail;
@@ -79,20 +79,20 @@ use style::*;
 pub struct GlobalOverlays(pub Entity<OverlayHost>);
 impl Global for GlobalOverlays {}
 
-/// 拿全局的浮层宿主。启动早期（根视图建好之前）是 None
+/// Get the global overlay host. None early in startup (before the root view is built)
 pub fn host(cx: &App) -> Option<Entity<OverlayHost>> {
     cx.try_global::<GlobalOverlays>().map(|g| g.0.clone())
 }
 
-/// 在鼠标处弹右键菜单。用法见文件头
+/// Pop up a context menu at the mouse. Usage in the file header
 pub fn show_context_menu(position: Point<Pixels>, window: &mut Window, cx: &mut App, build: impl Fn(&App) -> Vec<MenuItem> + 'static) {
     if let Some(h) = host(cx) {
         h.update(cx, |h, cx| h.open_menu(position, std::rc::Rc::new(build), window, cx));
     }
 }
 
-/// 带搜索框的菜单（项很多的下拉，比如主题）：顶部一个输入框，打字过滤，↑↓ 选、回车确认。
-/// `build` 照常给出全部项，过滤由外壳做
+/// Menu with a search box (dropdowns with many items, e.g. themes): an input on top, typing filters, ↑↓ selects, Enter confirms.
+/// `build` returns all items as usual; the shell does the filtering
 pub fn show_searchable_menu(position: Point<Pixels>, placeholder: &str, min_w: Option<f32>, window: &mut Window, cx: &mut App, build: impl Fn(&App) -> Vec<MenuItem> + 'static) {
     if let Some(h) = host(cx) {
         let placeholder = placeholder.to_string();
@@ -100,40 +100,40 @@ pub fn show_searchable_menu(position: Point<Pixels>, placeholder: &str, min_w: O
     }
 }
 
-/// 打开会话详情面板（侧栏右键「查看对话」）
+/// Open the session details panel (sidebar context menu 「查看对话」 (View conversation))
 pub fn open_detail(session_id: &str, window: &mut Window, cx: &mut App) {
     open_detail_at(session_id, None, window, cx);
 }
 
-/// 同上，但打开后跳到并高亮 `jump_to_item` 这一条消息（⌘K 内容匹配结果，#212）
+/// Same, but after opening jump to and highlight the `jump_to_item` message (⌘K content-match results, #212)
 pub fn open_detail_at(session_id: &str, jump_to_item: Option<String>, window: &mut Window, cx: &mut App) {
     if let Some(h) = host(cx) {
         h.update(cx, |h, cx| h.open_detail(session_id, jump_to_item, window, cx));
     }
 }
 
-/// 打开 ⌘F 搜索条并填入文字（终端右键「搜索选中内容」）
+/// Open the ⌘F search bar prefilled with text (terminal context menu 「搜索选中内容」 (Search selection))
 pub fn find_in_terminal(initial: Option<String>, window: &mut Window, cx: &mut App) {
     if let Some(h) = host(cx) {
         h.update(cx, |h, cx| h.open_search(initial, window, cx));
     }
 }
 
-/// 打开设置（侧栏菜单「设置…」；⌘, 走 action）
+/// Open settings (sidebar menu 「设置…」 (Settings…); ⌘, goes through the action)
 pub fn open_settings(window: &mut Window, cx: &mut App) {
     if let Some(h) = host(cx) {
         h.update(cx, |h, cx| h.open_settings(window, cx));
     }
 }
 
-/// 底部 toast，`ms` 毫秒后消失；新的直接替换旧的
+/// Bottom toast, gone after `ms` milliseconds; a new one replaces the old one
 pub fn show_toast(text: impl Into<SharedString>, ms: u64, cx: &mut App) {
     if let Some(h) = host(cx) {
         h.update(cx, |h, cx| h.toast(text.into(), ms, cx));
     }
 }
 
-/// 一个打开着的浮层视图 + 打开前的焦点（关掉后还回去）
+/// An open overlay view + the focus before it opened (restored on close)
 struct Open<V> {
     view: Entity<V>,
     prev: Option<FocusHandle>,
@@ -152,12 +152,12 @@ struct MenuState {
     pos: Point<Pixels>,
     build: MenuBuilder,
     focus: FocusHandle,
-    /// 打开前焦点在哪，关掉后还回去
+    /// Where focus was before opening; restored on close
     prev: Option<FocusHandle>,
-    /// 带搜索框的菜单：搜索框 + 当前高亮的可选项序号（`context_menu::selectable` 里的第几个）
+    /// Searchable menu: the search box + index of the highlighted selectable item (position in `context_menu::selectable`)
     search: Option<Entity<TextInput>>,
     sel: usize,
-    /// 菜单至少这么宽（下拉列表和触发它的选择框等宽）
+    /// Minimum menu width (a dropdown is as wide as the select box that opened it)
     min_w: Option<f32>,
 }
 
@@ -174,7 +174,7 @@ pub struct OverlayHost {
 }
 
 
-/// 快捷键再按一次怎么办（⌘, / ⌘F 双向）：没开 → 打开；开着且焦点在里面 → 关；开着但焦点跑到别处 → 拉回焦点
+/// What pressing the shortcut again does (⌘, / ⌘F toggle): not open -> open; open with focus inside -> close; open but focus elsewhere -> refocus
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShortcutToggle {
     Open,
@@ -194,7 +194,7 @@ pub fn shortcut_toggle(is_open: bool, has_focus: bool) -> ShortcutToggle {
 mod toggle_tests {
     use super::*;
 
-    /// 为什么要测：错了在界面上就是「⌘, 只能开不能关」「⌘F 焦点在别处时按了没反应」
+    /// Why test: wrong in the UI means "⌘, can open but not close" and "⌘F does nothing while focus is elsewhere"
     #[test]
     fn second_press_closes_only_when_focus_is_inside() {
         assert_eq!(shortcut_toggle(false, false), ShortcutToggle::Open);
@@ -204,7 +204,7 @@ mod toggle_tests {
     }
 }
 
-/// 关掉某个槽位里的浮层（焦点还回去）
+/// Close the overlay in a slot (focus restored)
 macro_rules! close_slot {
     ($this:ident . $slot:ident, $window:ident, $cx:ident) => {
         if let Some(o) = $this.$slot.take() {
@@ -215,7 +215,7 @@ macro_rules! close_slot {
 }
 
 impl OverlayHost {
-    /// 根视图建好侧栏 / 工作区之后调；同时挂成全局
+    /// Called after the root view builds the sidebar / workspace; also installs itself as the global
     pub fn install(state: Entity<AppState>, workspace: Entity<WorkspaceView>, cx: &mut App) -> Entity<Self> {
         let host = cx.new(|cx| {
             cx.observe(&state, |_, _, cx| cx.notify()).detach();
@@ -237,7 +237,7 @@ impl OverlayHost {
 
     // ---- ⌘K ----
 
-    /// ⌘K：开着就关，关着就开（每次打开都是新实体 = 重置 query / 光标 / 筛选栏 / 历史）
+    /// ⌘K: close if open, open if closed (each open is a new entity = query / cursor / filter bar / history reset)
     pub fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(p) = self.palette.take() {
             p.close(window);
@@ -258,7 +258,7 @@ impl OverlayHost {
         cx.notify();
     }
 
-    // ---- 设置 ⌘, ----
+    // ---- Settings ⌘, ----
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(s) = &self.settings {
@@ -275,7 +275,7 @@ impl OverlayHost {
         cx.notify();
     }
 
-    /// ⌘, 的双向：再按一次关（焦点在设置里时）
+    /// ⌘, toggle: pressing again closes (when focus is inside settings)
     pub fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.settings.as_ref().is_some_and(|s| s.view.read(cx).focus_handle().contains_focused(window, cx));
         match shortcut_toggle(self.settings.is_some(), focused) {
@@ -284,7 +284,7 @@ impl OverlayHost {
         }
     }
 
-    // ---- 会话详情 ----
+    // ---- Session details ----
 
     pub fn open_detail(&mut self, session_id: &str, jump_to_item: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let prev = match self.detail.take() {
@@ -300,13 +300,13 @@ impl OverlayHost {
         cx.notify();
     }
 
-    // ---- ⌘F 搜索条 ----
+    // ---- ⌘F search bar ----
 
     pub fn search_bar(&self) -> Option<Entity<search_bar::SearchBar>> {
         self.search.as_ref().map(|o| o.view.clone())
     }
 
-    /// ⌘F 的双向：再按一次关（焦点在搜索条里时）；焦点在终端里就拉回搜索条
+    /// ⌘F toggle: pressing again closes (when focus is in the search bar); with focus in the terminal, refocus the search bar
     pub fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.search.as_ref().is_some_and(|o| o.view.read(cx).focus_handle(cx).contains_focused(window, cx));
         match shortcut_toggle(self.search.is_some(), focused) {
@@ -335,10 +335,10 @@ impl OverlayHost {
         cx.notify();
     }
 
-    // ---- 右键菜单 ----
+    // ---- Context menu ----
 
     pub fn open_menu(&mut self, pos: Point<Pixels>, build: MenuBuilder, window: &mut Window, cx: &mut Context<Self>) {
-        // 菜单开着时再右键：先关旧的（旧的焦点记录作废，沿用最早那次的）
+        // Right-click while a menu is open: close the old one first (its focus record is dropped; keep the earliest one)
         let prev = match self.menu.take() {
             Some(m) => m.prev,
             None => window.focused(cx),
@@ -383,7 +383,7 @@ impl OverlayHost {
         cx.notify();
     }
 
-    /// 回车：执行高亮的那一项并关菜单（只有带搜索框的菜单响应）
+    /// Enter: run the highlighted item and close the menu (only searchable menus respond)
     fn menu_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.menu.as_ref() else { return };
         if m.search.is_none() {
@@ -410,7 +410,7 @@ impl OverlayHost {
         self.menu.is_some()
     }
 
-    /// 自检用：现在开着哪些浮层（逗号分隔）
+    /// For self-test: which overlays are open now (comma-separated)
     pub fn debug_open(&self) -> String {
         let mut v = Vec::new();
         for (on, name) in [
@@ -499,7 +499,7 @@ impl OverlayHost {
                     })
                     .when(check_slot, |d| d.child(div().w(px(CHECK_W)).flex_none().text_color(theme.accent).child(if checked { "✓" } else { "" })))
                     .when_some(preview, |d, colors| {
-                        // 色块：底色 + 6 个小圆点，一眼看出深浅和配色
+                        // Swatch: background + 6 small dots, showing light/dark and palette at a glance
                         let mut it = colors.into_iter();
                         let bg = it.next().unwrap_or(theme.bg);
                         d.child(
@@ -521,7 +521,7 @@ impl OverlayHost {
                     })
                     .child(div().flex_1().child(label))
                     .when_some(remove, |d, remove| {
-                        // ✕ 只在鼠标移到这一行时显示；点它只删，不触发整行的「选中」，菜单也不关
+                        // ✕ shows only while hovering this row; clicking it only removes, doesn't select the row, and keeps the menu open
                         let (host, danger, fg, subtle) = (host_for_remove, theme.danger, theme.fg, theme.fg_subtle);
                         d.child(
                             div()
@@ -558,7 +558,7 @@ impl OverlayHost {
                 .absolute()
                 .size_full()
                 .child(
-                    // 背板：点外面（左 / 右键）只关菜单，底下的元素收不到这一下
+                    // Backdrop: clicking outside (left / right button) only closes the menu; elements below don't get the click
                     div()
                         .id("menu-backdrop")
                         .absolute()
@@ -590,7 +590,7 @@ impl OverlayHost {
                         .rounded(px(RADIUS_MD))
                         .shadow(vec![shadow(8.0, 24.0, theme.var("--shadow-strong"))])
                         .when_some(search, |d, input| {
-                            // 搜索行固定在顶部，不跟着列表滚走
+                            // The search row stays pinned at the top and doesn't scroll with the list
                             d.child(
                                 div()
                                     .h(px(SEARCH_H))
@@ -618,7 +618,7 @@ impl OverlayHost {
     pub fn toast(&mut self, text: SharedString, ms: u64, cx: &mut Context<Self>) {
         self.toast = Some(text);
         cx.notify();
-        // 新 toast 替换旧的：旧的计时任务随 Task 一起丢掉
+        // A new toast replaces the old one: the old timer is dropped along with its Task
         self.toast_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
             let _ = this.update(cx, |h, cx| {
@@ -631,7 +631,7 @@ impl OverlayHost {
     fn render_toast(&self, cx: &App) -> Option<gpui::AnyElement> {
         let text = self.toast.clone()?;
         let theme = cx.theme();
-        // `.toast`：底部 16px 居中，--fg 底 / --bg 字（反色），8px 14px，--radius-md，12px
+        // `.toast`: centered 16px from the bottom, --fg background / --bg text (inverted), 8px 14px, --radius-md, 12px
         Some(
             div()
                 .absolute()
@@ -660,8 +660,8 @@ impl Render for OverlayHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let toast = self.render_toast(cx);
         let menu = self.render_menu(window, cx);
-        // 铺满窗口的透明层；自己不挂任何鼠标处理，不挡底下的点击 —— 只有打开的浮层才挡。
-        // 叠放顺序照 CSS 的 z-index：搜索条(150) < ⌘K / 设置 / 恢复(200) < toast(1000) < 详情(2000) < 右键菜单(9999)
+        // A transparent layer filling the window; it has no mouse handlers itself and doesn't block clicks below -- only open overlays do.
+        // Stacking order follows the CSS z-index: search bar(150) < ⌘K / settings(200) < toast(1000) < details(2000) < context menu(9999)
         div()
             .absolute()
             .top_0()
