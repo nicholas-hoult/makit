@@ -1,8 +1,8 @@
-//! 全 app 唯一的 tooltip（Tauri 版用的是 WebView 原生的 `title` 属性，只有一种长相）。
+//! The one tooltip for the whole app (the Tauri version used the WebView's native `title` attribute, which has only one look).
 //!
-//! 之前侧栏、标题栏 / 工作区、通知抽屉各写了一份，长相各不一样（字号 11 / 12、边框 border / border-strong、
-//! 有的没设字体）—— 鼠标悬停在不同地方，提示框看起来像来自不同的软件。现在只此一份，
-//! 用法：`.tooltip(tip("文字"))`，文字可以是 `&str` / `String` / `SharedString`。
+//! Previously the sidebar, titlebar / workspace and notification drawer each had their own, all looking different (font size 11 / 12, border vs
+//! border-strong, some with no font set) -- hovering in different places, the tooltips looked like they came from different apps. Now there is only this one.
+//! Usage: `.tooltip(tip("text"))`, where the text can be `&str` / `String` / `SharedString`.
 
 use gpui::{div, prelude::*, px, AnyView, App, Context, IntoElement, Render, SharedString, Window};
 
@@ -28,7 +28,7 @@ impl Render for Tip {
     }
 }
 
-/// 给 `.tooltip(...)` 用的构造器
+/// Constructor for use with `.tooltip(...)`
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text: SharedString = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()

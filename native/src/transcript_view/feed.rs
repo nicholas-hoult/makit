@@ -1,10 +1,10 @@
-//! 读会话文件的一次增量轮询（查看对话面板、可重排视图共用）。
+//! One incremental poll of a session file (shared by the transcript viewer panel and the rearrangeable view).
 //!
-//! `poll` 在后台线程里跑：reader 读新增的完整行，变化的 Item 克隆出来交给前台，前台不碰 reader。
+//! `poll` runs on a background thread: the reader reads newly appended complete lines, changed Items are cloned and handed to the foreground, which never touches the reader.
 
 use makit_core::transcript::{Changes, Item, TranscriptReader};
 
-/// 后台线程一次 `poll()` 的结果：Item 已经克隆出来，前台不碰 reader
+/// Result of one background-thread `poll()`: Items are already cloned, the foreground never touches the reader
 pub struct Poll {
     pub changes: Changes,
     pub total: usize,

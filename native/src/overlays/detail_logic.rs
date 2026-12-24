@@ -1,14 +1,14 @@
-//! 会话详情面板的纯逻辑：头部副标题、消息时间戳、正序 / 倒序（照 App.tsx:2194-2252）。
+//! Pure logic for the session detail panel: header subtitle, message timestamps, oldest-first / newest-first order (follows App.tsx:2194-2252).
 
 use crate::ts;
 use makit_core::SessionMeta;
 
-/// 时间戳取前 19 位、T 换成空格（`2026-09-27T10:11:12.345Z` → `2026-09-27 10:11:12`）
+/// Takes the first 19 characters of a timestamp and replaces T with a space (`2026-09-27T10:11:12.345Z` → `2026-09-27 10:11:12`)
 pub fn format_ts(ts: &str) -> String {
     ts.chars().take(19).collect::<String>().replacen('T', " ", 1)
 }
 
-/// 「mtime (humanize) · N 条用户消息 · M 条对话 · @branch · worktree」
+/// 「mtime (humanize) · N 条用户消息 · M 条对话 · @branch · worktree」 (mtime (humanize) · N user messages · M messages · @branch · worktree)
 pub fn subtitle(s: &SessionMeta, n_messages: usize) -> String {
     let mut out = ts!("detail.summary", time = s.mtime_display, humanize = s.humanize, users = s.user_msg_count, msgs = n_messages);
     if !s.git_branch.is_empty() {
@@ -20,7 +20,7 @@ pub fn subtitle(s: &SessionMeta, n_messages: usize) -> String {
     out
 }
 
-/// 显示顺序的下标。默认倒序（新 → 旧）
+/// Indices in display order. Reversed by default (newest → oldest)
 pub fn display_order(len: usize, reversed: bool) -> Vec<usize> {
     if reversed { (0..len).rev().collect() } else { (0..len).collect() }
 }

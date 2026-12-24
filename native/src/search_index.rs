@@ -1,4 +1,4 @@
-//! Cross-session text search index for ⌘K's content-match group (#212, 总管 #D-2132).
+//! Cross-session text search index for ⌘K's content-match group (#212, supervisor #D-2132).
 //!
 //! Built lazily on the first search, not at startup: scanning every session's transcript once (`open_transcript`
 //! + a full `poll()` per session) is real work -- fine to pay once when someone actually searches content, wrong
@@ -11,7 +11,7 @@
 //! session's messages were. Measured on a real ~3.7 GB / 217-session `~/.claude/projects`: the old full-`Item`
 //! design's peak RSS was ~309 MB; this one's is ~149 MB.
 //!
-//! Stays current without a restart (#D-2134 增量更新): each session's entry also remembers the `mtime` it was
+//! Stays current without a restart (#D-2134 incremental update): each session's entry also remembers the `mtime` it was
 //! indexed at, and [`ensure_fresh`] only re-parses the sessions whose `mtime` has actually moved since.
 
 use std::collections::HashMap;
@@ -51,7 +51,7 @@ fn model(cx: &mut App) -> Arc<Mutex<Corpus>> {
     cx.global::<Model>().0.clone()
 }
 
-/// Whether the *first* build is still running (for the palette's "正在建索引" hint) -- a later incremental
+/// Whether the *first* build is still running (for the palette's 「正在建索引」 (building index) hint) -- a later incremental
 /// refresh never reports this, since results from before it started are still valid and showing.
 pub fn is_building(cx: &mut App) -> bool {
     model(cx).lock().unwrap().state == BuildState::Building
@@ -139,7 +139,7 @@ pub fn handle(cx: &mut App) -> Handle {
 }
 
 impl Handle {
-    /// One hit per session that has any (#212 一期 shows one snippet per session, not every message in it), in
+    /// One hit per session that has any (#212 phase 1 shows one snippet per session, not every message in it), in
     /// no particular order; empty (never blocks) while the index has not finished building yet. Stops after
     /// [`MAX_CONTENT_MATCHES`] sessions. Splits the corpus across a few threads (#D-2146: measured 50-70ms single
     /// threaded on a real ~3.7 GB / 217-session history, ~15-20ms split across this machine's 4 physical cores) --

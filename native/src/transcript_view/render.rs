@@ -1,5 +1,5 @@
-//! 单个 `Item` 的画法：沿用 Claude Code TUI 的视觉语法（`>` 用户、`●` 回答 / 工具、`⎿` 结果、`✻` 思考），
-//! 等宽字体、无气泡。工具调用和思考默认折叠成一行，点开看全文（#231 TRD §13）。
+//! How a single `Item` is drawn: follows the Claude Code TUI's visual grammar (`>` user, `●` reply / tool, `⎿` result, `✻` thinking),
+//! monospace, no bubbles. Tool calls and thinking collapse to one line by default; click to see the full text (#231 TRD §13).
 
 use crate::{tr, ts};
 use std::rc::Rc;
@@ -11,13 +11,13 @@ use super::logic::{format_duration, split_blocks, tool_input_text, tool_summary,
 use crate::overlays::style::{mix_alpha, RADIUS};
 use crate::theme::Theme;
 
-/// 点折叠行时调用：参数是 Item 的 id
+/// Called when a collapsed row is clicked: the argument is the Item's id
 pub type Toggle = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 const TEXT_PX: f32 = 12.0;
 const LINE_PX: f32 = 18.0;
 
-/// 左边一列符号 + 右边正文
+/// A column of symbols on the left + body text on the right
 fn row(prefix: &str, color: Hsla, body: impl IntoElement) -> gpui::Div {
     div()
         .flex()
@@ -31,7 +31,7 @@ fn plain(th: &Theme, text: &str) -> gpui::Div {
     div().text_color(th.fg).child(text.to_string())
 }
 
-/// 助手回复：段落照常折行，代码块不折行、超宽横向滚动
+/// Assistant reply: paragraphs wrap normally; code blocks don't wrap and scroll horizontally when too wide
 fn markdown(item_id: &str, th: &Theme, text: &str) -> gpui::Div {
     let mut col = div().flex().flex_col().gap(px(6.0));
     for (i, b) in split_blocks(text).into_iter().enumerate() {

@@ -196,8 +196,8 @@ Swapouts:                                     391537.\n";
         assert!((ratio - available as f32 / total as f32).abs() < 1e-6);
     }
 
-    // #D-2118: 用户实测的真实事故 -- 只有 7.5% 是严格意义的 free，但 inactive/speculative/purgeable 合计让
-    // 真正可用的有 78%，旧的只认 free 的算法会把这台机器误判成内存紧张，拒掉所有 resume
+    // #D-2118: a real incident the user measured -- only 7.5% was strictly free, but inactive/speculative/purgeable together made
+    // 78% actually available; the old free-only algorithm misjudged this machine as low on memory and refused every resume
     #[test]
     fn low_free_but_high_available_reads_as_available_not_low_memory() {
         let sample = "Pages free:                                   75000.\n\

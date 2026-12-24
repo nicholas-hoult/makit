@@ -84,7 +84,7 @@ pub fn evictable(c: &ActiveCandidate) -> bool {
     c.run_state == RunState::Idle && !c.pinned && !c.focused
 }
 
-/// The eviction victim: the evictable candidate that has sat idle the longest ("队尾最久没动的那个"). `None` when
+/// The eviction victim: the evictable candidate that has sat idle the longest ("the one at the back of the queue that has gone untouched longest"). `None` when
 /// nothing qualifies (everything is busy, waiting, pinned, or in front of the user) -- the cap then just blocks.
 pub fn eviction_victim(candidates: &[ActiveCandidate]) -> Option<&ActiveCandidate> {
     candidates.iter().filter(|c| evictable(c)).min_by_key(|c| c.last_active)
@@ -136,7 +136,7 @@ pub fn decide_eviction(limit: CapacityLimit, victim: Option<&ActiveCandidate>, p
     }
 }
 
-/// Every session id that is some pane's current tab right now (#D-2090 接线阶段): a split layout can show more
+/// Every session id that is some pane's current tab right now (#D-2090 wiring phase): a split layout can show more
 /// than one at once, all "being looked at". Feeds `ActiveCandidate.focused` -- separate from `evictable` itself so
 /// it can be tested against plain `LayoutNode` fixtures the same way `state::binding` does.
 pub fn focused_session_ids(root: &LayoutNode) -> HashSet<String> {
@@ -147,7 +147,7 @@ pub fn focused_session_ids(root: &LayoutNode) -> HashSet<String> {
         .collect()
 }
 
-/// Builds the eviction queue's candidate list from the live session list (#D-2090 接线阶段): only running sessions
+/// Builds the eviction queue's candidate list from the live session list (#D-2090 wiring phase): only running sessions
 /// count (a stopped tab is not occupying anything), everything else is a straight lookup against the two sets the
 /// caller already has (pinned sessions, focused tab ids).
 pub fn active_candidates(sessions: &[SessionMeta], pinned: &HashSet<String>, focused: &HashSet<String>) -> Vec<ActiveCandidate> {

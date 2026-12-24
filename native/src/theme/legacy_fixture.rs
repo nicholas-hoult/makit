@@ -1,7 +1,7 @@
-//! 测试专用：切换到精选主题（#248）之前的 25 套内置主题的源色。
+//! Test-only: source colors of the 25 built-in themes from before the switch to curated themes (#248).
 //!
-//! 为什么留着：`derive.rs` 的测试要拿 Tauri 版 `deriveVars` 对这 25 套的推导结果（`tests/fixtures/theme-derived.json`）
-//! 逐项对，证明 Rust 的推导算法和 TS 版一致。内置列表换了，算法的这份对照仍然有用，输入就从这里取。
+//! Why it is kept: `derive.rs`'s tests compare against the Tauri version's `deriveVars` output for these 25 (`tests/fixtures/theme-derived.json`)
+//! item by item, proving the Rust derivation matches the TS one. The built-in list changed, but this check of the algorithm is still useful, so its input comes from here.
 
 use super::derive::ThemeSource;
 

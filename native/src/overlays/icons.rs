@@ -1,6 +1,6 @@
-//! 浮层用到的图标路径（`native/assets/icons/*.svg`，从 Tauri 版的内联 SVG 原样抽出，文件头注释写着来源）。
-//! 文件本身登记在 `crate::assets::FILES`，那里是全应用唯一的 AssetSource。
-//! 用法：`svg().path(icons::SEARCH).size(px(16.)).text_color(颜色)`（svg 当遮罩，颜色取 text_color）。
+//! Icon paths used by the overlays (`native/assets/icons/*.svg`, extracted verbatim from the Tauri version's inline SVGs; each file's header comment names its source).
+//! The files themselves are registered in `crate::assets::FILES`, the app's single AssetSource.
+//! Usage: `svg().path(icons::SEARCH).size(px(16.)).text_color(color)` (the svg acts as a mask; the color comes from text_color).
 
 pub const SEARCH: &str = "icons/search.svg";
 pub const FILTER: &str = "icons/filter.svg";

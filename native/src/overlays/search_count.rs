@@ -1,24 +1,24 @@
-//! ⌘F 搜索条的计数文本（照 `src/searchCount.ts`）。
+//! Count text for the ⌘F search bar (follows `src/searchCount.ts`).
 //!
-//! 值得单独测的原因全在边界上：终端给的结果下标是 **0-based**，而且匹配数超过高亮上限时下标是 **-1**。
-//! 任一处理错，用户看到的就是「0/17」这种差一错误，或者一个匹配上千次的搜索显示「0/1234」。
+//! Why it is tested on its own is all in the edges: the result index the terminal reports is **0-based**, and it is **-1** when the match count exceeds the highlight cap.
+//! Get either wrong and the user sees an off-by-one like 「0/17」, or a search with over a thousand matches showing 「0/1234」.
 
 use crate::ts;
-/// 终端报上来的搜索进度（A 包通过 `search_bar::report_progress` 推过来）
+/// Search progress reported by the terminal (package A pushes it via `search_bar::report_progress`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SearchProgress {
-    /// 当前停在第几个（0-based）；说不出来时 -1
+    /// Which match it is currently on (0-based); -1 when it can't tell
     pub index: i64,
     pub count: usize,
 }
 
-/// 搜索词为空 / 还没收到过结果 → None（刚打开搜索条时不先闪一个「无结果」）
+/// Empty search term / no result received yet → None (so a just-opened search bar doesn't flash 「无结果」 (no results) first)
 pub fn format_search_count(term: &str, p: Option<SearchProgress>) -> Option<String> {
     if term.trim().is_empty() {
         return None;
     }
     let p = p?;
-    // count==0 必须排在 index<0 前面：没有匹配时两个条件同时成立
+    // count==0 must come before index<0: with no matches both conditions hold at once
     if p.count == 0 {
         return Some(ts!("search.no_results").into());
     }
@@ -30,7 +30,7 @@ pub fn format_search_count(term: &str, p: Option<SearchProgress>) -> Option<Stri
 
 #[cfg(test)]
 mod tests {
-    //! 向量照搬 `scripts/test-search-count.ts`
+    //! Test vectors copied from `scripts/test-search-count.ts`
     use super::*;
 
     fn p(index: i64, count: usize) -> Option<SearchProgress> {

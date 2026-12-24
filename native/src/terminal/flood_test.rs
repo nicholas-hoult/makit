@@ -1,9 +1,9 @@
-//! 输出背压的回归测试（Tauri 版 #229：没有背压时 `yes` 刷屏内存无限涨、Ctrl-C 排队 2 分钟）。
+//! Regression test for output backpressure (Tauri version #229: without backpressure a `yes` flood grew memory without bound and Ctrl-C queued for 2 minutes).
 //!
-//! GPUI 版的读线程是 alacritty 的 EventLoop：读多少解析多少（解析在同一个线程里、持 Term 锁），解析跟不上就不再读，
-//! 内核 PTY 缓冲一满 `yes` 就阻塞在 write 上。所以理论上天然有背压 —— 这里用真 PTY + 真 `yes` 量一遍，
-//! 不靠推理：刷 3 秒，看进程内存涨了多少、Ctrl-C 之后多久子进程退出。
-//! 界面线程不参与（事件通道由一个线程照常抽干），量的是「解析 + 缓冲」这条链本身。
+//! The GPUI version's reader thread is alacritty's EventLoop: it parses whatever it reads (on the same thread, holding the Term lock) and stops reading
+//! when parsing falls behind, so once the kernel PTY buffer fills `yes` blocks on write. So in theory backpressure comes for free -- this measures it
+//! with a real PTY + real `yes` instead of reasoning: flood for 3 seconds, see how much process memory grew and how long the child takes to exit after Ctrl-C.
+//! The UI thread is not involved (one thread drains the event channel as usual); what is measured is the "parse + buffer" chain itself.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ fn yes_flood_has_backpressure_and_ctrl_c_is_fast() {
         &TermSize { cols: 120, rows: 40 },
         Listener(tx.clone()),
     )));
-    // 事件通道由一个线程抽干（界面线程的角色）；记下子进程退出的时刻和 Wakeup 次数
+    // One thread drains the event channel (playing the UI thread's role); records when the child exits and the Wakeup count
     let exited_at: Arc<Mutex<Option<Instant>>> = Arc::default();
     let wakeups = Arc::new(Mutex::new(0u64));
     let (e2, w2) = (exited_at.clone(), wakeups.clone());
@@ -48,7 +48,7 @@ fn yes_flood_has_backpressure_and_ctrl_c_is_fast() {
             break;
         }
     });
-    // exec yes：yes 自己就是会话首进程 / 前台进程组，^C 经行规程变成 SIGINT 直接打到它
+    // exec yes: yes itself is the session leader / foreground process group, so ^C becomes SIGINT via the line discipline and hits it directly
     let options = tty::Options {
         shell: Some(tty::Shell::new("/bin/sh".into(), vec!["-c".into(), "exec yes".into()])),
         working_directory: None,
@@ -69,7 +69,7 @@ fn yes_flood_has_backpressure_and_ctrl_c_is_fast() {
     let rss1 = rss_kb(me);
     let sent = Instant::now();
     notifier.notify(&b"\x03"[..]);
-    // 子进程退出的时刻（debug 构建里解析慢，内核缓冲里剩下的那点输出要先解析完，退出事件才轮得到）
+    // When the child exits (parsing is slow in debug builds: the output left in the kernel buffer is parsed first, only then the exit event)
     let deadline = Instant::now() + Duration::from_secs(10);
     while exited_at.lock().unwrap().is_none() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(2));

@@ -1,8 +1,8 @@
-//! makit 的 GPUI 原生界面（#226）。入口只调 `app::run`，结构见 lib.rs。
+//! makit's native GPUI interface (#226). The entry point only calls `app::run`; see lib.rs for the structure.
 //!
-//! 唯一的例外是 `hook` 子命令（#215 第 1 期）：Claude Code 每次触发 hook 事件都会起一次这个进程，装在
-//! `~/.claude/hooks/makit-hook.sh` 里调 `"$EXE" hook "$SOCK"`，所以要在建 GPUI 窗口之前就分流掉，
-//! 不然每条 hook 事件都会闪一下界面。
+//! The one exception is the `hook` subcommand (#215 phase 1): Claude Code starts this process for every hook event, via
+//! `"$EXE" hook "$SOCK"` installed in `~/.claude/hooks/makit-hook.sh`, so it has to branch off before any GPUI window is created,
+//! or every hook event would flash the UI.
 
 // Release builds on Windows are GUI-subsystem so no console window opens next to the app.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
