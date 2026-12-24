@@ -226,9 +226,26 @@ fn primary_btn(theme: &Theme, id: &'static str, label: SharedString) -> gpui::St
         .child(label)
 }
 
+/// Gap between the card and the window's right / bottom edges (design px)
+const CARD_MARGIN: f32 = 16.0;
+/// Card width when the window has room for it (design px)
+const CARD_WIDTH: f32 = 540.0;
+
+/// Card width and maximum height in window pixels for a `viewport_w` x `viewport_h` window at UI scale `scale`: the preferred width,
+/// narrowed so the card keeps its margin on both sides, and a height cap that keeps the top margin too, so the card never runs off the
+/// window (the rows scroll instead).
+pub(crate) fn card_box(viewport_w: f32, viewport_h: f32, scale: f32) -> (f32, f32) {
+    let margin = CARD_MARGIN * scale;
+    let w = (CARD_WIDTH * scale).min(viewport_w - 2.0 * margin).max(0.0);
+    let max_h = (viewport_h - 2.0 * margin).max(0.0);
+    (w, max_h)
+}
+
 impl Render for OnboardingCard {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let vp = window.viewport_size();
+        let (card_w, card_max_h) = card_box(f32::from(vp.width), f32::from(vp.height), crate::ui_scale::get());
         let (language, theme_id, chosen, claude_found) = {
             let s = self.state.read(cx);
             (s.prefs.language.clone(), s.prefs.theme.id.clone(), s.prefs.theme.chosen, s.tools.claude())
@@ -406,10 +423,10 @@ impl Render for OnboardingCard {
         // Floating, bottom-right, above the workspace and below menus. `occlude` keeps clicks on the card from reaching the terminal behind it.
         div()
             .absolute()
-            .right(px(16.0))
-            .bottom(px(16.0))
-            .w(px(540.0))
-            .max_h_full()
+            .right(px(CARD_MARGIN))
+            .bottom(px(CARD_MARGIN))
+            .w(gpui::px(card_w))
+            .max_h(gpui::px(card_max_h))
             .occlude()
             .flex()
             .flex_col()
@@ -420,9 +437,8 @@ impl Render for OnboardingCard {
             .shadow_lg()
             .text_color(theme.fg)
             .child(header)
-            .child(notify_row)
-            .children(hook_row)
-            .child(look_row)
+            // The rows scroll inside the card when the window is too short (the expanded theme grid is the tall part); header and footer stay put.
+            .child(div().id("ob-body").flex_shrink().min_h_0().overflow_y_scroll().child(notify_row).children(hook_row).child(look_row))
             .child(footer)
     }
 }
@@ -430,6 +446,16 @@ impl Render for OnboardingCard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Why this is tested: the card floats at the bottom-right with a fixed width; in a short or narrow window it ran off the top / left
+    /// edge (the expanded 18-theme grid is ~500px tall), cutting off the header and its "don't show again" link with no way to reach them.
+    #[test]
+    fn card_fits_inside_small_windows() {
+        assert_eq!(card_box(1280.0, 820.0, 1.0), (540.0, 788.0), "roomy window: preferred width, height capped at the window minus margins");
+        assert_eq!(card_box(500.0, 400.0, 1.0), (468.0, 368.0), "narrow and short: keeps a 16px margin on every side");
+        assert_eq!(card_box(1280.0, 820.0, 1.25), (675.0, 780.0), "UI scale grows the card and its margins together");
+        assert_eq!(card_box(10.0, 10.0, 1.0), (0.0, 0.0), "never negative");
+    }
 
     /// Why this is tested: the card's wording ("1 / 2", "all set") and the Finish button both hang on this count. If the optional look
     /// row or a hidden hook row were counted, a new user without Claude Code could never reach "all set".
