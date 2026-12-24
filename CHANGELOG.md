@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The reflowable conversation view (experimental) now shows the history of a session opened right after it started: it used to look for the session file once and, if Claude had not written it yet, stay empty for good (#362)
+
 ## [0.2.45] - 2026-12-24
 
 ### Fixed

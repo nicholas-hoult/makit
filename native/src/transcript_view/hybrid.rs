@@ -25,6 +25,14 @@ use crate::theme::ActiveTheme;
 
 /// Session file poll interval (step 3.3 will adapt it to PTY activity)
 const POLL_MS: u64 = 300;
+/// Retry delay while the session file does not exist yet: starts here and doubles up to `OPEN_RETRY_MAX_MS` (#362). Each look scans the
+/// Claude projects dir, the Codex sessions dir and the OpenCode database, so a session that never gets a file must not cost that every second
+const OPEN_RETRY_MS: u64 = 1000;
+const OPEN_RETRY_MAX_MS: u64 = 10_000;
+
+fn next_open_retry(delay_ms: u64) -> u64 {
+    (delay_ms * 2).min(OPEN_RETRY_MAX_MS)
+}
 
 pub struct HybridView {
     terminal: Entity<TerminalView>,
@@ -46,18 +54,27 @@ impl HybridView {
         let observe = cx.observe(&terminal, |_, _, cx| cx.notify());
         let id = session_id.clone();
         cx.spawn(async move |this, cx| {
-            let first = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut reader = makit_core::sessions::open_transcript(&id)?;
-                    let p = poll(&mut reader).ok()?;
-                    Some((Arc::new(Mutex::new(reader)), p))
-                })
-                .await;
-            // No session file yet (claude just started, no first message sent): stay empty for now, look again after a while
-            let (reader, p) = match first {
-                Some(v) => v,
-                None => return,
+            // No session file yet (claude just started, no first message sent): stay empty and look again (backing off) until it appears
+            // or the view goes away (#362: this used to give up after the first try, so a freshly started session never showed history)
+            let mut delay = OPEN_RETRY_MS;
+            let (reader, p) = loop {
+                let id = id.clone();
+                let first = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let mut reader = makit_core::sessions::open_transcript(&id)?;
+                        let p = poll(&mut reader).ok()?;
+                        Some((Arc::new(Mutex::new(reader)), p))
+                    })
+                    .await;
+                if let Some(v) = first {
+                    break v;
+                }
+                cx.background_executor().timer(Duration::from_millis(delay)).await;
+                delay = next_open_retry(delay);
+                if this.update(cx, |_, _| ()).is_err() {
+                    return;
+                }
             };
             if this.update(cx, |h, cx| h.apply(p, true, cx)).is_err() {
                 return;
@@ -188,5 +205,23 @@ impl Render for HybridView {
         })
         .size_full();
         div().relative().size_full().bg(theme.bg).child(body).child(measure).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Why this is tested: while a new session has no file yet the view keeps looking for it (#362); each look scans three tool
+    /// directories, so the delay must grow and stop at a ceiling instead of looking every second forever (or never again).
+    #[test]
+    fn open_retry_backs_off_to_a_ceiling() {
+        let mut d = OPEN_RETRY_MS;
+        let mut seen = vec![d];
+        for _ in 0..6 {
+            d = next_open_retry(d);
+            seen.push(d);
+        }
+        assert_eq!(seen, vec![1000, 2000, 4000, 8000, 10_000, 10_000, 10_000]);
     }
 }
