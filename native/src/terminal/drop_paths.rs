@@ -1,14 +1,14 @@
-//! 从 Finder 拖文件进终端 → 在命令行里插入文件路径（TS 版 `src/dropPaths.ts`，测试向量照搬 `test-drop-paths.ts`）。
+//! Drag files from Finder into the terminal → insert their paths on the command line (TS version `src/dropPaths.ts`, test vectors copied from `test-drop-paths.ts`).
 //!
-//! GPUI 的 `ExternalPaths` 直接给 `PathBuf`，不用像 WebView 那样从 `text/uri-list` 解 `file://`；
-//! 但解析函数照样移植（将来从粘贴板 / 别的来源拿到 URL 时用），引号和拼接规则是实际在用的。
+//! GPUI's `ExternalPaths` hands us `PathBuf`s directly, so there's no need to decode `file://` from `text/uri-list` as in a WebView;
+//! the parsing functions are ported anyway (for URLs from the pasteboard / other sources later); the quoting and joining rules are what's actually used.
 //!
-//! 为什么单独测：两类边界 —— 百分号解码、要不要加引号。错了不是「不好看」，而是往用户的命令行里插进一个错的东西。
-//! 引号**刻意用黑名单**：非 ASCII 在 shell 里就是普通字符，白名单会把每一个中文文件名都套上引号。
+//! Why test it separately: two kinds of edge cases — percent-decoding and whether to quote. A bug isn't "ugly", it inserts something wrong into the user's command line.
+//! Quoting **deliberately uses a blacklist**: non-ASCII is an ordinary character in the shell, and a whitelist would quote every Chinese file name.
 
-/// 单行 → 绝对路径，不是文件就返回 None（拖网页链接进来也会给 uri-list，http 不能当路径插进去）
+/// One line → absolute path; returns None if it isn't a file (dragging in a web link also yields a uri-list, and http can't be inserted as a path)
 pub fn file_url_to_path(raw: &str) -> Option<String> {
-    // uri-list 按 RFC 2483 是 CRLF 分隔，行尾的 \r 得吃掉
+    // Per RFC 2483 a uri-list is CRLF-separated, so the trailing \r has to be stripped
     let s = raw.trim();
     if s.is_empty() {
         return None;
@@ -20,7 +20,7 @@ pub fn file_url_to_path(raw: &str) -> Option<String> {
         return None;
     }
     let mut rest = &s[7..];
-    // file:///path 和 file://localhost/path 都合法，后者要把 host 摘掉
+    // file:///path and file://localhost/path are both valid; the latter needs the host stripped
     if rest.len() >= 10 && rest[..10].eq_ignore_ascii_case("localhost/") {
         rest = &rest[9..];
     }
@@ -30,8 +30,8 @@ pub fn file_url_to_path(raw: &str) -> Option<String> {
     decode_uri_component(rest)
 }
 
-/// 同 JS `decodeURIComponent`：坏的百分号编码（`%zz`、截断的 `%E6`、解出来不是 UTF-8）一律失败 ——
-/// 宁可不插也不要插一个半解码的路径
+/// Same as JS `decodeURIComponent`: any bad percent-encoding (`%zz`, a truncated `%E6`, a result that isn't UTF-8) fails —
+/// better to insert nothing than a half-decoded path
 fn decode_uri_component(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -49,8 +49,8 @@ fn decode_uri_component(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// 按 POSIX 规则给路径加引号：含 shell 元字符（空白、`|&;<>()$\`\\"'*?[]{}~!#`）就整体套单引号，
-/// 单引号本身写成 `'\''`
+/// Quote a path by POSIX rules: if it contains shell metacharacters (whitespace, `|&;<>()$\`\\"'*?[]{}~!#`), wrap the whole thing in single quotes,
+/// writing a single quote itself as `'\''`
 pub fn quote_for_shell(path: &str) -> String {
     let special = |c: char| c.is_whitespace() || "|&;<>()$`\\\"'*?[]{}~!#".contains(c);
     if !path.chars().any(special) {
@@ -59,13 +59,13 @@ pub fn quote_for_shell(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
-/// 从拖拽数据里把所有文件路径抠出来：先 `text/uri-list`（跳过 `#` 注释、兼容 CRLF），
-/// 什么都没有才看 `text/plain`；按路径去重
+/// Extract all file paths from drag data: `text/uri-list` first (skipping `#` comments, CRLF-tolerant),
+/// falling back to `text/plain` only if that yields nothing; deduplicated by path
 pub fn parse_dropped_paths(uri_list: &str, plain: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let collect = |blob: &str, out: &mut Vec<String>| {
         for line in blob.split('\n') {
-            // RFC 2483：# 开头是注释
+            // RFC 2483: lines starting with # are comments
             if line.trim().starts_with('#') {
                 continue;
             }
@@ -77,14 +77,14 @@ pub fn parse_dropped_paths(uri_list: &str, plain: &str) -> Vec<String> {
         }
     };
     collect(uri_list, &mut out);
-    // uri-list 是首选；只有它什么都没给出来时才看 text/plain，避免同一批文件解析两遍
+    // uri-list is preferred; text/plain is read only when it yields nothing, so the same files aren't parsed twice
     if out.is_empty() {
         collect(plain, &mut out);
     }
     out
 }
 
-/// 拼成要写进 PTY 的文本：各自判断引号、空格连接、末尾一个空格（Terminal.app / iTerm2 惯例）。空 → 空串
+/// Build the text to write to the PTY: quote each path as needed, join with spaces, one trailing space (Terminal.app / iTerm2 convention). Empty → empty string
 pub fn format_paths_for_terminal(paths: &[String]) -> String {
     if paths.is_empty() {
         return String::new();

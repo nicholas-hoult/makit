@@ -1,14 +1,14 @@
-//! OSC 7（shell 报告当前目录）的流式识别（对齐清单不变量 17）。
+//! Streaming recognition of OSC 7 (the shell reporting its current directory) (parity checklist invariant 17).
 //!
-//! alacritty_terminal 的解析器不处理 OSC 7（直接丢掉），所以在 PTY 读出来的字节流上先过一遍这个扫描器
-//! （`pty.rs` 的 `ScanningPty` 包在 alacritty 的 tty 外面），认出 `ESC ] 7 ; file://host/path (BEL | ESC \)`，
-//! 解码出路径，原字节照样交给 alacritty 解析。shell 那头由 core 的 `prepare_zsh_integration`（ZDOTDIR）在
-//! chpwd 和 precmd 两处发。
+//! alacritty_terminal's parser doesn't handle OSC 7 (it just drops it), so the byte stream read from the PTY first goes through this scanner
+//! (`ScanningPty` in `pty.rs` wraps alacritty's tty), which recognizes `ESC ] 7 ; file://host/path (BEL | ESC \)`,
+//! decodes the path, and passes the original bytes on to alacritty unchanged. On the shell side core's `prepare_zsh_integration` (ZDOTDIR) emits it
+//! in both chpwd and precmd.
 //!
-//! 为什么单独测：PTY 一次读多少字节是随机的，一条 OSC 7 常被切在两次读之间；错了的表现是
-//! 「cd 之后 ⌘+点击相对路径打开的是旧目录下的文件」，很难在界面上发现。
+//! Why test it separately: how many bytes a PTY read returns is random, and an OSC 7 is often split between two reads; a bug shows up as
+//! "after cd, ⌘-clicking a relative path opens the file under the old directory", which is hard to notice in the UI.
 
-/// 一条 OSC 最长收多少字节（防止坏数据让缓冲无限涨）
+/// Maximum bytes collected for one OSC (keeps bad data from growing the buffer without bound)
 const MAX_OSC: usize = 4096;
 
 #[derive(Default)]
@@ -22,14 +22,14 @@ enum State {
     #[default]
     Ground,
     Esc,
-    /// 在 OSC 里，收正文
+    /// Inside an OSC, collecting the body
     Osc,
-    /// OSC 正文里遇到 ESC（可能是 ST 的开头）
+    /// Hit ESC inside the OSC body (possibly the start of ST)
     OscEsc,
 }
 
 impl Osc7Scanner {
-    /// 喂一段字节，返回这段里完整出现的 OSC 7 目录（已解码）
+    /// Feed a chunk of bytes, returning the OSC 7 directories (decoded) completed within it
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<String> {
         let mut out = Vec::new();
         for &b in bytes {
@@ -53,7 +53,7 @@ impl Osc7Scanner {
                     }
                     State::Osc
                 }
-                // ESC \ = ST，正常结束；ESC 后面跟别的 = OSC 被打断，按新的转义序列开头处理
+                // ESC \ = ST, normal end; ESC followed by anything else = the OSC was interrupted, treat it as the start of a new escape sequence
                 (State::OscEsc, b'\\') => {
                     self.finish(&mut out);
                     State::Ground
@@ -80,13 +80,13 @@ impl Osc7Scanner {
     }
 }
 
-/// OSC 7 的正文（`7;` 之后）→ 目录。只认 `file:` 协议，百分号解码（同 TS 版 `decodeURIComponent(pathname)`）
+/// OSC 7 body (after `7;`) → directory. Only the `file:` scheme is accepted, percent-decoded (same as the TS version's `decodeURIComponent(pathname)`)
 pub fn osc7_path(payload: &str) -> Option<String> {
     let u = url::Url::parse(payload).ok()?;
     if u.scheme() != "file" {
         return None;
     }
-    // `file://host` 后面没有路径：url 会补一个 "/"，但那不是 shell 真的报的目录
+    // `file://host` with no path after it: url fills in a "/", but that's not a directory the shell actually reported
     let after_host = payload.get("file://".len()..)?;
     if !after_host.contains('/') {
         return None;
@@ -124,7 +124,7 @@ mod tests {
         assert!(s.feed(b"\x1b]0;title\x07\x1b]2;x\x1b\\\x1b[31mred\x1b[0m").is_empty(), "标题等别的 OSC 不管");
         assert!(s.feed(b"\x1b]7;http://x/y\x07").is_empty(), "不是 file: 不认");
         assert!(s.feed(b"\x1b]7;notaurl\x07").is_empty());
-        // 超长的坏 OSC 不会让缓冲无限涨，之后还能正常认
+        // An overlong bad OSC doesn't grow the buffer without bound, and recognition still works afterwards
         let mut junk = b"\x1b]7;file://h/".to_vec();
         junk.extend(std::iter::repeat_n(b'a', 10_000));
         junk.push(0x07);

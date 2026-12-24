@@ -1,12 +1,12 @@
-//! ⌘F 终端内搜索的引擎部分（搜索条 UI 归 D 浮层包，调这里的 `search_*` 并订阅 `SearchResults`）。
+//! Engine side of ⌘F in-terminal search (the search bar UI belongs to package D (overlays); it calls `search_*` here and subscribes to `SearchResults`).
 //!
-//! 口径照 xterm search addon（TS 版就是用它）：
-//! - 不区分大小写、按字面匹配（不是正则），整个缓冲区（回滚 + 屏幕），折行的也算一处；
-//! - 输入时实时找：搜索词变了从「当前命中的开头」（含）往后找，同一个词再找从「当前命中的结尾」往后找；
-//!   都没有就从头绕回；上一个同理倒着找。当前命中顺手选中（⌘C 能复制），不在视口里就滚到视口中间；
-//! - 全部命中画黄底、当前命中画橙底，两级都描 1px 边（颜色由主题推导，必须不透明，见 theme `--search-match-*`）；
-//! - 计数：超过高亮上限（1000）时 index 报 -1（搜索条只显示「N 个结果」），和 addon 一致。
-//! 输出还在刷时，结果最多每 250ms 重算一次。
+//! Semantics follow the xterm search addon (which the TS version used):
+//! - Case-insensitive, literal match (not regex), across the whole buffer (scrollback + screen); a match spanning a wrapped line counts once;
+//! - Live search while typing: when the query changes, search forward from the start of the current match (inclusive); re-searching the same query starts from its end;
+//!   if nothing is found, wrap around from the top; previous works the same way backwards. The current match is also selected (⌘C copies it) and scrolled to mid-viewport if off screen;
+//! - All matches get a yellow background, the current one orange, both with a 1px border (colors derived from the theme, must be opaque, see theme `--search-match-*`);
+//! - Count: above the highlight limit (1000) index reports -1 (the search bar then shows only 「N 个结果」 (N results)), same as the addon.
+//! While output is still streaming, results are recomputed at most every 250ms.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use gpui::Context;
 use super::zoom::HIGHLIGHT_LIMIT;
 use super::{Listener, SearchResults, TerminalView};
 
-/// 最多数多少个命中（防一个字母把 2000 行回滚全标一遍时卡住）
+/// Maximum number of matches counted (avoids a stall when a single letter marks all 2000 lines of scrollback)
 const MAX_MATCHES: usize = 20_000;
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ impl SearchState {
 }
 
 fn find_all(term: &Term<Listener>, query: &str) -> Vec<Match> {
-    // (?i) 强制不区分大小写（alacritty 默认是「有大写才区分」）；regex::escape 保证按字面匹配
+    // (?i) forces case-insensitive (alacritty defaults to "case-sensitive only if the query has uppercase"); regex::escape ensures a literal match
     let Ok(mut re) = RegexSearch::new(&format!("(?i){}", regex::escape(query))) else { return Vec::new() };
     let start = AlacPoint::new(term.topmost_line(), Column(0));
     let end = AlacPoint::new(term.bottommost_line(), term.last_column());
@@ -46,7 +46,7 @@ fn find_all(term: &Term<Listener>, query: &str) -> Vec<Match> {
 }
 
 impl TerminalView {
-    /// 搜索词变了（输入时实时调）。空串 = 清除高亮
+    /// The query changed (called live while typing). Empty string = clear highlights
     pub fn search_set_query(&mut self, query: &str, cx: &mut Context<Self>) {
         if query == self.search.query {
             return;
@@ -58,7 +58,7 @@ impl TerminalView {
             return;
         }
         self.search.matches = find_all(&self.term.lock(), query);
-        // 新词：从当前命中（或选区）的开头往后找，含它自己
+        // New query: search forward from the start of the current match (or selection), inclusive
         let next = match anchor {
             Some(a) => self.search.matches.iter().position(|m| *m.start() >= a.0).or(if self.search.matches.is_empty() { None } else { Some(0) }),
             None => (!self.search.matches.is_empty()).then_some(0),
@@ -66,7 +66,7 @@ impl TerminalView {
         self.search_select(next, cx);
     }
 
-    /// Enter / ↓：下一个；⇧Enter / ↑：上一个（绕回）
+    /// Enter / ↓: next; ⇧Enter / ↑: previous (wraps around)
     pub fn search_step(&mut self, forward: bool, cx: &mut Context<Self>) {
         if self.search.matches.is_empty() {
             self.emit_results(cx);
@@ -88,7 +88,7 @@ impl TerminalView {
         self.search_select(Some(next), cx);
     }
 
-    /// 关闭搜索条：清掉高亮（选区留着，同 xterm clearDecorations）
+    /// Search bar closed: clear highlights (the selection stays, same as xterm clearDecorations)
     pub fn search_clear(&mut self, cx: &mut Context<Self>) {
         self.search.query.clear();
         self.search.matches.clear();
@@ -97,7 +97,7 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// 当前结果（给搜索条画「3/17」：`zoom::format_search_count(query, progress)`）
+    /// Current result (for the search bar's "3/17": `zoom::format_search_count(query, progress)`)
     pub fn search_progress(&self) -> Option<(i64, usize)> {
         if !self.search.active() {
             return None;
@@ -114,7 +114,7 @@ impl TerminalView {
         &self.search.query
     }
 
-    /// 起点：当前命中，否则当前选区（xterm 用的是选区位置）
+    /// Anchor: the current match, otherwise the current selection (xterm uses the selection position)
     fn search_anchor(&self) -> Option<(AlacPoint, AlacPoint)> {
         if let Some(m) = self.search.current.and_then(|i| self.search.matches.get(i)) {
             return Some((*m.start(), *m.end()));
@@ -130,7 +130,7 @@ impl TerminalView {
             let mut sel = Selection::new(SelectionType::Simple, *m.start(), Side::Left);
             sel.update(*m.end(), Side::Right);
             term.selection = Some(sel);
-            // 不在视口里就滚到视口中间
+            // If it's outside the viewport, scroll it to mid-viewport
             let rows = term.screen_lines() as i32;
             let offset = term.grid().display_offset() as i32;
             let (top, bottom) = (-offset, -offset + rows - 1);
@@ -150,7 +150,7 @@ impl TerminalView {
         cx.emit(SearchResults { index, count });
     }
 
-    /// 有新输出时：节流重算（命中位置会被新输出推走），尽量保住「当前是哪一个」
+    /// On new output: throttled recompute (new output shifts match positions), trying to keep "which one is current"
     pub(super) fn search_schedule_refresh(&mut self, cx: &mut Context<Self>) {
         if self.search.refresh_scheduled {
             return;

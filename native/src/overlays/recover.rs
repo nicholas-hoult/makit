@@ -1,13 +1,13 @@
-//! 「启动目录已不存在」恢复选择器（#239）。原来是居中的模态对话框（照 App.tsx:1564-1660），太重：
-//! 现在是挂在**那块 pane 底部**的一个下拉列表，照 Claude Code 的列表选择——↑↓ 移动、Enter 确认、Esc 暂不处理，
-//! 也可以直接点。选项：会话最近待过的目录 / 上级目录 / 主目录 / 重建原目录 / 选择其他目录…（候选见 `recover_logic::choices`）。
-//! 每块 pane 各带各的，不再「一次只弹一个」。
+//! 「启动目录已不存在」 (launch directory no longer exists) recovery picker (#239). It used to be a centered modal dialog (per App.tsx:1564-1660), too heavy:
+//! now it's a dropdown list attached to **the bottom of that pane**, modeled on Claude Code's list picker — ↑↓ to move, Enter to confirm, Esc to skip for now,
+//! or click directly. Options: the session's most recent directory / parent directory / home directory / recreate the original / choose another directory… (candidates in `recover_logic::choices`).
+//! Each pane carries its own; no more "only one at a time".
 //!
-//! 入口 `cwd_missing(tab_id, cwd, window, cx)`：终端（A 包）发现启动目录不在、且这个标签不许回退
-//! （resume 标签）时调。先静默试 last_cwd；不行才出选择器。
+//! Entry point `cwd_missing(tab_id, cwd, window, cx)`: called by the terminal (package A) when the launch directory is gone and this tab may not fall back
+//! (a resume tab). It silently tries last_cwd first; only if that fails does the picker appear.
 //!
-//! 恢复成功后：更新标签 cwd（持久化的布局里那个死路径也换掉）+ 把这个标签的终端关掉，
-//! 工作区下一帧按新 cwd 重新起（= Tauri 版的 retrySpawn）。
+//! After a successful recovery: update the tab's cwd (replacing the dead path in the persisted layout too) + shut down this tab's terminal,
+//! and the workspace restarts it with the new cwd on the next frame (= the Tauri version's retrySpawn).
 
 use crate::ts;
 use gpui::{div, prelude::*, App, AsyncApp, Context, Entity, EventEmitter, FocusHandle, FontWeight, PathPromptOptions, Window};
@@ -39,7 +39,7 @@ pub struct RecoverPicker {
 
 impl EventEmitter<RecoverEvent> for RecoverPicker {}
 
-/// 恢复完成：换掉标签 cwd，关掉旧终端让工作区按新 cwd 重起
+/// Recovery done: replace the tab's cwd and shut down the old terminal so the workspace restarts it with the new cwd
 fn apply_recovered(tab_id: &str, new_cwd: &str, cx: &mut App) {
     let state = AppState::global(cx);
     state.update(cx, |s, cx| {
@@ -62,7 +62,7 @@ fn remember_chosen(session_id: String, dir: String, cx: &mut App) {
     }));
 }
 
-/// 终端发现启动目录不在时调（A 包）。见文件头
+/// Called when the terminal finds the launch directory missing (package A). See the file header
 pub fn cwd_missing(tab_id: &str, cwd: &str, window: &mut Window, cx: &mut App) {
     let state = AppState::global(cx);
     let (session_id, meta, remembered) = {
@@ -73,7 +73,7 @@ pub fn cwd_missing(tab_id: &str, cwd: &str, window: &mut Window, cx: &mut App) {
         let remembered = remembered_dir(chosen, meta.as_ref().map_or("", |m| m.last_cwd.as_str())).to_string();
         (sid, meta, remembered)
     };
-    // 会话记住的地方还在 → 悄悄用那儿（选过一次上级目录 / 指到新位置之后走的就是这条路）
+    // The place the session remembers still exists → quietly use it (this is the path taken after picking the parent directory / a new location once)
     if let Some(m) = meta.filter(|_| !remembered.is_empty() && remembered != cwd) {
         let (tab, orig, handle) = (tab_id.to_string(), cwd.to_string(), window.window_handle());
         let last = remembered;
@@ -102,14 +102,14 @@ pub fn cwd_missing(tab_id: &str, cwd: &str, window: &mut Window, cx: &mut App) {
 }
 
 fn open_dialog(tab_id: String, cwd: String, session_id: Option<String>, window: &mut Window, cx: &mut App) {
-    // 推迟到这一轮更新结束再做：真实路径上 `cwd_missing` 是在**工作区自己的事件回调里**被调的（终端发 CwdMissing →
-    // 工作区订阅），那时 WorkspaceView 正在被更新，下面再读 / 写它就是 double lease，GPUI 直接 panic、整个应用闪退
+    // Defer until this update cycle ends: on the real path `cwd_missing` is called **inside the workspace's own event callback** (the terminal emits
+    // CwdMissing → the workspace subscribes), when WorkspaceView is being updated; reading / writing it below would be a double lease, GPUI panics and the app crashes
     window.defer(cx, move |window, cx| open_dialog_now(tab_id, cwd, session_id, window, cx));
 }
 
 fn open_dialog_now(tab_id: String, cwd: String, session_id: Option<String>, window: &mut Window, cx: &mut App) {
     let Some(h) = host(cx) else { return };
-    // 面板自己先留一行说明（同 Tauri）：选择器被 Esc 掉之后，这块面板不能是一块没有线索的死屏
+    // The pane first gets a line of explanation (same as Tauri): after the picker is dismissed with Esc, the pane must not be a dead screen with no clue
     let ws = h.read(cx).workspace.clone();
     if let Some(t) = ws.read(cx).terminal_for_tab(&tab_id) {
         t.update(cx, |t, cx| t.notice(&crate::terminal::pty::cwd_missing_notice(&cwd), cx));
@@ -134,7 +134,7 @@ impl RecoverPicker {
         self.focus.clone()
     }
 
-    /// 自检用：(选项数, 选中项, 忙)
+    /// For self-test: (choice count, selected index, busy)
     pub fn debug_state(&self) -> (usize, usize, bool) {
         (self.choices.len(), self.sel, self.busy)
     }
@@ -159,7 +159,7 @@ impl RecoverPicker {
     }
 
     fn apply(&mut self, relink: bool, target: String, window: &mut Window, cx: &mut Context<Self>) {
-        // 会话信息到点击这一刻再查：出选择器时列表可能还没扫完
+        // Look up the session info only at click time: the list may not have finished scanning when the picker appeared
         let meta = self.session_id.as_deref().and_then(|id| self.state.read(cx).session(id).cloned());
         if relink && meta.is_none() {
             self.error = Some(ts!("recover.err.not_loaded").into());

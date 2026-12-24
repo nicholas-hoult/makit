@@ -1,10 +1,10 @@
-//! 主题：`Theme` 全局（GPUI Global）。
+//! Theme: the `Theme` global (GPUI Global).
 //!
-//! 取色：`cx.theme().bg_soft` / `cx.theme().ansi[4]` …（`use crate::theme::ActiveTheme;`）。
-//! 字段名对应 TS 版的 CSS 变量（`--bg-soft` → `bg_soft`）；没列成字段的变量用 `theme.var("--xxx")`。
-//! 切主题：`theme::set_theme(id, cx)`（会刷新所有窗口；持久化由调用方写 `prefs.theme.id`）。
+//! Reading colors: `cx.theme().bg_soft` / `cx.theme().ansi[4]` … (`use crate::theme::ActiveTheme;`).
+//! Field names map to the TS version's CSS variables (`--bg-soft` → `bg_soft`); variables not listed as fields use `theme.var("--xxx")`.
+//! Switching themes: `theme::set_theme(id, cx)` (refreshes all windows; the caller persists it by writing `prefs.theme.id`).
 //!
-//! 纯逻辑：`derive`（推导规则，和 TS 版逐项对齐测试）、`builtin`（25 套源色）、`itermcolors`（导入）。
+//! Pure logic: `derive` (derivation rules, tested item by item against the TS version), `builtin` (the built-in source color sets, 18 today), `itermcolors` (import).
 
 pub mod auto;
 pub mod builtin;
@@ -40,8 +40,8 @@ pub struct Theme {
     pub danger: Hsla,
     pub success: Hsla,
     pub warning: Hsla,
-    /// "需要你去看一眼"专用色：等你回应的角标、徽标、⌘K/通知中心的对应行（#278）。不在 `derive_vars`
-    /// 的 TS 对齐表里，见 `derive::attention` 的文档注释
+    /// Dedicated "needs your attention" color: the corner marks, badges and ⌘K / notification-center rows for sessions waiting on you (#278).
+    /// Not in the TS-parity table of `derive_vars`; see the doc comment on `derive::attention`
     pub attention: Hsla,
     pub info: Hsla,
     pub selection_bg: Hsla,
@@ -50,16 +50,16 @@ pub struct Theme {
     pub search_match_active_bg: Hsla,
     pub shadow: Hsla,
     pub scrim: Hsla,
-    /// ANSI 16 色（终端调色板用）
+    /// The 16 ANSI colors (for the terminal palette)
     pub ansi: [Hsla; 16],
-    /// 全部推导结果（`--变量名` → 颜色字符串）
+    /// All derived values (`--var-name` → color string)
     pub vars: BTreeMap<String, String>,
 }
 
 impl Global for Theme {}
 
 pub fn to_hsla(s: &str) -> Hsla {
-    let [r, g, b, a] = parse_color(s).unwrap_or([1.0, 0.0, 1.0, 1.0]); // 认不出来画成品红，一眼能看到
+    let [r, g, b, a] = parse_color(s).unwrap_or([1.0, 0.0, 1.0, 1.0]); // unparseable colors render magenta so they stand out
     Rgba { r, g, b, a }.into()
 }
 
@@ -103,7 +103,7 @@ impl Theme {
         }
     }
 
-    /// 按 id 找主题：内置 → 导入的 → 默认（和 TS 版 getTheme 一样）
+    /// Find a theme by id: built-in → imported → default (same as the TS version's getTheme)
     pub fn by_id(id: &str, imported: &[ThemeSource]) -> Self {
         let src = builtin::builtin_themes()
             .into_iter()
@@ -118,7 +118,7 @@ impl Theme {
     }
 }
 
-/// `cx.theme()` 语法糖
+/// `cx.theme()` shorthand
 pub trait ActiveTheme {
     fn theme(&self) -> &Theme;
 }
@@ -129,13 +129,13 @@ impl ActiveTheme for App {
     }
 }
 
-/// 换主题并重画所有窗口
+/// Switch the theme and redraw all windows
 pub fn set_theme(id: &str, imported: &[ThemeSource], cx: &mut App) {
     cx.set_global(Theme::by_id(id, imported));
     cx.refresh_windows();
 }
 
-/// 一次迁移的结果（#255/#D-2114）：启动后弹一次提示要用到的两个名字
+/// Result of one migration (#255/#D-2114): the two names needed for the one-time notice shown after launch
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeMigration {
     pub from_name: String,
@@ -143,9 +143,9 @@ pub struct ThemeMigration {
     pub to_name: String,
 }
 
-/// `id` 是被撤下的三套主题之一（授权没解决，见 `builtin::REMOVED`）就原地换成色值最接近的现存主题，
-/// 返回迁移结果给调用方弹一次提示；不是被撤下的就什么都不做，`None`。调用方负责把换过的 `id` 存回偏好——
-/// 这个函数本身只改传进来的这一份，不碰持久化
+/// If `id` is one of the three removed themes (licensing unresolved, see `builtin::REMOVED`), replace it in place with the closest surviving
+/// theme by color and return the migration result so the caller can show a one-time notice; otherwise do nothing and return `None`. The caller
+/// is responsible for saving the changed `id` back to prefs — this function only modifies the value passed in and never touches persistence
 pub fn migrate_removed_theme(id: &mut String) -> Option<ThemeMigration> {
     let removed = builtin::removed_theme(id)?;
     let nearest = builtin::nearest_surviving(&removed);
@@ -166,8 +166,8 @@ mod tests {
         assert_eq!(t.bg, to_hsla("#ffffff"));
     }
 
-    /// 为什么要测（#255/#D-2114）：选中的是被撤下的主题时要原地换成现存的，不能留着一个 `by_id` 查不到、
-    /// 只能靠默认主题兜底的死 id——那样用户会发现"自己选的主题变成默认的了"却不知道为什么
+    /// Why test this (#255/#D-2114): a selected removed theme must be replaced in place with a surviving one, not left as a dead id that `by_id`
+    /// can't find and only the default-theme fallback covers — otherwise users find "my theme turned into the default" without knowing why
     #[test]
     fn migrate_removed_theme_rewrites_the_id_and_reports_the_names() {
         let mut id = "moonwalk".to_string();

@@ -1,11 +1,11 @@
-//! 可重排视图（#231 第 3.2 步）：一块连续的滚动面 = 会话文件画出来的历史 + 真终端的活动区。
+//! Reflowable view (#231 step 3.2): one continuous scroll surface = history drawn from the session file + the live terminal's active region.
 //!
-//! - 历史：GPUI 的变高列表（底部对齐，贴底时新内容追加视图自己跟着走），宽度一变当帧按新宽度折行，不经过 PTY
-//! - 最后一项是真终端，高度 = 活动区行数 × 行高；终端只画活动区那几行（`TerminalView.active_only`）
-//! - PTY 仍按整块 pane 的高度开（`layout_h_override`），不然 claude 按几行排菜单、选项被截掉
-//! - 认不出活动区（claude 退出回到 shell、全屏模式、清屏）：整块画终端、**不显示历史**（不然上个会话的历史挂在 shell 上面）
+//! - History: a GPUI variable-height list (bottom-aligned; when pinned to the bottom the view follows appended content); on a width change it rewraps at the new width that same frame, without going through the PTY
+//! - The last item is the real terminal, height = active-region rows × line height; the terminal draws only those rows (`TerminalView.active_only`)
+//! - The PTY is still sized to the whole pane's height (`layout_h_override`), otherwise claude lays out menus for a few rows and options get cut off
+//! - Active region not recognized (claude exited back to the shell, fullscreen mode, screen cleared): draw the whole terminal and **hide the history** (otherwise the previous session's history hangs above the shell)
 //!
-//! 设计见私有仓库 #231 TRD §15–§18。
+//! Design: private repo #231 TRD §15–§18.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -23,7 +23,7 @@ use crate::terminal::active_region::Show;
 use crate::terminal::{TerminalView, INSET_BOTTOM, INSET_LEFT, INSET_RIGHT, INSET_TOP};
 use crate::theme::ActiveTheme;
 
-/// 会话文件轮询间隔（3.3 再按 PTY 活跃度自适应）
+/// Session file poll interval (step 3.3 will adapt it to PTY activity)
 const POLL_MS: u64 = 300;
 
 pub struct HybridView {
@@ -32,9 +32,9 @@ pub struct HybridView {
     items: Rc<RefCell<Vec<Item>>>,
     expanded: Rc<RefCell<HashSet<String>>>,
     list: ListState,
-    /// 上一帧活动区那一项的行数（变了要让列表重新量最后一项的高度）
+    /// Row count of the active-region item last frame (when it changes, the list must re-measure the last item)
     last_rows: usize,
-    /// 整块 pane 的高度（每帧由 canvas 量出来，传给终端当 PTY 的布局高度）
+    /// Height of the whole pane (measured by a canvas each frame, passed to the terminal as the PTY layout height)
     pane_h: Rc<Cell<f32>>,
     _observe: Subscription,
 }
@@ -42,7 +42,7 @@ pub struct HybridView {
 impl HybridView {
     pub fn new(terminal: Entity<TerminalView>, session_id: String, cx: &mut Context<Self>) -> Self {
         terminal.update(cx, |t, _| t.active_only = true);
-        // 终端每次重画（新输出、活动区变化）都要让这里重新渲染：活动区的行数可能变了
+        // Every terminal redraw (new output, active-region change) must re-render this view: the active region's row count may have changed
         let observe = cx.observe(&terminal, |_, _, cx| cx.notify());
         let id = session_id.clone();
         cx.spawn(async move |this, cx| {
@@ -54,7 +54,7 @@ impl HybridView {
                     Some((Arc::new(Mutex::new(reader)), p))
                 })
                 .await;
-            // 会话文件还没有（claude 刚启动、还没发第一条消息）：先空着，隔一阵再找
+            // No session file yet (claude just started, no first message sent): stay empty for now, look again after a while
             let (reader, p) = match first {
                 Some(v) => v,
                 None => return,
@@ -81,7 +81,7 @@ impl HybridView {
             session_id,
             items: Rc::default(),
             expanded: Rc::default(),
-            // 列表项 = 历史条目 + 最后一项终端
+            // List items = history entries + the terminal as the last item
             list: ListState::new(1, ListAlignment::Bottom, px(600.0)),
             last_rows: 0,
             pane_h: Rc::new(Cell::new(0.0)),
@@ -89,7 +89,7 @@ impl HybridView {
         }
     }
 
-    /// 底下那个真终端（拆掉可重排视图时，调用方把它恢复成整块画）
+    /// The real terminal underneath (when the reflowable view is torn down, the caller restores it to whole-pane drawing)
     pub fn terminal(&self) -> Entity<TerminalView> {
         self.terminal.clone()
     }
@@ -111,7 +111,7 @@ impl HybridView {
         if initial {
             self.list.reset(p.total + 1);
         } else {
-            // 旧 → 新：追加的插在终端那一项前面（下标 prev_len），更新的就地重量
+            // Old → new: appended items go before the terminal item (index prev_len), updated ones are re-measured in place
             for op in list_ops(&p.changes, prev_len, p.total, false) {
                 match op {
                     ListOp::Reset(n) => self.list.reset(n + 1),
@@ -140,7 +140,7 @@ impl Render for HybridView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let pane_h = self.pane_h.clone();
-        // 量整块 pane 的高度（这一帧量、下一帧用；PTY 行数跟它走）
+        // Measure the whole pane's height (measured this frame, used next frame; the PTY row count follows it)
         let measure = canvas(move |b, _, _| pane_h.set(f32::from(b.size.height)), |_, _, _, _| {}).absolute().size_full();
         let h = self.pane_h.get();
         let (show, line_h) = {
@@ -151,7 +151,7 @@ impl Render for HybridView {
 
         let region = match show {
             Show::Region(r) => r,
-            // 认不出活动区：整块画终端，不显示历史
+            // Active region not recognized: draw the whole terminal, hide the history
             Show::Whole => {
                 if let Some(path) = std::env::var_os("MAKIT_NATIVE_DUMP_HYBRID") {
                     let _ = std::fs::write(path, format!("items={} whole pane_h={h:.0}\n", self.items.borrow().len()));
@@ -161,7 +161,7 @@ impl Render for HybridView {
         };
         let rows = region.rows();
         let n = self.items.borrow().len();
-        // 自检导出（MAKIT_NATIVE_DUMP_HYBRID=<文件>）：历史条数、列表项数、活动区行数、PTY 布局高度
+        // Self-check dump (MAKIT_NATIVE_DUMP_HYBRID=<file>): history count, list item count, active-region rows, PTY layout height
         if let Some(path) = std::env::var_os("MAKIT_NATIVE_DUMP_HYBRID") {
             let _ = std::fs::write(path, format!("items={n} list_count={} term_rows={rows} region={}..={} pane_h={h:.0}\n", self.list.item_count(), region.start, region.end));
         }
@@ -179,7 +179,7 @@ impl Render for HybridView {
         let body = list(self.list.clone(), move |ix, _, _| {
             let items = items.borrow();
             if ix >= items.len() {
-                // 最后一项：真终端的活动区
+                // Last item: the real terminal's active region
                 return div().w_full().h(px(term_h)).child(terminal.clone()).into_any_element();
             }
             let item = &items[ix];

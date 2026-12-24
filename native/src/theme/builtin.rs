@@ -1,18 +1,18 @@
-//! 内置 18 套主题的源色（#248）：深色 10 套（Embark 在最前，是默认）+ 浅色 8 套。
+//! Source colors of the 18 built-in themes (#248): 10 dark (Embark first, the default) + 8 light.
 //!
-//! 来源：<https://github.com/mbadolato/iTerm2-Color-Schemes>（MIT）里的 `.itermcolors`，经 `itermcolors::parse_itermcolors`
-//! 解析（P3 已换算成 sRGB）得到的十六进制。合集本身是 MIT，但合集自己的 LICENSE 原文写明这只覆盖仓库整体，不覆盖单个主题；
-//! 每套主题的真实上游项目和授权见 `THIRD_PARTY_THEMES.md`（已逐个核实，#255）。
-//! 挑选标准：六种主色色相正确且不发灰、12 个常用文字色对比度 ≥ 3:1、正文 ≥ 7:1（`tests::every_builtin_theme_is_readable` 守着）。
-//! 切换前的旧 25 套留在 `legacy_fixture.rs`（仅测试用，给 Tauri 版推导结果对照）。
+//! Source: the `.itermcolors` files in <https://github.com/mbadolato/iTerm2-Color-Schemes> (MIT), parsed with `itermcolors::parse_itermcolors`
+//! (P3 already converted to sRGB) into hex. The collection is MIT, but its own LICENSE states this covers the repo as a whole, not individual themes;
+//! each theme's real upstream project and license is in `THIRD_PARTY_THEMES.md` (verified one by one, #255).
+//! Selection criteria: the six main hues correct and not washed out, the 12 common text colors at contrast ≥ 3:1, body text ≥ 7:1 (guarded by `tests::every_builtin_theme_is_readable`).
+//! The old 25 sets from before the switch live in `legacy_fixture.rs` (test-only, to compare against the Tauri version's derived results).
 //!
-//! Moonwalk（上游没有 LICENSE 文件）和 Modus Vivendi/Modus Operandi Tinted（上游是 GPL-3.0-or-later，
-//! 作者没有说过色值本身可以自由引用）这三套已经撤下（#255，总管 #D-2114 定）。色值仍留在 [`REMOVED`]：
-//! 不是给用户选的，只用来给曾经选中它们的人算一个色值最接近的现存主题、迁过去（`migrate_removed_theme`）。
+//! Moonwalk (no LICENSE file upstream) and Modus Vivendi/Modus Operandi Tinted (upstream is GPL-3.0-or-later,
+//! and the author never said the color values themselves may be freely reused) have been removed (#255, decided by the supervisor in #D-2114). Their colors stay in [`REMOVED`]:
+//! not for users to pick, only to compute the closest surviving theme for people who had selected them and migrate them (`migrate_removed_theme`).
 
 use super::derive::ThemeSource;
 
-/// (id, 名字, bg, fg, ANSI 16 色)
+/// (id, name, bg, fg, 16 ANSI colors)
 const RAW: [(&str, &str, &str, &str, [&str; 16]); 18] = [
     ("embark", "Embark", "#1e1c31", "#eeffff", ["#1e1c31", "#f0719b", "#a1efd3", "#ffe9aa", "#57c7ff", "#c792ea", "#87dfeb", "#f8f8f2", "#585273", "#f02e6e", "#2ce592", "#ffb378", "#1da0e2", "#a742ea", "#63f2f1", "#a6b3cc"]),
     ("catppuccin-mocha", "Catppuccin Mocha", "#1e1e2e", "#cdd6f4", ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de", "#585b70", "#f7aec2", "#c2ecbf", "#fcd682", "#aeccfc", "#f398da", "#b1eae1", "#a6adc8"]),
@@ -34,8 +34,8 @@ const RAW: [(&str, &str, &str, &str, [&str; 16]); 18] = [
     ("nvim-light", "Nvim Light", "#e0e2ea", "#14161b", ["#07080d", "#590008", "#005523", "#6b5300", "#004c73", "#470045", "#007373", "#eef1f8", "#4f5258", "#590008", "#005523", "#6b5300", "#004c73", "#470045", "#007373", "#eef1f8"]),
 ];
 
-/// 被撤下的三套（#255/#D-2114）：授权没解决，不再给用户选，但保留原始色值只用于
-/// `removed_theme` / `nearest_surviving` 给已经选中它们的人算迁移目标。永远不出现在 [`builtin_themes`] 里。
+/// The three removed themes (#255/#D-2114): licensing unresolved, no longer offered to users, but the original colors are kept solely for
+/// `removed_theme` / `nearest_surviving` to compute a migration target for people who had selected them. Never appears in [`builtin_themes`].
 const REMOVED: [(&str, &str, &str, &str, [&str; 16]); 3] = [
     ("moonwalk", "Moonwalk", "#e4e2e0", "#061f4a", ["#080808", "#7a0047", "#145b0e", "#733a11", "#002fa7", "#5400a8", "#00566b", "#9c958d", "#494440", "#af1608", "#4c6129", "#7a5000", "#0d50c5", "#952197", "#006092", "#ffffff"]),
     ("modus-vivendi-tinted", "Modus Vivendi Tinted", "#0d0e1c", "#ffffff", ["#0d0e1c", "#ff5f59", "#44bc44", "#d0bc00", "#2fafff", "#feacd0", "#00d3d0", "#a6a6a6", "#595959", "#ff6b55", "#00c06f", "#fec43f", "#79a8ff", "#b6a0ff", "#6ae4b9", "#ffffff"]),
@@ -91,20 +91,20 @@ mod tests {
         0.2126 * c(1) + 0.7152 * c(3) + 0.0722 * c(5)
     }
 
-    /// WCAG 对比度
+    /// WCAG contrast ratio
     fn contrast(a: &str, b: &str) -> f64 {
         let (x, y) = (lum(a), lum(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
-    /// 为什么要测（#248）：内置主题要在白底 / 深底上都读得清。以前的浅色主题里黄、橙、浅绿在白底上只有 1.7:1，
-    /// 终端输出的警告、diff 绿色行几乎看不见。这条规则让以后加主题时直接被挡住，不用靠肉眼挑
+    /// Why test this (#248): built-in themes must be readable on both light and dark backgrounds. In the old light themes yellow, orange and light
+    /// green were only 1.7:1 on white, so terminal warnings and diff green lines were nearly invisible. This rule blocks bad themes added later, no eyeballing
     #[test]
     fn every_builtin_theme_is_readable() {
         let mut bad = Vec::new();
         for t in builtin_themes() {
             let body = contrast(&t.fg, &t.bg);
-            // 红绿黄蓝紫青 + 亮色版：终端里最常拿来显示文字的 12 个色
+            // red green yellow blue magenta cyan + bright variants: the 12 colors terminals use most for text
             let worst = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14].iter().map(|&i| contrast(&t.ansi[i], &t.bg)).fold(f64::MAX, f64::min);
             if body < 7.0 || worst < 3.0 {
                 bad.push(format!("{}：正文 {body:.1}:1、最差的文字色 {worst:.1}:1", t.name));
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!((dark, light), (10, 8), "深色 10（Embark + 9）、浅色 8（#255/#D-2114 撤下 Moonwalk 后）");
     }
 
-    /// #255/#D-2114: 这三套授权没解决，撤下来不再给用户选，但还查得到色值和能算出一个迁移目标
+    /// #255/#D-2114: these three have unresolved licensing and are no longer offered, but their colors still resolve and yield a migration target
     #[test]
     fn removed_themes_are_not_in_the_builtin_list_but_still_resolve_and_have_a_migration_target() {
         for id in ["moonwalk", "modus-vivendi-tinted", "modus-operandi-tinted"] {
@@ -144,7 +144,7 @@ mod tests {
         assert!(removed_theme("embark").is_none(), "没被撤下的主题不该出现在 REMOVED 里");
     }
 
-    /// 为什么要测：色值最接近的现存主题应该是"同色调里挑一个"，不能跨深浅色——深底主题迁去浅底主题是肉眼可见的大跳变
+    /// Why test this: the closest surviving theme should be "picked from the same tone", never across light/dark — a dark theme migrating to a light one is a glaring jump
     #[test]
     fn nearest_surviving_does_not_cross_light_and_dark() {
         for id in ["moonwalk", "modus-vivendi-tinted", "modus-operandi-tinted"] {

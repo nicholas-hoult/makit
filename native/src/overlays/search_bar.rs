@@ -1,17 +1,17 @@
-//! ⌘F 终端内搜索条的**外观和输入交互**（照 App.tsx:2271-2322 + App.css `.terminal-search-*`）。
-//! 搜索本身（在哪个终端里找、怎么高亮、结果计数）归 A 终端包，通过下面这组接口接进来：
+//! **Appearance and input interaction** of the ⌘F in-terminal search bar (per App.tsx:2271-2322 + App.css `.terminal-search-*`).
+//! The search itself (which terminal to search, how to highlight, result counts) belongs to package A (terminal), plugged in through this interface:
 //!
 //! ```ignore
-//! // A 包启动时装一次
+//! // package A installs this once at startup
 //! overlays::search_bar::set_hooks(SearchHooks {
-//!     search: Rc::new(|term, dir, window, cx| { /* 在当前终端里找 term；dir = Incremental / Next / Prev */ }),
-//!     clear: Rc::new(|window, cx| { /* 清掉高亮 */ }),
-//!     anchor: Rc::new(|cx| /* 当前 pane 在窗口里的矩形，拿不到给 None */ None),
+//!     search: Rc::new(|term, dir, window, cx| { /* search for term in the current terminal; dir = Incremental / Next / Prev */ }),
+//!     clear: Rc::new(|window, cx| { /* clear highlights */ }),
+//!     anchor: Rc::new(|cx| /* the current pane's rect in the window, None if unavailable */ None),
 //! }, cx);
-//! // 结果变了（含切 tab 时清零）就推一次；None = 还没有结果
+//! // push once whenever results change (including the reset on tab switch); None = no results yet
 //! overlays::search_bar::report_progress(Some(SearchProgress { index: 2, count: 17 }), cx);
 //! ```
-//! 没装 hooks 时搜索条照样能打开、能输入，只是不搜（开发期各包并行）。
+//! Without hooks installed the search bar still opens and accepts input, it just doesn't search (packages are developed in parallel).
 
 use crate::ts;
 use std::rc::Rc;
@@ -30,7 +30,7 @@ use crate::theme::ActiveTheme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchDir {
-    /// 输入变化时（从当前位置找第一个）
+    /// On input change (find the first match from the current position)
     Incremental,
     Next,
     Prev,
@@ -40,7 +40,7 @@ pub enum SearchDir {
 pub struct SearchHooks {
     pub search: Rc<dyn Fn(&str, SearchDir, &mut Window, &mut App)>,
     pub clear: Rc<dyn Fn(&mut Window, &mut App)>,
-    /// 当前 pane 的窗口坐标矩形（搜索条贴它的右上角）
+    /// The current pane's rect in window coordinates (the search bar sits at its top-right corner)
     pub anchor: Rc<dyn Fn(&App) -> Option<Bounds<Pixels>>>,
 }
 
@@ -50,7 +50,7 @@ pub fn set_hooks(h: SearchHooks, cx: &mut App) {
     cx.set_global(h);
 }
 
-/// A 包推搜索进度（`onDidChangeResults` 的等价物）
+/// Package A pushes search progress (the equivalent of `onDidChangeResults`)
 pub fn report_progress(p: Option<SearchProgress>, cx: &mut App) {
     if let Some(h) = super::host(cx) {
         let bar = h.read(cx).search_bar();
@@ -104,7 +104,7 @@ impl SearchBar {
         bar
     }
 
-    /// 再按一次 ⌘F：聚焦并全选
+    /// ⌘F pressed again: focus and select all
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.input.read(cx).focus_handle(cx));
         self.input.update(cx, |i, cx| i.select_all_text(cx));
@@ -125,7 +125,7 @@ impl SearchBar {
         }
     }
 
-    /// 关闭：清高亮、清搜索词（Esc / ×）
+    /// Close: clear highlights and the search term (Esc / ×)
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(h) = hooks(cx) {
             (h.clear)(window, cx);
@@ -142,7 +142,7 @@ impl Render for SearchBar {
         let term = self.input.read(cx).text().to_string();
         let count = format_search_count(&term, self.progress);
         let vp = window.viewport_size();
-        // 贴当前 pane 的右上角（top+4, right+8）；拿不到时固定位置兜底（top 12, right 24）
+        // Pinned to the current pane's top-right corner (top+4, right+8); falls back to a fixed position when unavailable (top 12, right 24)
         let (top, right) = match hooks(cx).and_then(|h| (h.anchor)(cx)) {
             Some(b) => (b.top() + px(4.0), vp.width - b.right() + px(8.0)),
             None => (px(12.0), px(24.0)),
@@ -184,7 +184,7 @@ impl Render for SearchBar {
             .text_color(theme.fg_muted)
             .child(svg().path(icons::SEARCH).size(px(14.0)).flex_none().text_color(theme.fg_muted))
             .child(div().w(px(220.0)).px(px(4.0)).py(px(2.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(theme.fg).flex().child(self.input.clone()))
-            // 计数：空串时不渲染（否则 gap 留一道缝）；min-width 5ch 右对齐，数字变化时按钮不跳
+            // Count: not rendered for an empty string (otherwise the gap leaves a seam); min-width 5ch, right-aligned, so buttons don't jump when the number changes
             .children(count.map(|c| div().text_size(px(11.0)).text_color(theme.fg_muted).min_w(px(33.0)).pl(px(2.0)).flex().justify_end().whitespace_nowrap().child(c)))
             .child(btn("search-prev", "↑").on_click(cx.listener(|this, _, window, cx| this.go(SearchDir::Prev, window, cx))))
             .child(btn("search-next", "↓").on_click(cx.listener(|this, _, window, cx| this.go(SearchDir::Next, window, cx))))

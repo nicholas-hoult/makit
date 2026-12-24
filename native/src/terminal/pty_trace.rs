@@ -1,29 +1,29 @@
-//! 取证用的 pty 原始输出追踪（只在设了 `MAKIT_PTY_TRACE=<文件>` 时写，默认关，正常运行零开销）。
+//! Forensic tracing of raw pty output (written only when `MAKIT_PTY_TRACE=<file>` is set; off by default, zero cost in normal runs).
 //!
-//! 为什么要它：右侧终端「整屏刷一下」有两种来源，makit 自己重建 / resize 触发（SIGWINCH 让 TUI 整屏重画），
-//! 或者会话里的 Claude Code 主动输出了清屏序列。两者从屏幕上分不出来，要对着 pty 字节的时间戳看。
-//! 这里的判定函数是纯函数，单独测；错了的后果是取证结论错，所以必须有测试。
+//! Why: a full-screen "flash" in the right-hand terminal has two possible sources — makit itself rebuilding / resizing (SIGWINCH makes the TUI redraw everything),
+//! or the Claude Code session actively emitting a clear-screen sequence. The two look the same on screen; you have to check pty byte timestamps.
+//! The detection function here is pure and tested separately; a bug would mean wrong forensic conclusions, so it must have tests.
 
-/// 一段字节里出现过的整屏相关控制序列
+/// Full-screen-related control sequences seen in a chunk of bytes
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub struct ClearFlags {
-    /// `ESC[2J`：清整屏
+    /// `ESC[2J`: clear the whole screen
     pub clear_screen: bool,
-    /// `ESC[3J`：清回滚
+    /// `ESC[3J`: clear scrollback
     pub clear_scrollback: bool,
-    /// `ESC[?1049h` / `ESC[?1049l`：进出备用屏（全屏 TUI 常用）
+    /// `ESC[?1049h` / `ESC[?1049l`: enter / leave the alternate screen (common in fullscreen TUIs)
     pub alt_screen: bool,
-    /// `ESC[H` 或 `ESC[1;1H`：光标回左上角（整屏重写的常见前奏）
+    /// `ESC[H` or `ESC[1;1H`: cursor to top-left (a common prelude to a full-screen rewrite)
     pub cursor_home: bool,
 }
 
-/// 扫描一段 pty 输出，返回其中出现过的整屏相关序列
+/// Scan a chunk of pty output and return the full-screen-related sequences seen in it
 pub fn clear_flags(bytes: &[u8]) -> ClearFlags {
     let mut f = ClearFlags::default();
     let mut i = 0;
     while i + 1 < bytes.len() {
         if bytes[i] == 0x1b && bytes[i + 1] == b'[' {
-            // CSI：参数字节 0x30..=0x3f，中间字节 0x20..=0x2f，终结字节 0x40..=0x7e
+            // CSI: parameter bytes 0x30..=0x3f, intermediate bytes 0x20..=0x2f, final byte 0x40..=0x7e
             let start = i + 2;
             let mut j = start;
             while j < bytes.len() && (0x30..=0x3f).contains(&bytes[j]) {
@@ -55,7 +55,7 @@ impl ClearFlags {
         self.clear_screen || self.clear_scrollback || self.alt_screen || self.cursor_home
     }
 
-    /// 写进追踪文件时的简短标记，如 `2J,H`；没有则 `-`
+    /// Short tag written to the trace file, e.g. `2J,H`; `-` if none
     pub fn label(&self) -> String {
         let mut v = Vec::new();
         if self.clear_screen {
@@ -74,7 +74,7 @@ impl ClearFlags {
     }
 }
 
-/// 追踪文件（`MAKIT_PTY_TRACE`）。进程内只打开一次；没设环境变量时整体是空操作
+/// The trace file (`MAKIT_PTY_TRACE`). Opened once per process; everything is a no-op when the env var isn't set
 static TRACE_FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
 
 fn trace_file() -> Option<&'static std::sync::Mutex<std::fs::File>> {
@@ -90,7 +90,7 @@ pub fn enabled() -> bool {
     trace_file().is_some()
 }
 
-/// 写一行：`<毫秒时间戳> <内容>`。时间用 unix 毫秒，和 perf.log 对得上（同一台机器）
+/// Write one line: `<ms timestamp> <content>`. Time is unix milliseconds, so it lines up with perf.log (same machine)
 pub fn log(line: &str) {
     let Some(f) = trace_file() else { return };
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
@@ -128,13 +128,13 @@ mod tests {
 
     #[test]
     fn plain_text_and_other_sequences_are_not_flagged() {
-        // 普通文字、颜色、光标移到别的位置、清一行（ESC[2K 不是整屏）都不算
+        // Plain text, colors, moving the cursor elsewhere, clearing a line (ESC[2K isn't full-screen) don't count
         assert_eq!(clear_flags(b"hello \x1b[31mred\x1b[0m \x1b[5;10H \x1b[2K"), ClearFlags::default());
     }
 
     #[test]
     fn sequence_split_across_reads_is_not_seen_by_a_single_read_check() {
-        // 设计上按单次读取判定：跨读取边界的序列会漏掉（取证时宁可漏、不编造），这条把行为钉住
+        // By design detection is per read: a sequence split across reads is missed (for forensics, better to miss than invent); this pins the behavior
         assert_eq!(clear_flags(b"\x1b[2").clear_screen, false);
     }
 }

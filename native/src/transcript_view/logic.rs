@@ -1,6 +1,6 @@
-//! 阅读视图的纯逻辑：正文拆块、工具调用一行摘要、reader 的变化 → 列表操作。
+//! Pure logic of the reader view: splitting body text into blocks, one-line tool-call summaries, reader changes → list operations.
 //!
-//! 为什么单独测：错了在界面上是「代码块把后面的正文吞掉 / 折叠行看不出调用了什么 / 新消息插到错误位置、高度不刷新」。
+//! Why test it separately: a bug shows up as "a code block swallows the text after it / a collapsed row doesn't show what was called / new messages land in the wrong place or heights don't refresh".
 
 use crate::ts;
 use std::ops::Range;
@@ -8,7 +8,7 @@ use std::ops::Range;
 use makit_core::transcript::Changes;
 use serde_json::Value;
 
-/// 展开的工具输入最多显示多少字符
+/// Maximum characters shown for an expanded tool input
 pub const MAX_INPUT_CHARS: usize = 4000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,11 +17,11 @@ pub enum TextBlock {
     Code { lang: String, text: String },
 }
 
-/// 把 markdown 原文拆成段落和围栏代码块。围栏没闭合（流式输出中途常见）时，到文末都算代码
+/// Split raw markdown into paragraphs and fenced code blocks. If a fence is unclosed (common mid-stream), everything to the end counts as code
 pub fn split_blocks(text: &str) -> Vec<TextBlock> {
     let mut out = Vec::new();
     let mut para: Vec<&str> = Vec::new();
-    // 正在收集的代码块：(围栏反引号数, 语言, 行)
+    // Code block being collected: (fence backtick count, language, lines)
     let mut code: Option<(usize, String, Vec<&str>)> = None;
     fn flush_para(para: &mut Vec<&str>, out: &mut Vec<TextBlock>) {
         let joined = para.join("\n");
@@ -35,7 +35,7 @@ pub fn split_blocks(text: &str) -> Vec<TextBlock> {
         let ticks = trimmed.chars().take_while(|&c| c == '`').count();
         match &mut code {
             Some((open, lang, lines)) => {
-                // 收尾围栏：至少和开头一样多的反引号，后面没有别的字
+                // Closing fence: at least as many backticks as the opening one, nothing else after them
                 if ticks >= *open && trimmed[ticks..].trim().is_empty() {
                     out.push(TextBlock::Code { lang: std::mem::take(lang), text: lines.join("\n") });
                     code = None;
@@ -57,10 +57,10 @@ pub fn split_blocks(text: &str) -> Vec<TextBlock> {
     out
 }
 
-/// 折叠行的摘要：`Bash(cargo test)`。没有能代表调用的参数就只有工具名
+/// Summary for a collapsed row: `Bash(cargo test)`. With no argument representative of the call, just the tool name
 pub fn tool_summary(name: &str, input: &Value) -> String {
     const MAX_ARG_CHARS: usize = 80;
-    // 常见工具里最能说明「在干什么」的字段，按优先级
+    // Fields of common tools that best say "what it's doing", in priority order
     const KEYS: &[&str] = &["command", "file_path", "pattern", "path", "description", "query", "url"];
     let arg = KEYS.iter().find_map(|k| arg_text(input.get(*k)?)).or_else(|| {
         input.as_object()?.values().find_map(|v| v.as_str().filter(|s| !s.trim().is_empty()).map(String::from))
@@ -74,7 +74,7 @@ pub fn tool_summary(name: &str, input: &Value) -> String {
     }
 }
 
-/// 字符串直接用；字符串数组（codex 的 argv）拼起来，`bash -lc "…"` 只留脚本
+/// Strings are used as is; string arrays (codex argv) are joined, and for `bash -lc "…"` only the script is kept
 fn arg_text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
@@ -90,7 +90,7 @@ fn arg_text(v: &Value) -> Option<String> {
     }
 }
 
-/// 展开后显示的工具输入：有 `command` 字符串（或 argv）就直接显示命令本身，否则是缩进的 JSON；超长按字符截断
+/// Tool input shown when expanded: a `command` string (or argv) shows the command itself, otherwise indented JSON; truncated by characters if too long
 pub fn tool_input_text(input: &Value) -> String {
     let text = match input.get("command").and_then(arg_text) {
         Some(cmd) => cmd,
@@ -104,7 +104,7 @@ pub fn tool_input_text(input: &Value) -> String {
     }
 }
 
-/// 一轮用时：`2m 56s` / `45s` / `0.8s`（TUI 里的「Baked for 2m 56s」）
+/// Turn duration: `2m 56s` / `45s` / `0.8s` (the TUI's "Baked for 2m 56s")
 pub fn format_duration(ms: u64) -> String {
     let secs = ms / 1000;
     match secs {
@@ -121,8 +121,8 @@ pub enum ListOp {
     Splice { old: Range<usize>, count: usize },
 }
 
-/// reader 报的变化 → `ListState` 的操作。`prev_len` 是变化前列表项数，`total` 是变化后可见 Item 总数，
-/// `reversed` 为新→旧（追加的项落在列表头部）
+/// Changes reported by the reader → `ListState` operations. `prev_len` is the item count before the change, `total` the visible Item count after it,
+/// `reversed` means newest → oldest (appended items land at the head of the list)
 pub fn list_ops(changes: &Changes, prev_len: usize, total: usize, reversed: bool) -> Vec<ListOp> {
     if changes.reset {
         return vec![ListOp::Reset(total)];
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn unclosed_fence_swallows_to_the_end_only_as_code() {
-        // 流式输出到一半：围栏还没闭合，前面的正文不能被吞
+        // Mid-stream: the fence isn't closed yet, and the text before it must not be swallowed
         let t = "说明\n```\nlet a = 1;\nlet b";
         assert_eq!(split_blocks(t), vec![para("说明"), code("", "let a = 1;\nlet b")]);
     }
@@ -252,14 +252,14 @@ mod tests {
 
     #[test]
     fn updated_items_are_remeasured_at_their_display_position() {
-        // 第 2 项拿到了工具结果；共 8 项。旧→新在 2，新→旧在 8-1-2=5
+        // Item 2 got its tool result; 8 items total. Oldest → newest it's at 2, newest → oldest at 8-1-2=5
         assert_eq!(list_ops(&changes(8..8, vec![2], false), 8, 8, false), vec![ListOp::Splice { old: 2..3, count: 1 }]);
         assert_eq!(list_ops(&changes(8..8, vec![2], false), 8, 8, true), vec![ListOp::Splice { old: 5..6, count: 1 }]);
     }
 
     #[test]
     fn update_position_uses_the_length_after_append() {
-        // 追加 2 项后共 10 项；第 3 项被更新。新→旧下它在 10-1-3=6
+        // 10 items after appending 2; item 3 is updated. Newest → oldest it's at 10-1-3=6
         let ops = list_ops(&changes(8..10, vec![3], false), 8, 10, true);
         assert_eq!(ops, vec![ListOp::Splice { old: 0..0, count: 2 }, ListOp::Splice { old: 6..7, count: 1 }]);
     }

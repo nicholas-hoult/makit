@@ -1,18 +1,18 @@
-//! 会话列表的增量合并（照搬 `src/running-merge.ts` 和 App.tsx 里 `sessions-changed` 的合并）。
+//! Incremental merging of the session list (ported from `src/running-merge.ts` and the `sessions-changed` merge in App.tsx).
 //!
-//! 数据流：core 的 watcher 报 `RunningChanged` → `list_running_sessions` → `merge_running`；
-//! 报 `SessionsChanged(路径)` → `list_sessions_by_paths` → `merge_updated`。全量（启动 / ⌘R）直接替换。
+//! Data flow: core's watcher reports `RunningChanged` → `list_running_sessions` → `merge_running`;
+//! it reports `SessionsChanged(paths)` → `list_sessions_by_paths` → `merge_updated`. A full scan (startup / ⌘R) replaces the list outright.
 //!
-//! 为什么单独测：改名只触发 running-changed（写的是 `~/.claude/sessions/<pid>.json`，不写 jsonl），
-//! 这条路搬不动标题的话改名要 ⌘R 才生效（#4 / #8）；而「没变化也造新数据」会让侧栏白重绘（#219）。
+//! Why test it separately: a rename only triggers running-changed (it writes `~/.claude/sessions/<pid>.json`, not the jsonl);
+//! if this path can't carry the title, a rename only shows up after ⌘R (#4 / #8); and "new data even when nothing changed" makes the sidebar redraw for nothing (#219).
 
 use makit_core::{RunningMeta, SessionMeta};
 use std::collections::HashMap;
 
-/// 把一条运行状态合进一条会话。返回是否有变化。
+/// Merge one running state into one session. Returns whether anything changed.
 ///
-/// 已知边界（同 TS 版）：名字被清空 / 进程退出时**不动** display_name —— 回落目标
-/// （customTitle / agentName）没随 SessionMeta 下发，硬清会用新错误换旧错误。
+/// Known limitation (same as the TS version): when the name is cleared / the process exits, display_name is **left alone** — the fallback targets
+/// (customTitle / agentName) aren't delivered with SessionMeta, so clearing it would just trade an old bug for a new one.
 pub fn apply_running_meta(s: &mut SessionMeta, r: Option<&RunningMeta>) -> bool {
     let Some(r) = r else {
         if !s.running {
@@ -39,8 +39,8 @@ pub fn apply_running_meta(s: &mut SessionMeta, r: Option<&RunningMeta>) -> bool 
     true
 }
 
-/// 一次 running-changed 合进整个列表。返回是否有任何一条变了（没变就不必通知视图）。
-/// `skip` 为真的会话不合并（归档写盘中的那几条）。
+/// Merge one running-changed into the whole list. Returns whether any entry changed (if not, the view needn't be notified).
+/// Sessions for which `skip` is true are not merged (the ones whose archive is being written to disk).
 pub fn merge_running(list: &mut [SessionMeta], running: &[RunningMeta], skip: impl Fn(&SessionMeta) -> bool) -> bool {
     let map: HashMap<&str, &RunningMeta> = running.iter().map(|r| (r.session_id.as_str(), r)).collect();
     let mut changed = false;
@@ -53,8 +53,8 @@ pub fn merge_running(list: &mut [SessionMeta], running: &[RunningMeta], skip: im
     changed
 }
 
-/// 增量解析的结果合进列表：按 session_id 替换或新增；子进程列表沿用旧值（增量命令没跑进程全表）；
-/// 最后按 mtime 重排（最近在前）。返回是否有变化。
+/// Merge incremental parse results into the list: replace or add by session_id; child process lists keep the old value (the incremental command
+/// doesn't scan the full process table); finally re-sort by mtime (most recent first). Returns whether anything changed.
 pub fn merge_updated(list: &mut Vec<SessionMeta>, updated: Vec<SessionMeta>, skip: impl Fn(&str) -> bool) -> bool {
     let mut changed = false;
     for mut u in updated {
@@ -81,8 +81,8 @@ pub fn merge_updated(list: &mut Vec<SessionMeta>, updated: Vec<SessionMeta>, ski
     changed
 }
 
-/// 全量扫描失败时怎么办（同 Tauri App.tsx `load()` 的 catch）：**保留原来的列表**，不能拿一次
-/// 失败的扫描把用户已经看到的会话清空；`error` 进 `load_error`，界面照它显示「加载失败」横幅
+/// What to do when a full scan fails (same as the catch in Tauri App.tsx `load()`): **keep the existing list**; one failed
+/// scan must not wipe the sessions the user already sees; `error` goes into `load_error`, and the UI shows a 「加载失败」 (failed to load) banner from it
 pub fn apply_full_scan(current: &mut Vec<SessionMeta>, result: Result<Vec<SessionMeta>, String>) -> Option<String> {
     match result {
         Ok(list) => {
@@ -189,7 +189,7 @@ pub(crate) mod tests {
         assert_eq!(list[0].status, "waiting");
     }
 
-    /// 输入时会话文件会不停写入，每次都会走到这里。内容没变就不能报"有变化"，否则侧栏整体重排、重绘（闪一下）
+    /// While typing, the session file is written constantly and each write lands here. If the content didn't change it must not report "changed", or the whole sidebar re-sorts and redraws (a flash)
     #[test]
     fn merge_updated_reports_no_change_when_nothing_differs() {
         let mut list = vec![SessionMeta { mtime: 20, ..session("b") }, SessionMeta { mtime: 10, ..session("a") }];
