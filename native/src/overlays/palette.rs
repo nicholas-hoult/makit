@@ -1,7 +1,7 @@
-//! ⌘K 命令面板视图（照 `src/CommandPalette.tsx` + App.css `.palette*`）。纯逻辑在 `palette_logic`。
+//! ⌘K command palette view (after `src/CommandPalette.tsx` + App.css `.palette*`). Pure logic is in `palette_logic`.
 //!
-//! 每次打开新建一个实体：query 清空、光标回到第一条、筛选栏收起、历史重新读 —— 正是 TS 版
-//! `useEffect([open])` 里重置的那几样。筛选 / 排序 / 折叠组 / 历史存在 `prefs.palette`。
+//! Each open creates a new entity: query cleared, cursor back on the first item, filter bar collapsed, history re-read -- exactly what the TS version's
+//! `useEffect([open])` reset. Filters / sort / collapsed groups / history are stored in `prefs.palette`.
 
 
 use crate::tr;
@@ -43,19 +43,19 @@ pub struct PaletteView {
     sort: SortKey,
     history: Vec<String>,
     collapsed: Vec<String>,
-    /// 鼠标真正移动过之后 hover 才改高亮（面板弹出时鼠标正好停在某一行上，不能抢走键盘光标）
+    /// Hover changes the highlight only after the mouse has really moved (when the palette pops up with the mouse resting on a row, it must not steal the keyboard cursor)
     mouse_moved: bool,
     scroll: ScrollHandle,
     scrollbar: Entity<crate::scrollbar::Scrollbar>,
     scroll_to_active: bool,
-    /// #212/#D-2134：「内容匹配」结果，防抖算出来后缓存在这里；每次按键都现搜一遍在真实数据上要 50-70ms，
-    /// 直接挂在渲染路径上会卡手感，所以搜索本身延后到停止打字 CONTENT_DEBOUNCE_MS 之后才做一次
+    /// #212/#D-2134: "content match" results, cached here once computed after the debounce; searching afresh on every keystroke takes 50-70ms on real data,
+    /// which would make typing feel laggy if it sat on the render path, so the search itself runs once, CONTENT_DEBOUNCE_MS after typing stops
     content_matches: Vec<PaletteItem>,
-    /// 每次 query 变化自增；防抖到期时核对还是不是当前这次输入，不是就丢掉结果（旧查询的回包不能覆盖新查询）
+    /// Incremented on every query change; when the debounce fires it checks this is still the current input, and drops the results if not (an old query's response must not overwrite a newer one)
     content_seq: u64,
 }
 
-/// 停止打字多久之后才真的搜一次内容（#D-2134）：真实数据上单次搜索 50-70ms，直接跟手会卡；防抖之后只在停手时花这一下
+/// How long after typing stops before content is actually searched (#D-2134): one search is 50-70ms on real data, laggy if run on every keystroke; with the debounce it's paid only once typing pauses
 const CONTENT_DEBOUNCE_MS: u64 = 120;
 
 impl EventEmitter<PaletteEvent> for PaletteView {}
@@ -95,7 +95,7 @@ impl PaletteView {
         }
     }
 
-    /// 自检用：列表的滚动句柄和它的滚动条
+    /// For self-checks: the list's scroll handle and its scrollbar
     pub fn debug_scroll(&self) -> (ScrollHandle, Entity<crate::scrollbar::Scrollbar>) {
         (self.scroll.clone(), self.scrollbar.clone())
     }
@@ -120,10 +120,10 @@ impl PaletteView {
         items
     }
 
-    /// #212/#D-2134/#D-2146：真的去搜「内容匹配」，等停止打字 [`CONTENT_DEBOUNCE_MS`] 之后才做，而且连那一下
-    /// 搜索本身（50-70ms 单线程；并行到这台机器的 4 个物理核之后约 15-20ms，见 `search_index::Handle::search`）
-    /// 也挪到后台线程，不占主线程哪怕一次。顺带把跨会话索引的缓存保持新鲜（`ensure_fresh`：第一次真的全量建，
-    /// 之后只重新解析 mtime 变了的会话）
+    /// #212/#D-2134/#D-2146: actually run the "content match" search, only [`CONTENT_DEBOUNCE_MS`] after typing stops, and even that one
+    /// search itself (50-70ms single-threaded; about 15-20ms parallelized over this machine's 4 physical cores, see `search_index::Handle::search`)
+    /// moves to a background thread, never occupying the main thread even once. It also keeps the cross-session index cache fresh (`ensure_fresh`: a full build the first time,
+    /// afterwards only re-parsing sessions whose mtime changed)
     fn schedule_content_search(&mut self, cx: &mut Context<Self>) {
         self.content_seq += 1;
         let seq = self.content_seq;
@@ -135,7 +135,7 @@ impl PaletteView {
             cx.background_executor().timer(std::time::Duration::from_millis(CONTENT_DEBOUNCE_MS)).await;
             let Ok(Some((q, handle))) = this.update(cx, |this, cx| {
                 if this.content_seq != seq {
-                    return None; // 这期间又打了字，这次不用搜了
+                    return None; // more typing happened meanwhile, skip this search
                 }
                 let q = this.query.trim().to_string();
                 let sessions: Vec<(String, i64)> = this.state.read(cx).sessions.iter().map(|m| (m.session_id.clone(), m.mtime)).collect();
@@ -147,7 +147,7 @@ impl PaletteView {
             let hits = cx.background_executor().spawn(async move { handle.search(&q) }).await;
             let _ = this.update(cx, |this, cx| {
                 if this.content_seq != seq {
-                    return; // 搜的这几十毫秒里又打字了，这次结果已经过期，不能覆盖新的
+                    return; // more typing during these tens of ms of searching; these results are stale and must not overwrite newer ones
                 }
                 this.content_matches = hits.into_iter().filter_map(|(sid, hit)| this.state.read(cx).session(&sid).map(|meta| content_match_item(meta, &hit))).collect();
                 cx.notify();
@@ -163,7 +163,7 @@ impl PaletteView {
         visible_flat(&groups, &self.collapsed, &self.query).into_iter().cloned().collect()
     }
 
-    // ---- 持久化 ----
+    // ---- Persistence ----
 
     fn save_filter(&mut self, cx: &mut Context<Self>) {
         let v = self.filter.to_json();
@@ -196,7 +196,7 @@ impl PaletteView {
         cx.notify();
     }
 
-    // ---- 键盘 ----
+    // ---- Keyboard ----
 
     fn step(&mut self, delta: i32, cx: &mut Context<Self>) {
         let len = self.flat(cx).len();
@@ -210,7 +210,7 @@ impl PaletteView {
         self.state.update(cx, |s, cx| s.update_prefs(cx, |p| p.palette.history = hist));
         cx.emit(PaletteEvent::Close);
         let sid = item.session_id.clone();
-        // #212：内容匹配结果不恢复会话，直接跳到详情面板里命中的那一条
+        // #212: a content match result doesn't resume the session; it jumps straight to the matching entry in the detail panel
         if item.item_type == CONTENT_MATCH_TYPE {
             super::open_detail_at(&sid, item.matched_item_id.clone(), window, cx);
             return;
@@ -250,12 +250,12 @@ impl PaletteView {
         });
     }
 
-    // ---- 渲染 ----
+    // ---- Rendering ----
 
     fn render_item(&self, it: &PaletteItem, idx: usize, q: &str, theme: &Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
         let active = idx == self.active;
         let accent_text = theme.var("--accent-text");
-        // 命中高亮：字色 + 字重，不填底色；光标行上改用 --fg + 700（accent 底上 accent 字看不清）
+        // Match highlight: text color + weight, no background fill; on the cursor row use --fg + 700 instead (accent text on an accent background is unreadable)
         let mark = if active {
             HighlightStyle { color: Some(theme.fg), font_weight: Some(FontWeight::BOLD), ..Default::default() }
         } else {
@@ -275,7 +275,7 @@ impl PaletteView {
         };
         let dot = div().size(px(8.0)).rounded(px(4.0)).flex_none().bg(dot_color);
         let dot = if it.status == ItemStatus::Waiting {
-            // waiting 是唯一「需要人动手」的一档：外发光（不再呼吸：呼吸要整窗重绘，见 status_icon.rs #290）
+            // waiting is the only state that "needs a human": an outer glow (no longer breathing: breathing redraws the whole window, see status_icon.rs #290)
             let ring = mix_alpha(theme.attention, 0.3);
             dot.border_2()
                 .border_color(ring)
@@ -318,7 +318,7 @@ impl PaletteView {
             .text_size(px(13.0))
             .when(active, |d| {
                 d.bg(theme.bg_active).child(
-                    // 光标左轨：竖着的短胶囊 2×16
+                    // Cursor left rail: a short vertical capsule, 2×16
                     div().absolute().left_0().top(px(0.0)).bottom(px(0.0)).flex().items_center().child(div().w(px(2.0)).h(px(16.0)).rounded(px(1.0)).bg(theme.accent)),
                 )
             })
@@ -342,7 +342,7 @@ impl PaletteView {
                 };
                 this.activate(&item, mode, window, cx);
             }))
-            // 前导定宽槽 20px：状态点 + ★，空着也占位，标题左缘是一条直线
+            // Fixed-width 20px leading slot: status dot + ★, takes space even when empty, so titles share one straight left edge
             .child(
                 div()
                     .w(px(20.0))
@@ -559,7 +559,7 @@ impl Render for PaletteView {
         let cap = max_per_group(&self.query);
         let has_filters = self.filter.has_filters();
 
-        // body 的孩子是一条扁平序列（历史 / 组头 / 条目），这样 ScrollHandle 能按下标把光标行滚进视野
+        // body's children are one flat sequence (history / group headers / items), so ScrollHandle can scroll the cursor row into view by index
         let mut body: Vec<gpui::AnyElement> = Vec::new();
         let mut active_child = None;
         if self.query.is_empty() && !self.history.is_empty() {
@@ -628,7 +628,7 @@ impl Render for PaletteView {
                     .child(if q.is_empty() {
                         div().text_color(theme.fg_muted).text_size(px(13.0)).child(tr!("palette.empty"))
                     } else if crate::search_index::is_building(cx) {
-                        // #D-2134：正文索引还在后台建，这时候「没有匹配」是假的——不是真没有，是还没搜完
+                        // #D-2134: the content index is still being built in the background, so "no match" would be false -- not truly none, just not done searching
                         div().text_color(theme.fg_muted).text_size(px(13.0)).child(tr!("palette.indexing"))
                     } else {
                         div()
@@ -639,7 +639,7 @@ impl Render for PaletteView {
                             .child(div().text_color(theme.var("--accent-text")).font_weight(FontWeight::SEMIBOLD).child(q.clone()))
                             .child(tr!("palette.no_match_after"))
                     })
-                    // 筛选是跨次启动留着的：上次筛了「只看置顶」忘了清，这里是唯一该说这句话的地方
+                    // Filters persist across launches: if 「只看置顶」 (pinned only) was left on last time, this is the one place that should say so
                     .when(has_filters, |d| {
                         d.child(
                             div()
@@ -819,7 +819,7 @@ impl Render for PaletteView {
                                     .child(icon_btn(&theme, "palette-close", "×", 22.0).on_click(cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::Close)))),
                             )
                             .child(
-                                // 滚动条是滚动容器的同级、绝对定位（见 scrollbar.rs 文件头）
+                                // The scrollbar is a sibling of the scroll container, absolutely positioned (see the scrollbar.rs header)
                                 div()
                                     .relative()
                                     .flex()

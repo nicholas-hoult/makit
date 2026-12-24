@@ -1,14 +1,14 @@
-//! 终端的绘制元素：prepaint 时先按量出来的区域改尺寸（同帧生效，不会有空白帧，#203），再锁一下 Term、
-//! 把可见区域拍成背景块 + 文字段 + 选区 / 搜索高亮 / 链接下划线 / 光标 / 滚动条，paint 时画出来，顺带挂鼠标监听。
+//! The terminal's paint element: in prepaint it first resizes to the measured area (takes effect the same frame, no blank frame, #203), then locks the Term once,
+//! snapshots the visible area into background rects + text runs + selection / search highlights / link underlines / cursor / scrollbar, draws them in paint, and attaches mouse listeners.
 //!
-//! 视觉数值照 Tauri 版（App.css / TerminalManager.ts / xterm 6.1 默认）：
-//! - 字体：对标 对标产品（见 `fonts.rs`）——JetBrains Mono 13px，中日韩按系统语言固定 PingFang SC / TC / Hiragino Sans
-//! - 格子：宽 = floor(字宽 × 缩放) / 缩放，高 = ceil((ascent + descent) × 缩放) / 缩放（xterm 的 device 像素取整，
-//!   列数才和 Tauri 版同窗口一致）
-//! - 选区：主题 `--selection-bg`（未聚焦 `--selection-bg-inactive`），画在文字下面
-//! - 光标：块状、fg 色、闪烁 600ms，块里的字用背景色；未聚焦画空心框；程序可以改成竖线 / 下划线（1px）
-//! - 滚动条：14px 宽、方角，滑块 fg × 0.2（悬停 0.4、拖动 0.5），长度封顶 1/4 轨道、最小 20，停手 900ms 后 300ms 淡出
-//! - 最低对比度 4.5，按每个格子的实际背景（含搜索高亮底）算，dim 减半再 50% 混进背景
+//! Visual values follow the Tauri version (App.css / TerminalManager.ts / xterm 6.1 defaults):
+//! - Font: matches the reference product (see `fonts.rs`) -- JetBrains Mono 13px, CJK fixed by system language to PingFang SC / TC / Hiragino Sans
+//! - Cell: width = floor(advance × scale) / scale, height = ceil((ascent + descent) × scale) / scale (xterm's device-pixel rounding,
+//!   so the column count matches the Tauri version in the same window)
+//! - Selection: theme `--selection-bg` (unfocused `--selection-bg-inactive`), drawn under the text
+//! - Cursor: block, fg color, 600ms blink, the character inside the block uses the background color; unfocused draws a hollow box; programs can switch it to a bar / underline (1px)
+//! - Scrollbar: 14px wide, square corners, thumb fg × 0.2 (hover 0.4, drag 0.5), length capped at 1/4 of the track, min 20, fades out over 300ms after 900ms idle
+//! - Minimum contrast 4.5, computed against each cell's actual background (search highlight included); dim is halved and then mixed 50% into the background
 
 use crate::ts;
 use gpui::{
@@ -49,10 +49,10 @@ struct TextLine {
 pub struct Frame {
     hitbox: Hitbox,
     rects: Vec<(Bounds<Pixels>, Hsla)>,
-    /// 画在文字上面的：搜索描边
+    /// Drawn above the text: search outlines
     outlines: Vec<(Bounds<Pixels>, Hsla)>,
     lines: Vec<TextLine>,
-    /// 光标：框 + 颜色 + 是否实心；实心块光标里的那个字（背景色重画）
+    /// Cursor: box + color + whether solid; the character inside a solid block cursor (redrawn in the background color)
     cursor: Option<(Bounds<Pixels>, Hsla, bool)>,
     cursor_text: Option<TextLine>,
     marked: Option<(Point<Pixels>, ShapedLine)>,
@@ -62,7 +62,7 @@ pub struct Frame {
     animating: bool,
 }
 
-/// 一段同样式、同宽度的连续字符
+/// A contiguous run of characters with the same style and width
 struct Run {
     col: usize,
     cells: usize,
@@ -121,12 +121,12 @@ fn rgb_of(c: alacritty_terminal::vte::ansi::Rgb) -> u32 {
     ((c.r as u32) << 16) | ((c.g as u32) << 8) | c.b as u32
 }
 
-/// 单元格颜色 → 实际颜色：程序用 OSC 改过的颜色优先，否则走主题调色板。返回 (颜色, 是否 dim 系列)
+/// Cell color → actual color: colors changed by the program via OSC take priority, otherwise the theme palette. Returns (color, is a dim variant)
 fn resolve(color: AnsiColor, overrides: &Colors, c: &TermColors, bold: bool) -> (u32, bool) {
     match color {
         AnsiColor::Spec(rgb) => (rgb_of(rgb), false),
         AnsiColor::Indexed(i) => {
-            // 粗体的 0–7 画成亮色（xterm drawBoldTextInBrightColors 默认开）
+            // Bold 0–7 draws as the bright colors (xterm drawBoldTextInBrightColors is on by default)
             let i = if bold && i < 8 { i + 8 } else { i };
             (overrides[i as usize].map(rgb_of).unwrap_or_else(|| c.indexed(i)), false)
         }
@@ -144,7 +144,7 @@ fn resolve(color: AnsiColor, overrides: &Colors, c: &TermColors, bold: bool) -> 
                 NamedColor::Cursor => (c.cursor, false),
                 NamedColor::DimForeground => (c.fg, true),
                 _ if idx < 16 => (c.ansi[idx], false),
-                // Dim 系列：DimBlack 起对应 ANSI 0..7
+                // Dim variants: from DimBlack on they map to ANSI 0..7
                 _ => (c.ansi[(idx - NamedColor::DimBlack as usize).min(7)], true),
             }
         }
@@ -153,18 +153,18 @@ fn resolve(color: AnsiColor, overrides: &Colors, c: &TermColors, bold: bool) -> 
 
 static PICKED: OnceLock<SharedString> = OnceLock::new();
 
-/// 实际用上的等宽字体（调试导出用）
+/// The monospace font actually in use (for the debug dump)
 pub(super) fn picked_family() -> Option<SharedString> {
     PICKED.get().cloned()
 }
 
-/// 字体栈里第一个能加载的（结果缓存：进程里只挑一次）
+/// The first loadable font in the stack (cached: picked only once per process)
 fn font_family(window: &Window) -> SharedString {
     PICKED
         .get_or_init(|| {
             let ts = window.text_system();
             for f in FONT_STACK {
-                // resolve_font 找不到时会悄悄换成默认字体栈里的字体：拿回来的 family 对得上才算加载到了
+                // When resolve_font can't find a font it silently substitutes one from the default stack: it only counts as loaded if the returned family matches
                 let id = ts.resolve_font(&gpui::font(*f));
                 if ts.get_font_for_id(id).map(|got| got.family.as_ref() == *f).unwrap_or(false) {
                     return SharedString::from(*f);
@@ -181,15 +181,15 @@ fn cjk_names() -> &'static Vec<String> {
     CJK.get_or_init(|| fonts::cjk_fallbacks(&fonts::system_preferred_languages()).into_iter().map(String::from).collect())
 }
 
-/// 界面里别处要用等宽字体（阅读视图）：主字体 + 和终端一样的 CJK 回退。
-/// 只写 `font_family("Menlo")` 时中文走系统自己挑的回退，会挑到别的字体、字形对不上（#231）
+/// Monospace font for elsewhere in the UI (the reader view): the main font + the same CJK fallbacks as the terminal.
+/// With only `font_family("Menlo")`, Chinese goes through the system's own fallback, which picks a different font with mismatched glyphs (#231)
 pub(crate) fn text_font(window: &Window) -> Font {
     let mut f = gpui::font(font_family(window));
     f.fallbacks = Some(FontFallbacks::from_fonts(cjk_names().clone()));
     f
 }
 
-/// 当前字号下的终端字体和格子尺寸（对标终端 的设备像素四舍五入，见 `fonts::cell_size`）
+/// Terminal font and cell size at the current font size (device-pixel rounding like the reference terminal, see `fonts::cell_size`)
 pub(super) fn metrics(window: &Window, font_size: f32) -> (Font, Pixels, Pixels) {
     let mut f = gpui::font(font_family(window));
     f.fallbacks = Some(FontFallbacks::from_fonts(cjk_names().clone()));
@@ -200,7 +200,7 @@ pub(super) fn metrics(window: &Window, font_size: f32) -> (Font, Pixels, Pixels)
     let adv = ts.advance(id, fs, 'W').map(|s| f32::from(s.width)).unwrap_or(font_size * 0.6);
     let asc = f32::from(ts.ascent(id, fs));
     let desc = f32::from(ts.descent(id, fs)).abs();
-    // line_gap：GPUI 不公开；JetBrains Mono 的 hhea lineGap 就是 0
+    // line_gap: GPUI doesn't expose it; JetBrains Mono's hhea lineGap is 0 anyway
     let (cell_w, line_h) = fonts::cell_size(adv, asc, desc, 0.0, scale);
     (f, px(cell_w), px(line_h))
 }
@@ -237,7 +237,7 @@ impl Element for TerminalElement {
         let font_size = self.view.read(cx).font_size;
         let (base_font, cell_w, line_h) = metrics(window, font_size);
         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-        // 先改尺寸（同帧生效），再拍内容
+        // Resize first (takes effect the same frame), then snapshot the content
         self.view.update(cx, |v, cx| v.layout(w, h, cell_w, line_h, cx));
         self.view.update(cx, |v, _| v.update_active_region());
 
@@ -258,7 +258,7 @@ impl Element for TerminalElement {
         let mouse_mode_cursor = view.term.lock().mode().intersects(TermMode::MOUSE_MODE);
         let activity = view.scroll_activity;
         let term_arc = view.term.clone();
-        // 可重排视图：只画活动区 start..=end，并把它平移到元素顶部（终端视图恒为 Whole，下面一切照旧）
+        // Reflow view: draw only the active region start..=end, shifted to the top of the element (the terminal view is always Whole, so everything below is unchanged)
         let region = match view.active_show {
             super::active_region::Show::Region(r) if view.active_only => Some(r),
             _ => None,
@@ -280,7 +280,7 @@ impl Element for TerminalElement {
             Bounds::new(point(origin.x + cell_w * col as f32, origin.y + line_h * row as f32), size(cell_w * n as f32, line_h))
         };
 
-        // ── 搜索命中 → 每格的背景覆盖（对比度按它算）+ 描边 ──
+        // ── Search hits → per-cell background override (contrast is computed against it) + outlines ──
         let mut bg_override: Vec<Option<u32>> = vec![None; rows * cols];
         let mut outlines: Vec<(Bounds<Pixels>, Hsla)> = Vec::new();
         let view_top = -offset;
@@ -303,7 +303,7 @@ impl Element for TerminalElement {
                 outlines.push((cell_rect(from, row, to.min(cols - 1) + 1 - from), hsla(border)));
             }
         }
-        // ── ⌘ 悬停的链接：下划线 ──
+        // ── Link hovered with ⌘: underline ──
         let mut link_mask = vec![false; rows * cols];
         if let Some(h) = &hover {
             for &(r, a, b) in &h.segments {
@@ -317,7 +317,7 @@ impl Element for TerminalElement {
 
         let mut rects: Vec<(Bounds<Pixels>, Hsla)> = Vec::new();
         let mut runs_by_row: Vec<Vec<Run>> = (0..rows).map(|_| Vec::new()).collect();
-        // 背景块：同一行相邻同色合并
+        // Background rects: merge adjacent same-color cells within a row
         let mut bg_run: Option<(usize, usize, usize, u32)> = None; // row, col, n, color
         let flush_bg = |r: &mut Option<(usize, usize, usize, u32)>, rects: &mut Vec<(Bounds<Pixels>, Hsla)>| {
             if let Some((row, col, n, c)) = r.take() {
@@ -371,7 +371,7 @@ impl Element for TerminalElement {
                 None => false,
             };
             if cell.c == ' ' && !extend && !underline {
-                continue; // 空格不开新段
+                continue; // a space doesn't start a new run
             }
             if extend {
                 let r = runs.last_mut().unwrap();
@@ -387,7 +387,7 @@ impl Element for TerminalElement {
         }
         flush_bg(&mut bg_run, &mut rects);
 
-        // 选区（半透明，文字下面）
+        // Selection (translucent, under the text)
         if let Some(sel) = content.selection {
             let color = if focused { colors.selection } else { colors.selection_inactive };
             let start_row = sel.start.line.0 + offset;
@@ -407,7 +407,7 @@ impl Element for TerminalElement {
             }
         }
 
-        // 光标
+        // Cursor
         let cur = content.cursor;
         let cursor_row = cur.point.line.0 + offset;
         let mut cursor = None;
@@ -419,7 +419,7 @@ impl Element for TerminalElement {
             let mut b = cell_rect(cur.point.column.0, row, if wide { 2 } else { 1 });
             let ccolor = overrides[NamedColor::Cursor as usize].map(rgb_of).unwrap_or(colors.cursor);
             if !focused {
-                // 未聚焦：空心框（xterm cursorInactiveStyle 默认 outline）
+                // Unfocused: hollow box (xterm cursorInactiveStyle defaults to outline)
                 cursor = Some((b, hsla(ccolor), false));
             } else if blink_on {
                 match cur.shape {
@@ -435,7 +435,7 @@ impl Element for TerminalElement {
                     CursorShape::HollowBlock => cursor = Some((b, hsla(ccolor), false)),
                     _ => {
                         cursor = Some((b, hsla(ccolor), true));
-                        // 块光标里的字用背景色重画（xterm cursorAccent 默认 = 背景）
+                        // Redraw the character inside the block cursor in the background color (xterm cursorAccent defaults to the background)
                         if ccell.c != ' ' && !ccell.flags.contains(Flags::HIDDEN) {
                             let mut text = ccell.c.to_string();
                             if let Some(zw) = ccell.zerowidth() {
@@ -461,9 +461,9 @@ impl Element for TerminalElement {
             .then(|| point(origin.x + cell_w * cur.point.column.0 as f32, origin.y + line_h * cursor_row.max(0) as f32));
         drop(term);
 
-        // 滚动条（有可滚内容才画；显隐只管透明度）
+        // Scrollbar (drawn only when there is scrollable content; showing / hiding only changes opacity)
         let mut animating = false;
-        // 活动区模式不显示回滚区，也就没有滚动条（滚动归外面的复合视图）
+        // Active-region mode shows no scrollback, so no scrollbar either (scrolling belongs to the outer composite view)
         let scroll_geom = if region.is_some() { None } else { scroll_geom };
         let scrollbar = scroll_geom.and_then(|g| {
             animating = activity.animating(now_ms);
@@ -480,7 +480,7 @@ impl Element for TerminalElement {
             ))
         });
 
-        // 文字：逐段排版（shape 有缓存，同样的文字下一帧不再排）
+        // Text: shape run by run (shaping is cached, so the same text isn't reshaped next frame)
         let mut lines = Vec::new();
         for (row, runs) in runs_by_row.into_iter().enumerate() {
             for mut r in runs {
@@ -539,7 +539,7 @@ impl Element for TerminalElement {
             CursorStyle::IBeam
         };
 
-        // 自检导出（MAKIT_NATIVE_DUMP）：这一帧实际画了网格里的哪几行 —— 验证可重排视图「只画活动区」
+        // Self-check dump (MAKIT_NATIVE_DUMP): which grid rows this frame actually drew -- verifies the reflow view "draws only the active region"
         if std::env::var_os("MAKIT_NATIVE_DUMP").is_some() {
             let top = f32::from(origin.y);
             let mut drawn: Vec<usize> = lines.iter().map(|l| ((f32::from(l.origin.y) - top) / f32::from(line_h)).round() as usize).collect();
@@ -595,11 +595,11 @@ impl Element for TerminalElement {
             }
         });
         if frame.animating {
-            // 滚动条还在显形 / 淡出：继续要帧
+            // The scrollbar is still appearing / fading out: keep requesting frames
             window.request_animation_frame();
         }
 
-        // 鼠标：选区、链接、滚动条、鼠标上报、滚轮
+        // Mouse: selection, links, scrollbar, mouse reporting, wheel
         let view = self.view.clone();
         let hitbox = frame.hitbox.clone();
         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
@@ -611,8 +611,8 @@ impl Element for TerminalElement {
                     return;
                 }
                 let local = ev.position - bounds.origin;
-                // 右键：程序接管鼠标时转给它（vim 的右键菜单等）；否则只对已选中的文字弹菜单（同 Tauri，
-                // 没选中不弹 —— 空框更糟）。选中内容在右键这一刻取走：菜单一开、焦点离开终端，之后可能被清掉
+                // Right click: when the program has taken over the mouse, forward it (vim's right-click menu etc.); otherwise show a menu only for selected text (same as Tauri;
+                // no selection, no menu -- an empty box is worse). The selection is captured at the moment of the right click: once the menu opens, focus leaves the terminal and it may get cleared
                 if ev.button == gpui::MouseButton::Right {
                     let (reporting, selection) = view.update(cx, |v, _| (v.mouse_reporting(&ev.modifiers), v.selection_text()));
                     if !reporting {
@@ -685,7 +685,7 @@ impl Element for TerminalElement {
         });
 
         self.view.update(cx, |v, _| {
-            // 视口离开了底部（键盘翻页 / 拖滑块 / 滚轮）= 人在翻：滚动条显形；贴底时新输出不算
+            // The viewport left the bottom (keyboard paging / thumb drag / wheel) = a person is scrolling: show the scrollbar; new output while pinned to the bottom doesn't count
             let off = v.term.lock().grid().display_offset();
             if off != v.last_display_offset {
                 v.last_display_offset = off;

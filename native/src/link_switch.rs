@@ -1,11 +1,11 @@
-//! 本机会话接口的开关和写入桥（#299）：设置里的「允许本机其他程序读取会话」和「允许从手机回话和批准」。
-//! 两个都默认关；开关即时生效，退出时关掉并清理 socket。
+//! Switch and write bridge for the local session interface (#299): the settings 「允许本机其他程序读取会话」 (let other local programs read sessions) and 「允许从手机回话和批准」 (allow replying and approving from the phone).
+//! Both are off by default; toggling takes effect immediately, and on quit the interface is stopped and the socket cleaned up.
 //!
-//! 接口本身在 `makit_core::link`（协议、安全判定）；这里管三件事：
-//! 1. 什么时候开、什么时候关（[`decide`]）；
-//! 2. 要碰界面的请求怎么回到 GPUI 主线程：socket 线程把 [`MainRequest`] 发进通道，主线程处理后回执（[`attach_window`]）。
-//!    包括写终端、取屏幕快照、新开会话标签、续接会话；
-//! 3. 会话列表和对话直接用核心的 `CoreBackend`，不经主线程。
+//! The interface itself lives in `makit_core::link` (protocol, security checks); this module handles three things:
+//! 1. When to start and when to stop ([`decide`]);
+//! 2. How requests that touch the UI get back to the GPUI main thread: the socket thread sends a [`MainRequest`] into a channel, and the main thread handles it and replies ([`attach_window`]).
+//!    This covers writing to terminals, taking screen snapshots, opening new session tabs, and resuming sessions;
+//! 3. The session list and transcripts use core's `CoreBackend` directly, without the main thread.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +20,7 @@ use makit_core::link::{AfterRestart, Backend, CoreBackend, Cursor, Handle, OpenE
 
 use crate::state::{AppEvent, AppState};
 
-/// 偏好和实际状态对比后该做什么。
+/// What to do after comparing the preference with the actual state.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Start,
@@ -28,8 +28,8 @@ pub enum Action {
     Keep,
 }
 
-/// 纯判断：想开而没开 → 开；不想开而开着 → 关；其余不动。
-/// 为什么单独测：开关错一次，要么用户关了却还在监听（以为安全其实没关），要么开了却没起来（别的程序连不上）。
+/// Pure decision: wanted on but not running → start; wanted off but running → stop; otherwise leave it.
+/// Why test this separately: one wrong toggle means either the user turned it off but it still listens (they think it's safe but it isn't off), or it's on but never came up (other programs can't connect).
 pub fn decide(enabled: bool, running: bool) -> Action {
     match (enabled, running) {
         (true, false) => Action::Start,
@@ -38,31 +38,31 @@ pub fn decide(enabled: bool, running: bool) -> Action {
     }
 }
 
-/// 要主线程做的事。
+/// Work for the main thread.
 #[derive(Debug, PartialEq)]
 pub enum MainOp {
-    /// 往会话的终端写字节
+    /// Write bytes to the session's terminal
     Write { session_id: String, bytes: Vec<u8> },
-    /// 会话所在终端的屏幕快照
+    /// Screen snapshot of the session's terminal
     Screen { session_id: String },
-    /// 在目录里开新标签启动工具（已经过 `plan_open` / `validate_open_text` 检查），`text` 是首条消息；`trust`/
-    /// `permission_mode` 见 #D-2168（只对 claude 生效，调用前 `handle_line` 已经把关过 tool）
+    /// Open a new tab in the directory and start the tool (already checked by `plan_open` / `validate_open_text`), `text` is the first message; `trust`/
+    /// `permission_mode` see #D-2168 (claude only; `handle_line` has already vetted the tool before the call)
     /// `session_id`: the id a claude session must take (`--session-id`, #344); `None` for an old-style open
     Open { cwd: String, tool: String, text: Option<String>, trust: bool, permission_mode: Option<String>, session_id: Option<String> },
-    /// 续接已结束的会话；标签复用策略是调用方的（#D-2138/#D-2140）：`allow_new_tab` 为假且没有标签可复用时不新开，返回结构化拒绝；
-    /// `permission_mode` 见 #D-2168（只在真的新开标签时才用得上，复用已有标签时静默忽略）
+    /// Resume an ended session; the tab reuse policy belongs to the caller (#D-2138/#D-2140): with `allow_new_tab` false and no tab to reuse, it opens nothing and returns a structured refusal;
+    /// `permission_mode` see #D-2168 (only used when a new tab is really opened; silently ignored when reusing a tab)
     Resume { session_id: String, allow_new_tab: bool, permission_mode: Option<String> },
-    /// 停止会话的进程、标签保留（同侍栏「停止会话」，#D-2299）；运行中/等待批准中默认拒绝，`force:true` 才执行
+    /// Stop the session's process and keep the tab (same as the sidebar's 「停止会话」 (stop session), #D-2299); refused by default while running / waiting for approval, runs only with `force:true`
     Stop { session_id: String, force: bool },
-    /// 真正关掉这个会话的标签（同侍栏「关闭」，#D-2300）；拒绝规则同 `Stop`
+    /// Really close this session's tab (same as the sidebar's 「关闭」 (close), #D-2300); same refusal rules as `Stop`
     Close { session_id: String, force: bool },
-    /// 本机会话接口的 `update check`（#D-2122）：当前已知的更新状态，不是强制联网重查
+    /// The local session interface's `update check` (#D-2122): the currently known update status, not a forced online recheck
     UpdateCheck,
-    /// 本机会话接口的 `update install`：装当前已发现的新版本并重启；`after_restart` 是重启后要接上的那个会话
+    /// The local session interface's `update install`: install the new version already found and restart; `after_restart` is the session to pick up after the restart
     UpdateInstall { after_restart: Option<AfterRestart> },
 }
 
-/// 主线程的回执。
+/// The main thread's reply.
 #[derive(Debug, PartialEq)]
 pub enum MainReply {
     Done,
@@ -72,28 +72,28 @@ pub enum MainReply {
     Resumed(makit_core::link::ResumeAction),
 }
 
-/// 一次请求：socket 线程发给主线程，`reply` 收回执。错误用 `OpenError`（不是普通 `String`）：`open`/`resume`
-/// 被容量上限拦住时要带上结构化的 `capacity_limit`（#D-2099），`Write`/`Screen` 走同一个通道，错误原样包成
-/// `OpenError::Other`，靠 `From<OpenError> for String` 在各自的 `Backend` 方法里自动降级回普通消息
+/// One request: sent by the socket thread to the main thread, with the reply coming back on `reply`. Errors are `OpenError` (not a plain `String`): when `open`/`resume`
+/// hit the capacity limit they must carry the structured `capacity_limit` (#D-2099); `Write`/`Screen` use the same channel with errors wrapped as is in
+/// `OpenError::Other`, and `From<OpenError> for String` downgrades them back to plain messages in each `Backend` method
 pub struct MainRequest {
     pub op: MainOp,
     pub reply: std_mpsc::Sender<Result<MainReply, OpenError>>,
 }
 
-/// 等主线程回执的上限。主线程在忙（比如正在大量输出）时也不该让手机一直转圈。
+/// Upper bound on waiting for the main thread's reply. Even when the main thread is busy (e.g. heavy output), the phone shouldn't spin forever.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The app's own session list, mirrored for the socket thread (None until the first full scan has finished, or while the link is off).
 pub type LiveSessions = Arc<Mutex<Option<Vec<makit_core::SessionMeta>>>>;
 
-/// 接口用的后端：读取交给核心，写入经通道交给主线程。
+/// Backend for the interface: reads go to core, writes go through the channel to the main thread.
 pub struct NativeBackend {
     core: CoreBackend,
     write_on: Arc<AtomicBool>,
     tx: UnboundedSender<MainRequest>,
     timeout: Duration,
-    /// 当前每个会话标签的状态（"open"/"stopped"，没有标签就不在这个 map 里，#D-2143 的 `has_tab`、#D-2300 的
-    /// `tab_state` 都从这读）；主线程跟着 `WorkspaceChanged` 更新，这里只读，不过主线程
+    /// Current state of each session's tab ("open"/"stopped"; sessions without a tab are not in this map; #D-2143's `has_tab` and #D-2300's
+    /// `tab_state` both read from here); the main thread updates it on `WorkspaceChanged`, this side only reads it, without going through the main thread
     tab_states: Arc<Mutex<HashMap<String, &'static str>>>,
     /// The `sessions` op reads this when it holds a list: the app already keeps it current (full scan + incremental updates + the
     /// running patrol), so answering from it costs nothing, where `CoreBackend` rescans every session file's mtime (~230 ms of
@@ -222,8 +222,8 @@ fn refresh_live(live: &LiveSessions, state: &AppState) {
     *live.lock().unwrap() = want.then(|| state.sessions.clone());
 }
 
-/// 启动时按偏好决定开不开，并跟着偏好变化即时开关；退出时关掉。在 `AppState::init` 之后调。
-/// 返回写入请求的接收端，窗口建好后交给 [`attach_window`]。
+/// At startup decide from the preferences whether to start, then follow preference changes immediately; stop on quit. Call after `AppState::init`.
+/// Returns the receiver for write requests, to be handed to [`attach_window`] once the window exists.
 pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainRequest> {
     let (tx, rx) = unbounded::<MainRequest>();
     let write_on = Arc::new(AtomicBool::new(false));
@@ -236,7 +236,7 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainReq
         let write_on = write_on.clone();
         let tab_states = tab_states.clone();
         move |enabled: bool, write: bool| {
-            // 只读开关关着时写入一定不可用；接口停了也就没人能调
+            // With the read switch off, writing is never available; once the interface stops, nobody can call it anyway
             write_on.store(enabled && write, Ordering::SeqCst);
             let mut slot = running.lock().expect("link switch lock");
             match decide(enabled, slot.is_some()) {
@@ -280,7 +280,7 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> UnboundedReceiver<MainReq
     rx
 }
 
-/// 窗口建好后接上主线程请求：写终端、取屏幕、开新会话、续接会话，把结果回给 socket 线程。
+/// Once the window exists, serve main-thread requests (write to a terminal, take a screen, open a new session, resume a session) and send results back to the socket thread.
 pub fn attach_window(handle: WindowHandle<crate::app::Root>, mut rx: UnboundedReceiver<MainRequest>, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Some(req) = rx.next().await {
@@ -288,7 +288,7 @@ pub fn attach_window(handle: WindowHandle<crate::app::Root>, mut rx: UnboundedRe
             let result = handle
                 .update(cx, move |root, window, cx| run(root, op, window, cx))
                 .unwrap_or_else(|_| Err("makit window is closed".into()));
-            // 发请求的一方可能已经超时走了，回不去也无所谓
+            // The requester may already have timed out and gone; failing to reply is fine
             let _ = req.reply.send(result);
         }
     })
@@ -367,7 +367,7 @@ fn run(root: &mut crate::app::Root, op: MainOp, window: &mut gpui::Window, cx: &
                 crate::update::Status::Available(r) => ("available", Some(r.version.clone()), r.notes.clone(), r.page_url.clone()),
                 crate::update::Status::Installing(r) => ("installing", Some(r.version.clone()), r.notes.clone(), r.page_url.clone()),
             };
-            // 这次回复报的是现在已知的状态；没有在查 / 在装就顺手起一次新的检查，结果留给对方下次 check 再看
+            // This reply reports the currently known state; if nothing is checking / installing, kick off a new check, whose result the caller sees on its next check
             crate::update::check_now(false, cx);
             Ok(MainReply::UpdateStatus(UpdateStatus { current: crate::update::current_version().to_string(), state: state.to_string(), latest, notes, page_url }))
         }
@@ -426,16 +426,16 @@ mod tests {
         let d = crate::persist::NativeState::default();
         assert!(!d.link_enabled);
         assert!(!d.link_write_enabled);
-        // 旧版本的状态文件没有这两项：按关处理，不能因为缺字段而读失败
+        // State files from older versions lack these two fields: treat them as off; a missing field must not fail the load
         let old: crate::persist::NativeState = serde_json::from_str(r#"{"version":1,"reflow_view":true}"#).unwrap();
         assert!(!old.link_enabled && !old.link_write_enabled);
         assert!(old.reflow_view);
-        // 只开了读取的旧状态：写入仍是关
+        // Old state with only reading enabled: writing stays off
         let read_only: crate::persist::NativeState = serde_json::from_str(r#"{"version":1,"link_enabled":true}"#).unwrap();
         assert!(read_only.link_enabled && !read_only.link_write_enabled);
     }
 
-    // 为什么单独测：写入要穿过线程边界。回执丢了，手机上是一直转圈；回执错了，是「已发送」但终端里什么都没有。
+    // Why test this separately: writes cross a thread boundary. A lost reply means the phone spins forever; a wrong reply means "sent" but nothing in the terminal.
     fn backend(timeout_ms: u64) -> (NativeBackend, UnboundedReceiver<MainRequest>) {
         let (tx, rx) = unbounded();
         let mut b = NativeBackend::new(Arc::new(AtomicBool::new(true)), tx, Arc::new(Mutex::new(HashMap::new())));
@@ -461,9 +461,9 @@ mod tests {
     #[test]
     fn write_fails_fast_when_nobody_receives_and_times_out_when_nobody_answers() {
         let (b, rx) = backend(50);
-        // 主线程没回执：超时，不能一直挂着
+        // The main thread never replies: time out, don't hang forever
         assert_eq!(b.write("s1", vec![1]), Err("makit did not respond".into()));
-        // 接收端没了（makit 在退出）：立刻失败
+        // The receiver is gone (makit is quitting): fail immediately
         drop(rx);
         assert_eq!(b.write("s1", vec![1]), Err("makit is shutting down".into()));
     }

@@ -1,44 +1,44 @@
-//! 拖放的纯逻辑：落点四区、落点浮层、标签插入线、拖文件插路径。
+//! Pure drag-and-drop logic: the four drop zones, the drop overlay, the tab insert line, and inserting dragged file paths.
 //!
-//! 照搬 `WorkspaceView.tsx` 的 `computeDropZone` / `DropOverlay`、`ContainerView.tsx` 的插入线、
-//! `src/paneDrop.ts`（接不接这次拖拽）、`src/dropPaths.ts`（路径加引号）。测试向量来自
-//! `scripts/test-pane-drop.ts`、`scripts/test-drop-paths.ts`。
+//! Ported from `computeDropZone` / `DropOverlay` in `WorkspaceView.tsx`, the insert line in `ContainerView.tsx`,
+//! `src/paneDrop.ts` (whether to accept this drag), and `src/dropPaths.ts` (quoting paths). Test vectors come from
+//! `scripts/test-pane-drop.ts` and `scripts/test-drop-paths.ts`.
 //!
-//! 为什么单独测：落点判错 = 松手分到了另一边；插入线画错 = 松手落到别的位置；
-//! 路径引号错 = 往用户命令行里插进一个会被 shell 拆开 / 展开的东西（#175 那种「浮层清不掉」也在这里防）。
+//! Why test this separately: a wrong drop zone = the drop splits to the other side; a wrong insert line = the drop lands elsewhere;
+//! wrong path quoting = inserting something into the user's command line that the shell splits / expands (the #175 "overlay won't clear" bug is guarded here too).
 //!
-//! GPUI 里拖拽载荷是 Rust 类型（`TabDrag` / `SessionDrag` / `ExternalPaths`），不是 MIME 字符串，
-//! 所以 paneDrop.ts 里「MIME 字面量只许出现一处」那条天然成立；「白名单」语义保留在 `DragKind` 上。
-//! Finder 拖进来的文件 GPUI 直接给 `PathBuf`，不用再解析 `text/uri-list`，所以 `fileUrlToPath` /
-//! `parseDroppedPaths` 没有移植（没有调用方）。
+//! In GPUI the drag payload is a Rust type (`TabDrag` / `SessionDrag` / `ExternalPaths`), not a MIME string,
+//! so paneDrop.ts's "MIME literal may appear only once" rule holds by construction; the "allowlist" semantics live on `DragKind`.
+//! GPUI hands files dragged from Finder over as `PathBuf` directly, with no `text/uri-list` to parse, so `fileUrlToPath` /
+//! `parseDroppedPaths` were not ported (no callers).
 
 use super::model::{Dir, Side};
 
-/// 拖进 pane 的东西是什么
+/// What is being dragged into a pane
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragKind {
-    /// 工作区里的标签（标签条重排 / 跨 pane 移动 / 拖到边上分屏）
+    /// A tab in the workspace (reorder in the tab bar / move across panes / drag to an edge to split)
     Tab,
-    /// 侧栏的会话行（拖到边上分屏）
+    /// A session row from the sidebar (drag to an edge to split)
     Session,
-    /// Finder 拖进来的文件（插路径，不分屏）
+    /// Files dragged from Finder (insert paths, no split)
     Files,
-    /// 别的（选中的文本、链接……）
+    /// Anything else (selected text, links...)
     Other,
 }
 
-/// pane 的落点浮层：只有会分屏的两种拖拽才画（白名单；文件插的是一段文本，画「松手就分屏」是句谎话，#175）
+/// The pane drop overlay: drawn only for the two drags that split (allowlist; files insert text, so drawing "release to split" would be a lie, #175)
 pub fn accepts_pane_drop(kind: DragKind) -> bool {
     matches!(kind, DragKind::Tab | DragKind::Session)
 }
 
-/// 标签条的「插到这里」指示线：只有标签拖拽算（标签条的 drop 只认它）
+/// The tab bar's "insert here" line: only tab drags count (the tab bar's drop accepts only them)
 pub fn is_tab_drag(kind: DragKind) -> bool {
     kind == DragKind::Tab
 }
 
-/// 落在 pane 的哪一侧：离哪条边最近就分到哪边。`(lx, ly)` 是鼠标相对 pane 左上角的坐标。
-/// 平手时的优先级 左 > 右 > 上 > 下（同 TS 的 `if` 顺序）
+/// Which side of the pane the drop lands on: whichever edge is nearest. `(lx, ly)` is the mouse position relative to the pane's top-left.
+/// Tie priority is left > right > top > bottom (same `if` order as the TS)
 pub fn drop_zone(width: f32, height: f32, lx: f32, ly: f32) -> (Dir, Side) {
     let (fx, fy) = (lx / width, ly / height);
     let (dl, dr, dt, db) = (fx, 1.0 - fx, fy, 1.0 - fy);
@@ -54,7 +54,7 @@ pub fn drop_zone(width: f32, height: f32, lx: f32, ly: f32) -> (Dir, Side) {
     }
 }
 
-/// 落点浮层占 pane 的哪一半，返回 (x, y, w, h) 的比例（0–1）
+/// Which half of the pane the drop overlay covers, as (x, y, w, h) fractions (0–1)
 pub fn overlay_fraction(dir: Dir, side: Side) -> (f32, f32, f32, f32) {
     match (dir, side) {
         (Dir::V, Side::Before) => (0.0, 0.0, 0.5, 1.0),
@@ -64,7 +64,7 @@ pub fn overlay_fraction(dir: Dir, side: Side) -> (f32, f32, f32, f32) {
     }
 }
 
-/// 标签拖到第 `idx` 个标签上：鼠标在它左半边就插到它前面（idx），右半边插到它后面（idx + 1）
+/// A tab dragged over tab `idx`: on its left half insert before it (idx), on its right half insert after it (idx + 1)
 pub fn tab_insert_index(idx: usize, mouse_x: f32, tab_left: f32, tab_width: f32) -> usize {
     if mouse_x < tab_left + tab_width / 2.0 {
         idx
@@ -73,8 +73,8 @@ pub fn tab_insert_index(idx: usize, mouse_x: f32, tab_left: f32, tab_width: f32)
     }
 }
 
-/// 第 `idx` 个标签要不要画插入线：(前面一根, 后面一根)。
-/// 同 ContainerView：`dropIdx == idx` 画在它前面；插到末尾（`dropIdx == len`）只在最后一个标签后面画
+/// Whether tab `idx` draws an insert line: (one before, one after).
+/// Same as ContainerView: `dropIdx == idx` draws before it; inserting at the end (`dropIdx == len`) draws only after the last tab
 pub fn insert_marker(drop_idx: Option<usize>, idx: usize, len: usize) -> (bool, bool) {
     match drop_idx {
         None => (false, false),
@@ -82,12 +82,12 @@ pub fn insert_marker(drop_idx: Option<usize>, idx: usize, len: usize) -> (bool, 
     }
 }
 
-/// shell 里有特殊含义的字符（黑名单：非 ASCII 在 shell 里是普通字符，中文路径不该被套引号）
+/// Characters with special meaning in the shell (denylist: non-ASCII is ordinary in the shell, so Chinese paths shouldn't get quoted)
 fn is_shell_special(c: char) -> bool {
     c.is_whitespace() || "|&;<>()$`\\\"'*?[]{}~!#".contains(c)
 }
 
-/// 按 POSIX 规则给路径加引号。单引号串里唯一需要处理的就是单引号本身
+/// Quote a path by POSIX rules. Inside a single-quoted string the only thing to handle is the single quote itself
 pub fn quote_for_shell(path: &str) -> String {
     if !path.chars().any(is_shell_special) {
         return path.to_string();
@@ -95,8 +95,8 @@ pub fn quote_for_shell(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
-/// 拼成要写进 PTY 的文本：各自判断引号、空格分隔、末尾补一个空格（Terminal.app / iTerm2 惯例）。
-/// 空数组返回空串，调用方据此判断「这次拖拽没东西可插」
+/// Build the text to write to the PTY: quote each path on its own, separate with spaces, add one trailing space (Terminal.app / iTerm2 convention).
+/// An empty list returns an empty string, which the caller uses to tell "this drag has nothing to insert"
 pub fn format_paths_for_terminal(paths: &[String]) -> String {
     if paths.is_empty() {
         return String::new();
@@ -110,7 +110,7 @@ pub fn format_paths_for_terminal(paths: &[String]) -> String {
 mod tests {
     use super::*;
 
-    // ---- 接不接（test-pane-drop.ts）----
+    // ---- Accept or not (test-pane-drop.ts) ----
     #[test]
     fn only_tab_and_session_drags_show_the_pane_overlay() {
         assert!(accepts_pane_drop(DragKind::Tab), "标签拖拽被 pane 接受（拖到边缘分屏）");
@@ -126,16 +126,16 @@ mod tests {
         assert!(!is_tab_drag(DragKind::Files));
     }
 
-    // ---- 四区（computeDropZone）----
+    // ---- Four zones (computeDropZone) ----
     #[test]
     fn drop_zone_picks_the_nearest_edge() {
         assert_eq!(drop_zone(100.0, 100.0, 5.0, 50.0), (Dir::V, Side::Before), "靠左 → 左右分、新的在左");
         assert_eq!(drop_zone(100.0, 100.0, 95.0, 50.0), (Dir::V, Side::After), "靠右");
         assert_eq!(drop_zone(100.0, 100.0, 50.0, 5.0), (Dir::H, Side::Before), "靠上");
         assert_eq!(drop_zone(100.0, 100.0, 50.0, 95.0), (Dir::H, Side::After), "靠下");
-        // 按比例而不是按像素：宽 400 高 100 时 x=40（10%）比 y=20（20%）更靠边
+        // By fraction, not pixels: at width 400 height 100, x=40 (10%) is closer to an edge than y=20 (20%)
         assert_eq!(drop_zone(400.0, 100.0, 40.0, 20.0), (Dir::V, Side::Before));
-        // 正中间四边等距：左优先
+        // Dead center is equidistant from all four edges: left wins
         assert_eq!(drop_zone(100.0, 100.0, 50.0, 50.0), (Dir::V, Side::Before));
     }
 
@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(overlay_fraction(Dir::H, Side::After), (0.0, 0.5, 1.0, 0.5));
     }
 
-    // ---- 标签插入线（ContainerView onDragOver + className）----
+    // ---- Tab insert line (ContainerView onDragOver + className) ----
     #[test]
     fn tab_insert_index_by_half() {
         assert_eq!(tab_insert_index(2, 110.0, 100.0, 40.0), 2, "左半边 → 插到它前面");
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(insert_marker(Some(3), 1, 3), (false, false));
     }
 
-    // ---- 引号（test-drop-paths.ts）----
+    // ---- Quoting (test-drop-paths.ts) ----
     #[test]
     fn quote_for_shell_vectors() {
         assert_eq!(quote_for_shell("/Users/me/a.txt"), "/Users/me/a.txt", "普通路径不加引号");

@@ -1,48 +1,48 @@
-//! 欢迎卡（pane 里一个标签都没有时显示，`ContainerView.tsx` 的 `.welcome-card`）。
+//! Welcome card (shown when a pane has no tabs at all; the `.welcome-card` of `ContainerView.tsx`).
 //!
-//! 键位**读单一快捷键表**（`actions::keymap()`）：每一行写的是 GPUI 键位串，显示文字由 `key_label` 从键位串
-//! 推出来，测试检查每个键都真的在表里 —— 改了快捷键忘了改欢迎卡，测试会红（修 #224「两份快捷键表」）。
-//! 说明文字沿用 Tauri 版欢迎卡的措辞（比表里的 desc 更口语，且按「轴」分组在教规则），不从表里取。
-//! 分组、顺序、键帽的拆法（修饰键和方向键分两个键帽）照搬 TS 版。
+//! Keys are **read from the single shortcut table** (`actions::keymap()`): each row holds a GPUI keystroke string, the displayed text is
+//! derived from it by `key_label`, and a test checks every key really is in the table -- change a shortcut and forget the welcome card, and the test goes red (fixes #224 "two shortcut tables").
+//! Descriptions keep the Tauri welcome card's wording (more conversational than the table's desc, and grouped by "axis" to teach the rules), not taken from the table.
+//! Grouping, order and how keycaps are split (modifiers and arrow keys as two keycaps) follow the TS version.
 
 use crate::{tr, ts};
 use gpui::{div, prelude::*, px, AnyElement, ClickEvent, FontWeight, Window};
 
 use crate::theme::Theme;
 
-/// 欢迎卡副标题（#256 A3）。点名两个工具：只用 Codex 的人看到「Claude Code Session 管理」会觉得不是给自己的。
-/// 做多语言（#71）时和别的文案一起搬走
+/// Welcome card subtitle (#256 A3). Names both tools: a Codex-only user seeing "Claude Code Session 管理" would think it isn't for them.
+/// Moves out together with the other copy when doing localization (#71)
 pub const TAGLINE: &str = "welcome.tagline";
 
-/// 欢迎卡底部的信任说明（#256 A5）。**写进去的每句话都要是真的**（核实见 TRD #256 §2.1）：
-/// makit 读取这两个目录；自己的数据在 `~/.claude/makit`；不会把会话内容发出去。
-/// 不写「只读」——恢复搬走了目录的会话时会在 `~/.claude/projects` 里建软链，点了才装的 hook 会写 `settings.json`；
-/// 也不写「不联网」——用户明确不要（#200 的版本检查之后可能联网）
+/// Trust note at the bottom of the welcome card (#256 A5). **Every sentence in it must be true** (verified in TRD #256 §2.1):
+/// makit reads these two directories; its own data lives in `~/.claude/makit`; it does not send session content anywhere.
+/// It doesn't say "read-only" -- resuming a session whose directory moved creates a symlink in `~/.claude/projects`, and the opt-in hook writes `settings.json`;
+/// nor "no network" -- the user explicitly doesn't want that (the #200 version check may go online later)
 pub const TRUST_NOTE: &str = "welcome.trust";
 
-/// 新用户的「3 步开始」（#256 A4）：欢迎卡信息量太大——没有会话时一屏 4 组 20 多条快捷键会把新用户淹没。
-/// 没有会话时换成这 3 步，完整快捷键表折叠在「查看全部快捷键」后面；已经有会话（只是关掉了这个 pane 的标签）时
-/// 不折叠，直接显示完整表——这是熟手在用的路径，不该被「新手引导」挡住
+/// The new-user "3 steps to start" (#256 A4): the welcome card was too dense -- with no sessions, one screen of 4 groups and 20+ shortcuts drowns a new user.
+/// With no sessions, show these 3 steps and fold the full shortcut table behind 「查看全部快捷键」 (show all shortcuts); when sessions already exist (the user just closed this pane's tabs)
+/// don't fold and show the full table directly -- that's the path experienced users take, and "onboarding" shouldn't get in their way
 pub const STEPS: &[&str] = &["welcome.step1", "welcome.step2", "welcome.step3"];
 
-/// 没有会话时要不要显示完整快捷键表：默认折叠（`expanded == false`）；用户点过「查看全部快捷键」才展开。
-/// 已经有会话时（`has_hint == false`，#197 的 `empty_hint` 判定）不折叠，`expanded` 不起作用
+/// Whether to show the full shortcut table when there are no sessions: folded by default (`expanded == false`); expanded only after the user clicks 「查看全部快捷键」.
+/// When sessions already exist (`has_hint == false`, the `empty_hint` check from #197) it isn't folded and `expanded` has no effect
 pub fn show_full_shortcuts(has_hint: bool, expanded: bool) -> bool {
     !has_hint || expanded
 }
 
-/// 一行左边的键帽怎么排
+/// How the keycaps on the left of a row are laid out
 #[derive(Clone, Copy, Debug)]
 pub enum Keys {
-    /// 一个键帽
+    /// One keycap
     One(&'static str),
-    /// 两个键帽并排（⌘[ ⌘]）
+    /// Two keycaps side by side (⌘[ ⌘])
     Pair(&'static str, &'static str),
-    /// 区间：键帽 – 键帽（⌘1 – ⌘9）
+    /// Range: keycap – keycap (⌘1 – ⌘9)
     Range(&'static str, &'static str),
-    /// 修饰键 + 四个方向键分两个键帽（四个箭头挤一个键帽里 ← → 会连成一根长箭头）。参数是修饰键前缀，如 "alt-cmd"
+    /// Modifiers + the four arrow keys as two keycaps (four arrows squeezed into one keycap make ← → merge into one long arrow). The argument is the modifier prefix, e.g. "alt-cmd"
     ModArrows(&'static str),
-    /// 还没进快捷键表的组件内键位（D 浮层包的面板 ↑↓ / ⌘↩ / Esc），原样显示。进表后改成上面几种
+    /// In-component keys not yet in the shortcut table (the D overlay package's panel ↑↓ / ⌘↩ / Esc), shown as is. Switch to one of the above once they're in the table
     Literal(&'static [&'static str]),
 }
 
@@ -104,12 +104,12 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
-/// GPUI 键位串 → 键帽上的字：`alt-cmd-1` → `⌥⌘1`，`cmd-shift-d` → `⌘⇧D`，`ctrl-shift-tab` → `⌃⇧Tab`。
-/// 修饰键按键位串里写的顺序排（和 Tauri 版欢迎卡的写法一致）
+/// GPUI keystroke string → keycap text: `alt-cmd-1` → `⌥⌘1`, `cmd-shift-d` → `⌘⇧D`, `ctrl-shift-tab` → `⌃⇧Tab`.
+/// Modifiers keep the order written in the keystroke string (matching how the Tauri welcome card wrote them)
 pub fn key_label(keys: &str) -> String {
     let mut out = String::new();
     let parts: Vec<&str> = keys.split('-').collect();
-    // 「cmd--」这种键本身是 "-" 的，split 出来末尾是两个空串
+    // For keys like "cmd--" whose key itself is "-", split leaves two empty strings at the end
     let (mods, key) = if keys.ends_with("--") { (&parts[..parts.len() - 2], "-") } else { (&parts[..parts.len() - 1], parts[parts.len() - 1]) };
     for m in mods {
         out.push_str(match *m {
@@ -134,7 +134,7 @@ pub fn key_label(keys: &str) -> String {
     out
 }
 
-/// 这一行引用的全部键位串（测试用它核对快捷键表）
+/// All keystroke strings this row references (the test checks them against the shortcut table)
 pub fn referenced_keys(keys: Keys) -> Vec<String> {
     match keys {
         Keys::One(a) => vec![a.into()],
@@ -144,7 +144,7 @@ pub fn referenced_keys(keys: Keys) -> Vec<String> {
     }
 }
 
-/// 一行要画的键帽（`None` = 区间号 –）
+/// Keycaps to draw for a row (`None` = the range dash –)
 pub fn keycaps(keys: Keys) -> Vec<Option<String>> {
     match keys {
         Keys::One(a) => vec![Some(key_label(a))],
@@ -155,8 +155,8 @@ pub fn keycaps(keys: Keys) -> Vec<Option<String>> {
     }
 }
 
-/// 画欢迎卡（App.css `.container-empty` / `.welcome-*` 的数值）。
-/// `shortcuts_expanded` / `on_toggle_shortcuts`：新用户（`hint` 有值）默认折叠完整快捷键表，点「查看全部快捷键」才展开（#256 A4）
+/// Draw the welcome card (values from App.css `.container-empty` / `.welcome-*`).
+/// `shortcuts_expanded` / `on_toggle_shortcuts`: for new users (`hint` is set) the full shortcut table is folded by default and expands on 「查看全部快捷键」 (#256 A4)
 pub fn render_welcome(
     t: &Theme,
     hint: Option<super::empty_hint::EmptyHint>,
@@ -166,7 +166,7 @@ pub fn render_welcome(
     let kbd = |text: String| {
         div()
             .flex_none()
-            .font_family(".AppleSystemUIFontMonospaced") // = CSS ui-monospace（键帽 .welcome-key）
+            .font_family(".AppleSystemUIFontMonospaced") // = CSS ui-monospace (keycap .welcome-key)
             .text_size(px(11.0))
             .px(px(6.0))
             .py(px(2.0))
@@ -194,7 +194,7 @@ pub fn render_welcome(
                             None => div().text_size(px(10.0)).opacity(0.45).child("–").into_any_element(),
                         })
                         .collect();
-                    // 左列固定 108px、键帽右对齐：键帽宽度参差时右边说明文字仍有一条竖直基线
+                    // Left column fixed at 108px, keycaps right-aligned: with keycaps of uneven width the descriptions on the right still share one vertical edge
                     div()
                         .flex()
                         .items_center()
@@ -210,7 +210,7 @@ pub fn render_welcome(
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                // 两列；pane 窄到放不下两列（≈ TS 的 700px 断点）时自动折成一列
+                // Two columns; when the pane is too narrow for two (≈ the TS 700px breakpoint) it wraps into one
                 .flex_1()
                 .min_w(px(300.0))
                 .child(
@@ -219,7 +219,7 @@ pub fn render_welcome(
                         .text_size(px(11.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.var("--accent-text"))
-                        // CSS 的 text-transform: uppercase
+                        // CSS text-transform: uppercase
                         .child(ts!(g.title).to_uppercase()),
                 )
                 .children(rows)
@@ -252,7 +252,7 @@ pub fn render_welcome(
                         .child(tr!("welcome.lead")),
                 )
                 .when(has_hint, |d| {
-                    // 新用户「3 步开始」（#256 A4）：取代一屏 20 多条快捷键
+                    // New-user "3 steps to start" (#256 A4): replaces a screen of 20+ shortcuts
                     d.child(
                         div()
                             .mt(px(16.0))
@@ -299,7 +299,7 @@ pub fn render_welcome(
                 .when(show_full, |d| {
                     d.child(div().mt(px(24.0)).w_full().flex().flex_wrap().gap_x(px(24.0)).gap_y(px(16.0)).children(groups))
                 })
-                // 信任说明：最下面一行小字，不抢戏（#256 A5）
+                // Trust note: one line of small text at the very bottom, kept unobtrusive (#256 A5)
                 .child(div().mt(px(20.0)).text_size(px(11.0)).text_color(t.fg_subtle).text_center().child(tr!(TRUST_NOTE))),
         )
         .into_any_element()
@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(keycaps(Keys::Pair("ctrl-shift-tab", "ctrl-tab")), vec![Some("⌃⇧Tab".into()), Some("⌃Tab".into())]);
     }
 
-    /// 欢迎卡上的每个键都必须真的绑在快捷键表里（单一数据源）
+    /// Every key on the welcome card must really be bound in the shortcut table (single source of truth)
     #[test]
     fn every_key_on_the_card_is_in_the_keymap() {
         let km = crate::actions::keymap();
@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(GROUPS.iter().map(|g| g.rows.len()).sum::<usize>(), 21);
     }
 
-    /// 为什么要测（#256 A3）：副标题错了，只用 Codex 的新用户第一眼就觉得这个软件不是给自己的
+    /// Why test (#256 A3): with the wrong subtitle, a new Codex-only user decides at first glance that this app isn't for them
     #[test]
     fn tagline_names_both_tools() {
         for locale in makit_core::i18n::LOCALES.iter().copied() {
@@ -374,8 +374,8 @@ mod tests {
         }
     }
 
-    /// 为什么要测（#256 A5）：信任说明里一句不真实的话比没有更糟。这里守住三条：说明了读哪、写哪、不上传；
-    /// 没有「只读」（会建软链、点了才装 hook 会写 settings.json）；没有「联网」字样（用户明确不要写）
+    /// Why test (#256 A5): one untrue sentence in the trust note is worse than no note. This guards three things: it says what is read, what is written, and that nothing is uploaded;
+    /// no 「只读」 (read-only; it creates symlinks, and the opt-in hook writes settings.json); no 「联网」 (network; the user explicitly doesn't want it mentioned)
     #[test]
     fn trust_note_is_accurate_and_complete() {
         let zh = ts!(TRUST_NOTE, locale = "zh");
@@ -406,10 +406,10 @@ mod tests {
         }
     }
 
-    // ---- A4：新用户「3 步开始」/ 完整快捷键表折叠（#256）----
+    // ---- A4: new-user "3 steps to start" / folding the full shortcut table (#256) ----
 
-    /// 为什么要测：没有会话时如果还是直接显示完整表，新用户会被 20 多条快捷键淹没；
-    /// 已经有会话时如果被当成新用户折叠掉，熟手每次关标签都要多点一下才能看到快捷键
+    /// Why test: if the full table still shows directly when there are no sessions, a new user drowns in 20+ shortcuts;
+    /// if it's folded as for a new user when sessions already exist, an experienced user needs an extra click to see shortcuts every time they close tabs
     #[test]
     fn full_shortcuts_only_show_when_no_hint_or_user_expanded() {
         assert!(!show_full_shortcuts(true, false), "新用户、没点展开：折叠");

@@ -1,24 +1,24 @@
-//! 自绘全局标题栏（App.tsx `.app-titlebar` + App.css 同名段落）。
+//! Custom-drawn global titlebar (App.tsx `.app-titlebar` + the section of the same name in App.css).
 //!
-//! 窗口用 `appears_transparent` 标题栏（= Tauri 的 `titleBarStyle: Overlay` + `hiddenTitle`）：
-//! 红绿灯留在系统原位，内容从 y=0 画起，标题栏这一条由这里画。
+//! The window uses an `appears_transparent` titlebar (= Tauri's `titleBarStyle: Overlay` + `hiddenTitle`):
+//! the traffic lights stay where the system puts them, content is drawn from y=0, and this module draws the titlebar strip.
 //!
 //! ```text
-//! 侧栏展开：| 宽 = 侧栏宽 + 2px 分隔 |（只在侧栏上方）；工作区一直顶到窗口上沿（#350）
-//! 侧栏折叠：| 全宽，左边留给红绿灯和按钮，右边是空的底色 |
-//!          ↑ x=78 起绝对定位：[折叠侧栏按钮][铃铛挂点][dev 实例名字标签]
+//! Sidebar expanded:  | width = sidebar width + 2px divider | (only above the sidebar); the workspace goes up to the window's top edge (#350)
+//! Sidebar collapsed: | full width, left part for the traffic lights and buttons, the right part is plain background |
+//!          ↑ absolutely positioned from x=78: [collapse sidebar button][bell slot][dev instance name tag]
 //! ```
-//! 原来右半边居中的「项目 · 分支」标题和右上角的更新药丸：标题去掉了，更新药丸跟着条走（在侧栏上方 / 折叠时的全宽条的右端）。
-//! - 拖动窗口：窗口创建时 `is_movable: false`，原生标题栏条带不再拖窗口（否则工作区顶到上沿后，拖第一排窗格的标签会
-//!   拖走整个窗口，#350）。只有这条栏按住拖动超过阈值才把当前鼠标事件交给 `performWindowDragWithEvent:`（GPUI 的
-//!   `start_window_move` 在 mac 上是空操作）
-//! - 双击：`titlebar_double_click`（按系统「双击标题栏」设置，默认缩放 = TS 的 toggleMaximize）；点在按钮上不算
-//! - 右键：什么都不弹（GPUI 没有 WebView 那种默认菜单，天然满足）
+//! The "project · branch" title that used to be centred on the right half and the update pill in the top-right: the title is gone, the update pill moves with the bar (right end of the bar above the sidebar / of the full-width bar when collapsed).
+//! - Dragging the window: the window is created with `is_movable: false`, so the native title strip no longer drags it (otherwise, with the workspace up at the top edge, dragging a tab in the top row of panes
+//!   would drag the whole window, #350). Only a press on this bar dragged past a threshold hands the current mouse event to `performWindowDragWithEvent:` (GPUI's
+//!   `start_window_move` is a no-op on mac)
+//! - Double click: `titlebar_double_click` (follows the system "double-click a window's title bar" setting, default zoom = the TS toggleMaximize); clicks on buttons don't count
+//! - Right click: nothing pops up (GPUI has no default menu like a WebView, so this holds by default)
 //!
-//! **挂点**（别的包往标题栏里放东西，不用改这个文件）：
-//! - 铃铛（E 通知包）：`crate::notify::bell(cx)`，画在折叠按钮右边；
-//!   它的左边界 = `BELL_LEFT`（通知抽屉按这个定位，同 TS 的 `bellBtnRef.getBoundingClientRect().left`）
-//! - 侧栏分隔线高亮（B 侧栏包）：拖 / 悬停侧栏 resizer 时 `cx.set_global(TitlebarResizerHot(true))`
+//! **Slots** (other packages put things in the titlebar without editing this file):
+//! - Bell (E notification package): `crate::notify::bell(cx)`, drawn right of the collapse button;
+//!   its left edge = `BELL_LEFT` (the notification drawer positions itself by this, like the TS `bellBtnRef.getBoundingClientRect().left`)
+//! - Sidebar divider highlight (B sidebar package): `cx.set_global(TitlebarResizerHot(true))` while dragging / hovering the sidebar resizer
 
 use crate::{tr, ts};
 use gpui::{div, prelude::*, svg, AnyElement, App, ClickEvent, Entity, Global, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window};
@@ -31,19 +31,19 @@ use crate::state::AppState;
 use crate::theme::ActiveTheme;
 
 pub const TITLEBAR_H: f32 = 32.0;
-/// 侧栏折叠时左段只留红绿灯的宽度
+/// With the sidebar collapsed, the left segment is only as wide as the traffic lights
 pub const TRAFFIC_LIGHTS_W: f32 = 78.0;
-/// 按钮组的左边界。红绿灯绿灯右边缘约在 70；图标在 20px 按钮框里居中，图标左边约为 +3，取 78 得到约 11px 间距（68 太近，84 太远）
+/// Left edge of the button group. The green light's right edge is at about 70; the icon is centred in a 20px button box, so its left is about +3; 78 gives about 11px of gap (68 too close, 84 too far)
 pub const CONTROLS_LEFT: f32 = 78.0;
-/// 标题栏图标按钮 20×22（TS 版是 24×22，#238 起图标之间收紧）
+/// Titlebar icon buttons are 20×22 (24×22 in the TS version; tightened between icons since #238)
 pub const ICON_BTN_W: f32 = 20.0;
 pub const ICON_BTN_H: f32 = 22.0;
-/// 两个图标按钮之间的间距（原来是 0，紧贴；照 render.rs 同类图标按钮的 `ml(px(2.))` 补上）
+/// Gap between two icon buttons (0: they touch, each button's own padding separates the icons)
 pub const ICON_BTN_GAP: f32 = 0.0;
-/// 铃铛按钮的左边界（窗口坐标）：折叠按钮右边 + 间距
+/// Left edge of the bell button (window coordinates): right of the collapse button + the gap
 pub const BELL_LEFT: f32 = CONTROLS_LEFT + ICON_BTN_W + ICON_BTN_GAP;
 
-/// B 侧栏包：侧栏 resizer 悬停 / 拖动中
+/// B sidebar package: the sidebar resizer is hovered / being dragged
 #[derive(Clone, Copy, Default)]
 pub struct TitlebarResizerHot(pub bool);
 impl Global for TitlebarResizerHot {}
@@ -118,7 +118,7 @@ fn start_window_drag(down: NativeDown) {
 #[cfg(not(target_os = "macos"))]
 fn start_window_drag(_down: NativeDown) {}
 
-/// 标题栏图标按钮的外壳（24×22、圆角 4、0.5 透明度，hover 到 1 并加底色）。给 E 包画铃铛也可以用
+/// Shell of a titlebar icon button (`ICON_BTN_W`×`ICON_BTN_H`, radius 4, 0.5 opacity, 1 on hover with a background). The E package can use it for the bell too
 pub fn icon_button(id: &'static str, icon: &'static str, size: f32, cx: &App) -> gpui::Stateful<gpui::Div> {
     let t = cx.theme();
     div()
@@ -143,7 +143,7 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
     let sidebar_w = s.prefs.sidebar.width;
     let hot = cx.try_global::<TitlebarResizerHot>().map(|h| h.0).unwrap_or(false);
     let bell = crate::notify::bell(cx);
-    let _fullscreen = window.is_fullscreen(); // 全屏时 TS 只去掉 `.tab` 的装饰线，工作区这边没有对应的线，不用改
+    let _fullscreen = window.is_fullscreen(); // In fullscreen the TS only drops the `.tab` decoration line; the workspace has no such line here, so nothing to change
 
     div()
         .id("app-titlebar")
@@ -174,7 +174,7 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
             }
         })
         .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm::default()))
-        // 左段：镜像侧栏宽度，承接侧栏的右边框，让竖线从 y=0 贯穿
+        // Left segment: mirrors the sidebar width and continues the sidebar's right border, so the vertical line runs from y=0
         .child(
             div()
                 .flex_none()
@@ -251,7 +251,7 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
                     ),
             )
         })
-        // 按钮组：绝对定位，侧栏展开 / 折叠都看得见
+        // Button group: absolutely positioned, visible with the sidebar expanded or collapsed
         .child(
             div()
                 .absolute()
