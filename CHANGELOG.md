@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.44] - 2026-12-24
+
+### Fixed
+
+- The quick setup card for new installs now fits short and narrow windows: it narrows to the window and its rows scroll inside the card, so the title and "Don't show again" are always reachable (before, with all themes shown or a larger interface scale, the card ran off the top of the window)
+
 ## [0.2.43] - 2026-12-17
 
 ### Fixed
