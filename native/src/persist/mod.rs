@@ -29,10 +29,20 @@ pub fn load_from(path: &Path) -> Option<NativeState> {
         Ok(s) => Some(s),
         Err(e) => {
             log::warn!(target: "persist", "{} failed to parse ({e}), starting with defaults, original renamed to .bad", path.display());
-            let _ = std::fs::rename(path, path.with_extension("json.bad"));
+            let _ = std::fs::rename(path, bad_path(path));
             Some(NativeState::default())
         }
     }
+}
+
+/// Where a corrupt state file is moved: `native-state.json.bad`, or `.bad.1`, `.bad.2`, ... when earlier ones exist, so a second
+/// corruption never overwrites the evidence of the first (#360).
+fn bad_path(path: &Path) -> PathBuf {
+    let first = path.with_extension("json.bad");
+    if !first.exists() {
+        return first;
+    }
+    (1u32..).map(|n| path.with_extension(format!("json.bad.{n}"))).find(|p| !p.exists()).unwrap_or(first)
 }
 
 /// 原子写：先写临时文件再 rename
@@ -192,6 +202,19 @@ mod tests {
         std::fs::write(&p, "{坏").unwrap();
         assert_eq!(load_from(&p), Some(NativeState::default()));
         assert!(p.with_extension("json.bad").exists());
+    }
+
+    /// Why this is tested: the `.bad` copy is the only evidence of what went wrong; a second corruption used to rename over it (#360).
+    #[test]
+    fn a_second_corrupt_file_does_not_overwrite_the_first() {
+        let d = tmp("corrupt-twice");
+        let p = d.join("native-state.json");
+        std::fs::write(&p, "{first").unwrap();
+        load_from(&p);
+        std::fs::write(&p, "{second").unwrap();
+        load_from(&p);
+        assert_eq!(std::fs::read_to_string(p.with_extension("json.bad")).unwrap(), "{first");
+        assert_eq!(std::fs::read_to_string(p.with_extension("json.bad.1")).unwrap(), "{second");
     }
 
     #[test]
