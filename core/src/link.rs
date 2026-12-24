@@ -785,17 +785,31 @@ enum SubmitOutcome {
     WriteFailed(String),
 }
 
-/// Pure: does `after`'s transcript tail show `sent` as a message that was not there in `before_total`'s snapshot
-/// (#D-2161)? Split out from the polling loop below so the judgment itself -- what counts as "it submitted" --
-/// can be tested without paying for a single real sleep.
-fn text_submitted(before_total: usize, after: &TranscriptPage, sent: &str) -> bool {
+/// How many of the transcript's last items the confirmation looks through for the message just sent (#363)
+const SUBMIT_LOOKBACK: usize = 40;
+
+/// Pure: does `page` (the transcript's last items) show `sent` as a user message written by this send (#D-2161)? Split
+/// out from the polling loop below so the judgment itself -- what counts as "it submitted" -- can be tested without
+/// paying for a single real sleep.
+///
+/// An item that carries a time is judged by it: newer than `since` (just before the write) means it is this send (#363:
+/// the reader behind the link can be rebuilt between the two reads and count items differently, so "its index is past
+/// the count taken before" missed real submissions). An item without a time falls back to that index rule, and a page that
+/// does not reach past `before_total` (rewritten transcript, nothing new) never counts for it (#334).
+fn text_submitted(before_total: usize, since: Option<&str>, page: &TranscriptPage, sent: &str) -> bool {
     let wanted = normalize_for_match(sent);
-    // `after` holds only the items written after `before_total`; if the transcript was rewritten, `from` is 0 and we
-    // cannot tell old items from new ones, so we do not count it (#334)
-    after.total > before_total
-        && after.from == before_total
-        && !wanted.is_empty()
-        && after.items.iter().any(|v| v["kind"] == "user" && normalize_for_match(v["text"].as_str().unwrap_or("")).contains(&wanted))
+    if wanted.is_empty() {
+        return false;
+    }
+    page.items.iter().enumerate().any(|(i, v)| {
+        if v["kind"] != "user" || !normalize_for_match(v["text"].as_str().unwrap_or("")).contains(&wanted) {
+            return false;
+        }
+        match (since, v["time"].as_str()) {
+            (Some(since), Some(t)) => t >= since,
+            _ => page.total > before_total && page.from + i >= before_total,
+        }
+    })
 }
 
 /// Compares a message the way it is worth comparing (#334): Claude Code wraps a pasted block in a
@@ -819,16 +833,19 @@ fn normalize_for_match(s: &str) -> String {
 /// without touching the retry logic itself.
 fn submit_text_and_confirm(backend: &dyn Backend, session_id: &str, steps: Vec<WriteStep>, text: &str, poll_interval: Duration, poll_attempts: u32) -> SubmitOutcome {
     let before_total = backend.transcript(session_id, Cursor::Tail(1)).map(|p| p.total).unwrap_or(0);
+    // Transcript times are UTC with milliseconds (`2026-12-24T05:48:19.270Z`), so plain string order is time order. A second
+    // of slack covers the clock reading and the file's own timestamp not being taken at the same instant
+    let since = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     if let Err(e) = run_write_steps(backend, session_id, steps) {
         return SubmitOutcome::WriteFailed(e);
     }
     let confirmed = |backend: &dyn Backend| {
         for _ in 0..poll_attempts {
             std::thread::sleep(poll_interval);
-            // Everything written since the write: a busy session can answer or log other records before our message is
-            // the last one, so the last item alone is not enough to judge (#334)
-            if let Ok(page) = backend.transcript(session_id, Cursor::After(before_total)) {
-                if text_submitted(before_total, &page, text) {
+            // The last few dozen items, not just the last one: other records can land after our message (#334), and the
+            // message is recognised by its time rather than by its index (#363)
+            if let Ok(page) = backend.transcript(session_id, Cursor::Tail(SUBMIT_LOOKBACK)) {
+                if text_submitted(before_total, Some(&since), &page, text) {
                     return true;
                 }
             }
@@ -2142,12 +2159,28 @@ mod tests {
     #[test]
     fn text_submitted_needs_a_new_matching_user_message_not_just_a_bigger_total() {
         let page = |total: usize, last: Option<Value>| TranscriptPage { total, from: 0, items: last.into_iter().collect() };
-        assert!(text_submitted(0, &page(1, Some(json!({"kind": "user", "text": "hi there"}))), "hi there"), "new, matches, counts as submitted");
-        assert!(text_submitted(0, &page(1, Some(json!({"kind": "user", "text": "  hi there  "}))), "hi there"), "whitespace around it doesn't matter");
-        assert!(!text_submitted(1, &page(1, Some(json!({"kind": "user", "text": "hi there"}))), "hi there"), "total didn't grow: this is the same old message, not a new one");
-        assert!(!text_submitted(0, &page(1, Some(json!({"kind": "assistant", "text": "hi there"}))), "hi there"), "wrong kind");
-        assert!(!text_submitted(0, &page(1, Some(json!({"kind": "user", "text": "something else"}))), "hi there"), "a new message, but not ours");
-        assert!(!text_submitted(0, &page(0, None), "hi there"), "nothing there at all");
+        assert!(text_submitted(0, None, &page(1, Some(json!({"kind": "user", "text": "hi there"}))), "hi there"), "new, matches, counts as submitted");
+        assert!(text_submitted(0, None, &page(1, Some(json!({"kind": "user", "text": "  hi there  "}))), "hi there"), "whitespace around it doesn't matter");
+        assert!(!text_submitted(1, None, &page(1, Some(json!({"kind": "user", "text": "hi there"}))), "hi there"), "total didn't grow: this is the same old message, not a new one");
+        assert!(!text_submitted(0, None, &page(1, Some(json!({"kind": "assistant", "text": "hi there"}))), "hi there"), "wrong kind");
+        assert!(!text_submitted(0, None, &page(1, Some(json!({"kind": "user", "text": "something else"}))), "hi there"), "a new message, but not ours");
+        assert!(!text_submitted(0, None, &page(0, None), "hi there"), "nothing there at all");
+    }
+
+    /// #363 repro: the link backend's reader cache evicts busy sessions' readers and re-parses the whole file, and a fresh parse
+    /// need not count items the way the incremental reader did. The user message really is there (newer than the send), but
+    /// its index fell below the count taken before sending, so the index rule alone missed it ("text did not submit", 12-24)
+    #[test]
+    fn text_submitted_trusts_the_item_time_when_the_count_drifted() {
+        let page = TranscriptPage { total: 90, from: 80, items: vec![json!({"kind": "assistant", "text": "x"}), json!({"kind": "user", "text": "好", "time": "2026-12-24T05:48:19.270Z"})] };
+        assert!(text_submitted(100, Some("2026-12-24T05:48:17.000Z"), &page, "好"), "newer than the send: it is ours, whatever the count says");
+    }
+
+    /// #363: the same text sent earlier (an older message with the same words) must not count as this send
+    #[test]
+    fn text_submitted_ignores_an_identical_older_message() {
+        let page = TranscriptPage { total: 101, from: 99, items: vec![json!({"kind": "user", "text": "好", "time": "2026-12-24T05:40:00.000Z"}), json!({"kind": "assistant", "text": "收到"})] };
+        assert!(!text_submitted(100, Some("2026-12-24T05:48:17.000Z"), &page, "好"), "older than the send: an old message, not this one");
     }
 
     /// #334 复现：长文本会被 Claude Code 包成 `<pasted_content>` 块写进转录，转录里的 text 不等于发送的原文
@@ -2156,7 +2189,7 @@ mod tests {
         let page = |items: Vec<Value>| TranscriptPage { total: items.len(), from: 0, items };
         let sent = "【派工】第一行\n第二行，中文\n第三行";
         let wrapped = format!("<pasted_content id=\"b80e\">\n{sent}\n</pasted_content>");
-        assert!(text_submitted(0, &page(vec![json!({"kind": "user", "text": wrapped})]), sent), "粘贴块包裹的原文应判为已提交");
+        assert!(text_submitted(0, None, &page(vec![json!({"kind": "user", "text": wrapped})]), sent), "粘贴块包裹的原文应判为已提交");
     }
 
     /// #334 复现：会话忙时，用户消息之后很快会跟着 assistant 的条目；确认不能只看最后一条
@@ -2164,14 +2197,14 @@ mod tests {
     fn text_submitted_finds_the_message_even_when_a_reply_came_after_it() {
         let page = |items: Vec<Value>| TranscriptPage { total: items.len(), from: 0, items };
         let items = vec![json!({"kind": "user", "text": "好"}), json!({"kind": "assistant", "text": "收到"})];
-        assert!(text_submitted(0, &page(items), "好"), "用户消息后面跟了 assistant，仍然算已提交");
+        assert!(text_submitted(0, None, &page(items), "好"), "用户消息后面跟了 assistant，仍然算已提交");
     }
 
     /// #334: 转录被重写（from 不等于调用方给的起点）时，无法分辨哪些是新消息，不能把旧消息当成这次的提交
     #[test]
     fn text_submitted_refuses_a_rewritten_transcript() {
         let rewritten = TranscriptPage { total: 6, from: 0, items: vec![json!({"kind": "user", "text": "好"})] };
-        assert!(!text_submitted(5, &rewritten, "好"), "总数涨了，但 from 对不上（文件被重写过），不能算");
+        assert!(!text_submitted(5, None, &rewritten, "好"), "总数涨了，但 from 对不上（文件被重写过），不能算");
     }
 
     /// #D-2161: 复现——`write` 把字节送进 PTY 这件事本身就回 ok，不代表 Claude Code 真的把它当一次提交；这组用

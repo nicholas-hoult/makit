@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With the sidebar collapsed, the tabs move up into the top row: the bar that only held the traffic lights and the buttons is gone, the top row of panes shows its tabs next to them, and the window gains a row of space. The update pill moves next to the buttons (#365)
 
+### Fixed
+
+- The local session link's `input` no longer reports "text did not submit" for messages that did go through. It now recognises the new user message by its time instead of by its position in the transcript, which could shift when the link re-read a long session from scratch (#363)
+
 ## [0.2.46] - 2026-12-24
 
 ### Fixed
