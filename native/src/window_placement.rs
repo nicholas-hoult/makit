@@ -1,20 +1,20 @@
-//! 窗口怎么摆（#256 A7）：首次大小不超过屏幕、记住上次的位置和大小，还原时按**当前**显示器校正。
+//! Window placement (#256 A7): the first size never exceeds the screen, the last position and size are remembered, and restore corrects against the **current** displays.
 //!
-//! 为什么单独测：这里算错了，用户就会看到窗口一半在屏幕外、拔掉外接屏后窗口找不到、小屏上窗口比屏幕还大——
-//! 而且这些都发生在「用户第一次打开 / 换了显示器」的时候，肉眼回归很难覆盖。所以纯几何放在这里，GPUI 的接线在 `app.rs`。
-//! `MAKIT_DISPLAY=1280x800` 可以在 dev 里覆盖显示器列表（见 `parse_displays`），不用真换屏或拔线。
+//! Why test it separately: if this is wrong, the user sees the window half off screen, can't find it after unplugging an external display, or gets a window bigger than a small screen --
+//! and all of this happens "on first launch / after changing displays", which manual regression rarely covers. So the pure geometry lives here; the GPUI wiring is in `app.rs`.
+//! `MAKIT_DISPLAY=1280x800` overrides the display list in dev (see `parse_displays`), without actually swapping screens or pulling cables.
 
 use crate::persist::state::SavedWindow;
 
-/// 默认窗口大小（大屏上的上限）和最小大小
+/// Default window size (the cap on big screens) and minimum size
 pub const DEFAULT_W: f32 = 1400.0;
 pub const DEFAULT_H: f32 = 900.0;
 pub const MIN_W: f32 = 900.0;
 pub const MIN_H: f32 = 560.0;
-/// 默认大小占屏幕的比例（GPUI 给的是整屏，不扣菜单栏和 Dock，所以要留余量）
+/// Default size as a fraction of the screen (GPUI reports the full screen without subtracting the menu bar and Dock, so leave a margin)
 const W_RATIO: f32 = 0.92;
 const H_RATIO: f32 = 0.88;
-/// 窗口顶边至少离显示器顶边这么远（菜单栏）
+/// Minimum distance from the window's top edge to the display's top edge (menu bar)
 const MENU_BAR: f32 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,30 +37,30 @@ pub struct Placement {
     pub maximized: bool,
 }
 
-/// 没有保存过时的大小：1400×900，但小屏上收缩到屏幕的 92% × 88%；也不小于最小尺寸（除非屏幕本身更小）
+/// Size when nothing was saved: 1400×900, shrunk to 92% × 88% of the screen on small screens; never below the minimum (unless the screen itself is smaller)
 pub fn default_size(display: Rect) -> (f32, f32) {
-    // 比例给出的大小，不超过 1400×900；但够放最小尺寸时不低于它；再不超出屏幕（顶部留出菜单栏）
+    // Size from the ratios, capped at 1400×900; not below the minimum when the screen fits it; and never beyond the screen (leaving the menu bar at the top)
     let usable_h = (display.h - MENU_BAR).max(1.0);
     let w = (display.w * W_RATIO).min(DEFAULT_W).max(MIN_W.min(display.w)).min(display.w);
     let h = (display.h * H_RATIO).min(DEFAULT_H).max(MIN_H.min(usable_h)).min(usable_h);
     (w, h)
 }
 
-/// 在显示器可用区域里居中放一个 `w`×`h` 的窗口（顶部让出菜单栏）
+/// Center a `w`×`h` window in the display's usable area (leaving the menu bar at the top)
 fn centered_in(display: Rect, w: f32, h: f32) -> Rect {
     Rect { x: display.x + (display.w - w) / 2.0, y: display.y + MENU_BAR + (display.h - MENU_BAR - h) / 2.0, w, h }
 }
 
-/// 把保存的窗口校正到当前的显示器上。`displays[0]` 是主屏
+/// Correct the saved window against the current displays. `displays[0]` is the primary screen
 pub fn fit_window(saved: Option<&SavedWindow>, displays: &[Rect]) -> Placement {
     let primary = displays.first().copied().unwrap_or(Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 });
-    // 保存的值不可信：任何一个不是有限数、或宽高不是正数 → 当没保存过
+    // Saved values aren't trusted: any non-finite value, or a non-positive width / height -> treat as never saved
     let valid = saved.filter(|s| [s.x, s.y, s.w, s.h].iter().all(|v| v.is_finite()) && s.w > 0.0 && s.h > 0.0);
     let Some(s) = valid else {
         let (w, h) = default_size(primary);
         return Placement { rect: centered_in(primary, w, h), maximized: false };
     };
-    // 窗口中心落在哪块屏上；都不在（外接屏拔了）→ 挪到主屏居中
+    // Which screen the window center lands on; none (external display unplugged) -> move to the primary screen, centered
     let (cx, cy) = (s.x + s.w / 2.0, s.y + s.h / 2.0);
     let found = displays.iter().find(|d| d.contains(cx, cy)).copied();
     let disp = found.unwrap_or(primary);
@@ -68,7 +68,7 @@ pub fn fit_window(saved: Option<&SavedWindow>, displays: &[Rect]) -> Placement {
     let w = s.w.max(MIN_W.min(disp.w)).min(disp.w);
     let h = s.h.max(MIN_H.min(usable_h)).min(usable_h);
     let rect = if found.is_some() {
-        // 位置拉回屏内（负坐标是合法的：外接屏在主屏左边）
+        // Pull the position back on screen (negative coordinates are valid: an external display left of the primary)
         Rect { x: s.x.clamp(disp.x, disp.x + disp.w - w), y: s.y.clamp(disp.y + MENU_BAR, disp.y + disp.h - h), w, h }
     } else {
         centered_in(disp, w, h)
@@ -76,7 +76,7 @@ pub fn fit_window(saved: Option<&SavedWindow>, displays: &[Rect]) -> Placement {
     Placement { rect, maximized: s.maximized }
 }
 
-/// `MAKIT_DISPLAY` 的值：`1280x800` 或 `1280x800,1920x1080@-1920,0`（`@x,y` 是这块屏左上角的全局坐标）。解析不了返回 None
+/// Value of `MAKIT_DISPLAY`: `1280x800` or `1280x800,1920x1080@-1920,0` (`@x,y` is the global position of that screen's top-left corner). Returns None if unparseable
 pub fn parse_displays(value: &str) -> Option<Vec<Rect>> {
     let parts: Vec<String> = value.split(',').map(|s| s.trim().to_ascii_lowercase()).collect();
     let size = |s: &str| -> Option<(f32, f32)> {
@@ -87,7 +87,7 @@ pub fn parse_displays(value: &str) -> Option<Vec<Rect>> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < parts.len() {
-        // `WxH@x,y`：坐标里的逗号会被上面拆开，所以带 @ 的要把下一段当 y
+        // `WxH@x,y`: the comma in the coordinates was split above, so a part with @ takes the next part as y
         if let Some((sz, x)) = parts[i].split_once('@') {
             let (w, h) = size(sz)?;
             let x = x.trim().parse::<f32>().ok()?;
@@ -119,9 +119,9 @@ mod tests {
     const BIG: Rect = Rect { x: 0.0, y: 0.0, w: 2560.0, h: 1440.0 };
     const SMALL: Rect = Rect { x: 0.0, y: 0.0, w: 1280.0, h: 800.0 };
 
-    // ---- 默认大小 ----
+    // ---- Default size ----
 
-    /// 为什么要测：小屏上窗口比屏幕还大，用户够不到下边的输入框和标题栏之外的东西
+    /// Why test: if the window is bigger than a small screen, the user can't reach the input box at the bottom or anything beyond the title bar
     #[test]
     fn default_size_shrinks_on_small_screens_and_caps_on_big_ones() {
         assert_eq!(default_size(BIG), (DEFAULT_W, DEFAULT_H), "大屏仍是 1400×900");
@@ -159,10 +159,10 @@ mod tests {
         assert!(inside(&p.rect, &BIG));
     }
 
-    /// 为什么要测：外接屏拔掉后，保存的位置在一块不存在的屏上，窗口会开在屏幕外、用户找不到
+    /// Why test: after unplugging an external display the saved position is on a screen that no longer exists, so the window opens off screen and the user can't find it
     #[test]
     fn saved_on_a_disconnected_display_moves_to_the_primary() {
-        let s = saved(3000.0, 200.0, 1200.0, 800.0, false); // 原来在右边的外接屏上
+        let s = saved(3000.0, 200.0, 1200.0, 800.0, false); // Was on an external display to the right
         let p = fit_window(Some(&s), &[BIG]);
         assert!(inside(&p.rect, &BIG), "{p:?}");
         assert_eq!((p.rect.w, p.rect.h), (1200.0, 800.0), "尺寸保留");
@@ -178,15 +178,15 @@ mod tests {
 
     #[test]
     fn saved_with_only_a_corner_on_screen_is_pulled_back() {
-        let s = saved(1000.0, 700.0, 1200.0, 800.0, false); // 大半在屏幕右下外面
+        let s = saved(1000.0, 700.0, 1200.0, 800.0, false); // Mostly off the bottom-right of the screen
         let p = fit_window(Some(&s), &[BIG]);
         assert!(inside(&p.rect, &BIG), "{p:?}");
-        let s2 = saved(-900.0, -300.0, 1200.0, 800.0, false); // 左上角越界，中心在屏外
+        let s2 = saved(-900.0, -300.0, 1200.0, 800.0, false); // Top-left out of bounds, center off screen
         let p2 = fit_window(Some(&s2), &[BIG]);
         assert!(inside(&p2.rect, &BIG), "{p2:?}");
     }
 
-    /// 为什么要测：外接屏在主屏左边时坐标是负的。把负坐标当成「越界」拉回主屏，用户每次启动窗口都跑回主屏
+    /// Why test: an external display left of the primary has negative coordinates. Treating them as "out of bounds" and pulling back would move the window to the primary on every launch
     #[test]
     fn negative_coordinates_on_a_left_display_are_valid() {
         let left = d(-1920.0, 0.0, 1920.0, 1080.0);

@@ -1,7 +1,7 @@
-//! 浮层的无人值守自检：`MAKIT_NATIVE_SELFTEST=overlays`（配合假 HOME 和 `MAKIT_NATIVE_FORCE_DRAW=1`）。
+//! Unattended self-test for overlays: `MAKIT_NATIVE_SELFTEST=overlays` (with a fake HOME and `MAKIT_NATIVE_FORCE_DRAW=1`).
 //!
-//! 按真实键位（走整张快捷键表）开关每个浮层，每步打印宿主里开着哪些浮层；渲染代码每帧都跑，
-//! 有 panic 当场暴露。看不到画面时用它验证「开得出来、Esc 关得掉、焦点回得去」。
+//! Opens and closes every overlay with real keystrokes (through the whole shortcut table) and prints which overlays the host has open at each step; the render code runs every frame,
+//! so any panic shows up immediately. Without a visible screen this verifies "it opens, Esc closes it, focus goes back".
 
 use std::time::Duration;
 
@@ -15,8 +15,8 @@ fn opened(cx: &mut AsyncApp) -> String {
     cx.update(|cx| host(cx).map(|h| h.read(cx).debug_open()).unwrap_or_default()).unwrap_or_default()
 }
 
-/// 详情面板的阅读视图（#231 第 2 期）：读到 Item、折叠展开、会话文件追加一行后 ≤ 300ms（这里等 900ms）出现。
-/// 追加会改会话文件，只在 `MAKIT_SELFTEST_APPEND=1`（假 HOME 里的合成会话）时做
+/// Reading view of the detail panel (#231 phase 2): items are read, fold / unfold works, a line appended to the session file shows up within 300ms (we wait 900ms here).
+/// Appending modifies the session file, so it only runs with `MAKIT_SELFTEST_APPEND=1` (synthetic sessions in a fake HOME)
 async fn detail_check(
     cx: &mut AsyncApp,
     sid: &str,
@@ -35,10 +35,10 @@ async fn detail_check(
     if n0 == 0 {
         return fail("一项都没读到".into());
     }
-    // MAKIT_SELFTEST_SHOT=<前缀>：折叠 / 展开各截一张屏（要窗口可见、屏幕没锁）
+    // MAKIT_SELFTEST_SHOT=<prefix>: take one screenshot folded and one unfolded (needs a visible window and an unlocked screen)
     let shot = |name: &str| {
         if let Ok(prefix) = std::env::var("MAKIT_SELFTEST_SHOT") {
-            // 自检窗口不一定在前台：先按 pid 把自己提到最前，不然截到的是别的窗口
+            // The self-test window isn't necessarily in front: bring ourselves to the front by pid first, or the shot captures another window
             let script = format!("tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true", std::process::id());
             let _ = std::process::Command::new("osascript").args(["-e", &script]).status();
             std::thread::sleep(Duration::from_millis(600));
@@ -82,7 +82,7 @@ async fn detail_check(
     }
 }
 
-/// 命令面板里的滚动条（scrollbar.rs）：显形 / 淡出时序 + 真实鼠标拖动
+/// Scrollbar in the command palette (scrollbar.rs): show / fade-out timing + thumb drag (through `debug_drag`)
 async fn scrollbar_check(
     cx: &mut AsyncApp,
     any: gpui::AnyWindowHandle,
@@ -105,7 +105,7 @@ async fn scrollbar_check(
         return fail("命令面板的列表没有溢出（要用 250 个会话的假 HOME 跑）".into());
     }
 
-    // 1. 显形 / 淡出：程序滚一下（和滚轮同一个状态），条子亮，900ms 后灭
+    // 1. Show / fade out: scroll programmatically (same state as the wheel), the bar lights up and goes off after 900ms
     let state_of = |cx: &mut AsyncApp| cx.update(|cx| bar.read(cx).debug_state()).unwrap();
     if state_of(cx).0 {
         return fail("还没滚就亮着".into());
@@ -121,8 +121,8 @@ async fn scrollbar_check(
         fail("停手 1.2s 之后还亮着（900ms 该淡出）".into());
     }
 
-    // 2. 拖动换算：按在滑块中间，往下拖 40px（gpui 没有对外的鼠标事件注入，直接走 debug_drag；
-    //    on_drag / on_drag_move 的事件投递和侧栏滚动条是同一套，那边已经在用）
+    // 2. Drag mapping: press in the middle of the thumb and drag down 40px (gpui has no public mouse event injection, so go through debug_drag;
+    //    on_drag / on_drag_move event delivery is the same as the sidebar scrollbar's, which already uses it)
     scroll.set_offset(point(px(0.0), px(0.0)));
     let _ = cx.update_window(any, |_, window, _| window.refresh());
     pause(300).await;
@@ -142,7 +142,7 @@ async fn scrollbar_check(
     if (after.top - want).abs() > 1.0 || after.top < 1.0 {
         fail(format!("拖动后滚动量 {:.1}，期望 {:.1}", after.top, want));
     }
-    // 松手（这里没有真的拖拽，渲染会把 dragging 复位）
+    // Release (there's no real drag here, so rendering resets dragging)
     pause(200).await;
     if state_of(cx).1 {
         fail("没有活动拖拽时 dragging 应该复位".into());
@@ -177,7 +177,7 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
             }
         };
 
-        // ⌘K：打开、输入、上下、Esc 关
+        // ⌘K: open, type, up / down, close with Esc
         press(cx, "cmd-k");
         pause(300).await;
         expect(cx, "⌘K 打开", "palette");
@@ -203,10 +203,10 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
         pause(300).await;
         expect(cx, "⌘K 里 Esc 关", "");
 
-        // 滚动条：命令面板的列表溢出时，滚动 → 显形 → 900ms 后淡出；真实鼠标事件按住滑块拖动，内容跟着走
+        // Scrollbar: when the palette list overflows, scroll -> show -> fade out after 900ms; dragging the thumb (`debug_drag`) moves the content
         press(cx, "cmd-k");
         pause(300).await;
-        // 无搜索词时每组只列 10 条，放得下；打个字母让结果多起来（搜索时每组最多 30 条）
+        // With no query each group lists only 10 rows, which fits; type a letter to get more results (up to 30 per group while searching)
         press(cx, "e");
         pause(500).await;
         scrollbar_check(cx, any, &pause, &fails).await;
@@ -214,11 +214,11 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
         pause(300).await;
         expect(cx, "滚动条检查后 Esc 关面板", "");
 
-        // ⌘, 设置
+        // ⌘, settings
         press(cx, "cmd-,");
         pause(300).await;
         expect(cx, "⌘, 打开设置", "settings");
-        // 双向：焦点在设置里，再按一次 ⌘, 关掉
+        // Toggle: with focus in settings, pressing ⌘, again closes it
         press(cx, "cmd-,");
         pause(300).await;
         expect(cx, "⌘, 再按一次关设置", "");
@@ -229,7 +229,7 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
         pause(300).await;
         expect(cx, "设置里 Esc 关（#224）", "");
 
-        // ⌘F 搜索条
+        // ⌘F search bar
         press(cx, "cmd-f");
         pause(300).await;
         for k in ["a", "enter", "shift-enter"] {
@@ -237,7 +237,7 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
             pause(80).await;
         }
         expect(cx, "⌘F 打开搜索条", "search");
-        // 双向：焦点在搜索条里，再按一次 ⌘F 关掉
+        // Toggle: with focus in the search bar, pressing ⌘F again closes it
         press(cx, "cmd-f");
         pause(300).await;
         expect(cx, "⌘F 再按一次关搜索条", "");
@@ -248,7 +248,7 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
         pause(300).await;
         expect(cx, "搜索条 Esc 关", "");
 
-        // 右键菜单：贴右下角弹，Esc 关
+        // Context menu: pops up at the bottom-right corner, closes with Esc
         let _ = cx.update_window(any, |_, window, cx| {
             let vp = window.viewport_size();
             super::show_context_menu(point(vp.width - px(2.0), vp.height - px(2.0)), window, cx, |_| {
@@ -268,7 +268,7 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
         pause(700).await;
         expect(cx, "toast 到时消失", "");
 
-        // 详情面板（有会话才测）
+        // Detail panel (only tested when there is a session)
         let first = cx.read_entity(&state, |s, _| s.sessions.first().map(|m| m.session_id.clone())).ok().flatten();
         if let Some(sid) = first {
             let _ = cx.update_window(any, |_, window, cx| super::open_detail(&sid, window, cx));
@@ -282,13 +282,13 @@ pub fn run(handle: WindowHandle<Root>, state: Entity<AppState>, cx: &mut App) {
             eprintln!("[selftest] 没有会话，跳过详情面板");
         }
 
-        // 恢复 cwd 选择器（#239）：新建一个标签，拿它报一个不存在的目录；选择器挂在 pane 底部，不占浮层槽位
+        // Recover-cwd picker (#239): open a new tab and report a nonexistent directory for it; the picker hangs at the bottom of the pane and doesn't take an overlay slot
         press(cx, "cmd-t");
         pause(800).await;
         let tab = cx.read_entity(&state, |s, _| s.workspace.active_tab().map(|t| t.id.clone())).ok().flatten();
         if let Some(tab) = tab {
-            // 走真实路径：在工作区自己的更新里调（终端发 CwdMissing → 工作区订阅回调里调 cwd_missing）。
-            // 以前这里从外面直接调，没覆盖到「WorkspaceView 正被更新」的情况，double lease 闪退没被抓到
+            // Take the real path: call it inside the workspace's own update (terminal emits CwdMissing -> workspace subscription callback calls cwd_missing).
+            // This used to be called directly from outside, which missed the "WorkspaceView is being updated" case, so the double-lease crash wasn't caught
             let _ = cx.update_window(any, |_, window, cx| {
                 if let Some(ws) = host(cx).map(|h| h.read(cx).workspace.clone()) {
                     let t = tab.clone();

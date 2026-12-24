@@ -1,18 +1,18 @@
-//! 单行输入框（带输入法）。GPUI 0.2 没有现成的输入控件，这里照 gpui 自带的 `examples/input.rs`
-//! 改写（Apache-2.0）：`EntityInputHandler` 接系统输入法（中文拼音的 marked text 画下划线），
-//! 编辑键走 `actions::overlays::Input*`（context `TextInput`，在快捷键总表里）。
+//! Single-line text input (with IME). GPUI 0.2 has no ready-made input control, so this is adapted from gpui's own `examples/input.rs`
+//! (Apache-2.0): `EntityInputHandler` hooks up the system IME (pinyin marked text is drawn underlined),
+//! editing keys go through `actions::overlays::Input*` (context `TextInput`, in the shortcut table).
 //!
-//! 和示例的差别：光标按字符（char）而不是字素簇移动（不多引一个依赖；中文一字一 char，够用）；
-//! 颜色取主题；内容变了发 `TextInputEvent::Changed`，父视图订阅它做实时搜索。
+//! Differences from the example: the cursor moves by char rather than grapheme cluster (avoids another dependency; one Chinese character is one char, good enough);
+//! colors come from the theme; content changes emit `TextInputEvent::Changed`, which the parent view subscribes to for live search.
 //!
-//! 用法：
+//! Usage:
 //! ```ignore
 //! let input = cx.new(|cx| TextInput::new("搜索 session...", cx));
 //! cx.subscribe(&input, |this, input, _: &TextInputEvent, cx| { let q = input.read(cx).text().to_string(); … }).detach();
-//! // 渲染：父元素定字号 / 行高，input 自己撑满宽度
+//! // Rendering: the parent sets font size / line height, the input fills the width itself
 //! div().text_size(px(15.)).child(input.clone())
 //! ```
-//! Enter / Esc / ↑↓ 不在这里处理：没绑在 `TextInput` 上，会冒泡给外层浮层（context `Overlay`）。
+//! Enter / Esc / ↑↓ aren't handled here: they're not bound on `TextInput`, so they bubble up to the enclosing overlay (context `Overlay`).
 
 use std::ops::Range;
 
@@ -31,7 +31,7 @@ use crate::theme::ActiveTheme;
 
 #[derive(Clone, Debug)]
 pub enum TextInputEvent {
-    /// 内容变了（打字、粘贴、删除、`set_text`）
+    /// Content changed (typing, paste, delete, `set_text`)
     Changed,
 }
 
@@ -74,7 +74,7 @@ impl TextInput {
         &self.content
     }
 
-    /// 整体替换内容，光标放到末尾（点搜索历史填入、清空……）
+    /// Replace the whole content and put the cursor at the end (filling from search history, clearing...)
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         self.content = text.into();
         self.selected = self.content.len()..self.content.len();
@@ -94,7 +94,7 @@ impl TextInput {
         cx.notify();
     }
 
-    // ---- 编辑键 ----
+    // ---- Editing keys ----
 
     fn left(&mut self, _: &act::InputLeft, _: &mut Window, cx: &mut Context<Self>) {
         if self.selected.is_empty() {
@@ -163,7 +163,7 @@ impl TextInput {
 
     fn paste(&mut self, _: &act::InputPaste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            // 单行：换行压成空格
+            // Single line: newlines collapse into spaces
             self.replace_text_in_range(None, &text.replace(['\n', '\r'], " "), window, cx);
         }
     }
@@ -181,7 +181,7 @@ impl TextInput {
         }
     }
 
-    // ---- 鼠标 ----
+    // ---- Mouse ----
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus);
@@ -220,7 +220,7 @@ impl TextInput {
         line.closest_index_for_x(pos.x - bounds.left())
     }
 
-    // ---- 光标 / 选区 ----
+    // ---- Cursor / selection ----
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.selected = offset..offset;
@@ -261,7 +261,7 @@ impl TextInput {
     }
 }
 
-/// UTF-16 下标 → UTF-8 字节下标（系统输入法用 UTF-16 计数）
+/// UTF-16 index -> UTF-8 byte index (the system IME counts in UTF-16)
 pub fn utf16_to_utf8(s: &str, offset: usize) -> usize {
     let (mut u8i, mut u16i) = (0, 0);
     for ch in s.chars() {
@@ -338,7 +338,7 @@ impl EntityInputHandler for TextInput {
             .as_ref()
             .map(|s| utf16_to_utf8(new_text, s.start) + r.start..utf16_to_utf8(new_text, s.end) + r.start)
             .unwrap_or_else(|| r.start + new_text.len()..r.start + new_text.len());
-        // 拼音组字过程中不发 Changed：候选字还没定，拿去搜索只会闪一堆无关结果
+        // No Changed while pinyin is composing: the candidate isn't chosen yet, searching on it only flashes a bunch of irrelevant results
         cx.notify();
     }
 
@@ -468,7 +468,7 @@ impl Element for TextElement {
         }
         let empty = self.input.read(cx).content.is_empty();
         self.input.update(cx, |input, _| {
-            // 占位符的排版不能当成内容的排版（点击定位会算错）
+            // The placeholder's layout must not be taken as the content's layout (click positioning would be wrong)
             input.last_layout = if empty { None } else { Some(line) };
             input.last_bounds = Some(bounds);
         });

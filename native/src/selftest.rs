@@ -1,16 +1,16 @@
-//! 无人值守自检（锁屏时看不到画面，用它验证逻辑 + 渲染代码不 panic）。
+//! Unattended self-tests (with the screen locked nothing is visible; these verify the logic and that the render code doesn't panic).
 //!
-//! - `MAKIT_NATIVE_SELFTEST=layout`：等会话列表加载 → 按真实键位（`window.dispatch_keystroke`，
-//!   走整张快捷键表）新建标签、左右分屏、上下分屏、切标签、几何切 pane、最大化 / 还原、关标签，
-//!   再从侧栏恢复第一个会话（有的话），每步打印布局摘要，最后写盘退出。
-//! - `MAKIT_NATIVE_SELFTEST=sidebar`：侧栏（B 包）的按键 / 分组 / 性能自检，见 `sidebar/selftest.rs`。
-//! - `MAKIT_NATIVE_SELFTEST=workspace`：C 工作区包的自检，见 `workspace/selftest.rs`。
-//! - `MAKIT_NATIVE_SELFTEST=logging`：日志（#254）端到端——写带家目录路径的日志、子线程里真 panic，再读日志文件检查落盘 / 脱敏 / panic 记录。
-//! - `MAKIT_NATIVE_SELFTEST=window`：窗口位置 / 大小（#256 A7）——打印打开后的窗口位置和大小；`MAKIT_SELFTEST_RESIZE=WxH` 再改一次大小，然后正常退出（走保存逻辑）。
-//! - `MAKIT_NATIVE_SELFTEST=restore`：启动后打印恢复出来的布局摘要，退出（配合上一步验证布局能保存 / 恢复）。
+//! - `MAKIT_NATIVE_SELFTEST=layout`: wait for the session list to load, then with real keystrokes (`window.dispatch_keystroke`,
+//!   through the whole shortcut table) open tabs, split left/right, split top/bottom, switch tabs, move between panes geometrically, maximize / restore, close a tab,
+//!   then resume the first session from the sidebar (if any); print a layout summary at each step, then save and quit.
+//! - `MAKIT_NATIVE_SELFTEST=sidebar`: sidebar (package B) keys / grouping / performance self-test, see `sidebar/selftest.rs`.
+//! - `MAKIT_NATIVE_SELFTEST=workspace`: self-test of workspace package C, see `workspace/selftest.rs`.
+//! - `MAKIT_NATIVE_SELFTEST=logging`: logging (#254) end to end: write a log line containing the home path, really panic in a child thread, then read the log file back to check it was written / redacted / the panic recorded.
+//! - `MAKIT_NATIVE_SELFTEST=window`: window position / size (#256 A7): print the window position and size after opening; `MAKIT_SELFTEST_RESIZE=WxH` resizes once more, then quits normally (going through the save logic).
+//! - `MAKIT_NATIVE_SELFTEST=restore`: after startup print the restored layout summary and quit (paired with the previous step to verify the layout is saved / restored).
 //!
-//! 配合 `MAKIT_NATIVE_FORCE_DRAW=1`（锁屏时逼 GPUI 每帧画）和 `MAKIT_NATIVE_DUMP=<文件>`（终端网格导出）。
-//! 输出行都以 `[selftest]` 开头，`[selftest] 通过` / `[selftest] 失败：…` 结尾。
+//! Use with `MAKIT_NATIVE_FORCE_DRAW=1` (forces GPUI to draw every frame while locked) and `MAKIT_NATIVE_DUMP=<file>` (terminal grid dump).
+//! Every output line starts with `[selftest]` and the run ends with `[selftest] 通过` (pass) / `[selftest] 失败：…` (fail).
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use crate::app::Root;
 use crate::state::AppState;
 use crate::workspace::model::{collect_containers, LayoutNode};
 
-/// 布局摘要：`V(C[t,t*] | H(C[t] / C[t]))`，`*` 是 active tab，`!` 是 active pane，`^` 是最大化
+/// Layout summary: `V(C[t,t*] | H(C[t] / C[t]))`; `*` is the active tab, `!` the active pane, `^` maximized
 pub fn summary(s: &AppState) -> String {
     fn node(n: &LayoutNode, active: &str, max: Option<&str>) -> String {
         match n {
@@ -38,7 +38,7 @@ pub fn summary(s: &AppState) -> String {
     node(&w.root, &w.active_container_id, w.maximized_container_id.as_deref())
 }
 
-/// `MAKIT_NATIVE_SELFTEST=logging`：真的走一遍「写日志 → 脱敏 → panic 落盘」，再把日志文件读回来检查
+/// `MAKIT_NATIVE_SELFTEST=logging`: really go through "write log -> redact -> panic written to disk", then read the log file back and check
 fn logging_selftest() -> Vec<String> {
     let mut fails = Vec::new();
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
@@ -109,9 +109,9 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
         cx.quit();
         return;
     }
-    // B 侧栏：`MAKIT_NATIVE_SELFTEST=sidebar`（见 sidebar/selftest.rs）
-    // 中文在等宽字体里会不会被画成别的字（#239 乱码）：同一段文字用「只有 Menlo」和 mono_font 各排一次，
-    // 打出每段用的字体和字形号，和「直接用苹方」排出来的字形号对比
+    // Sidebar B: `MAKIT_NATIVE_SELFTEST=sidebar` (see sidebar/selftest.rs)
+    // Whether Chinese gets drawn as other glyphs in the monospace font (#239 garbled text): shape the same text once with "Menlo only" and once with mono_font,
+    // print the font and glyph ids of each run, and compare with the glyph ids from shaping with PingFang directly
     if mode == "fonts" {
         let _ = handle.update(cx, |_, window, _| {
             let ts = window.text_system().clone();
@@ -137,7 +137,7 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
             eprintln!("[selftest] 只有 JetBrains Mono: {}", shape(jb.clone()));
             jb.fallbacks = Some(gpui::FontFallbacks::from_fonts(vec!["PingFang SC".into()]));
             eprintln!("[selftest] JetBrains+苹方   : {}", shape(jb));
-            // 判定：界面等宽字体必须和终端字体排得一模一样（终端里的中文在真机上是对的，拿它当参照）
+            // Verdict: the UI monospace font must shape exactly like the terminal font (Chinese in the terminal is correct on real hardware, so it is the reference)
             let (ui, term) = (shape(crate::overlays::style::mono_font()), shape(crate::terminal::text_font(window)));
             if ui == term {
                 eprintln!("[selftest] 通过：mono_font 和终端字体一致");
@@ -155,7 +155,7 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
         crate::sidebar::selftest::run(handle, state, cx);
         return;
     }
-    // D 浮层自己的自检（overlays/selftest.rs）
+    // Overlays (package D) own self-test (overlays/selftest.rs)
     if mode == "overlays" {
         return crate::overlays::selftest::run(handle, state, cx);
     }
@@ -163,7 +163,7 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
     if mode == "notify" {
         return crate::notify::selftest::run(handle.into(), state, cx);
     }
-    // C 工作区包的自检（标题栏 / 闪牌 / 分割线 / 右键菜单 / 最大化）
+    // Self-test of workspace package C (title bar / flash badge / dividers / context menu / maximize)
     if mode == "workspace" {
         if let Ok(ws) = handle.read_with(cx, |root, _| root.workspace_view()) {
             crate::workspace::selftest::run(handle, state, ws, cx);
@@ -173,7 +173,7 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
     cx.spawn(async move |cx| {
         let ex = cx.background_executor().clone();
         let pause = move |ms| ex.timer(Duration::from_millis(ms));
-        // 等会话列表
+        // Wait for the session list
         for _ in 0..600 {
             pause(100).await;
             if cx.read_entity(&state, |s, _| s.loaded).unwrap_or(false) {
@@ -187,8 +187,8 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
         };
         let press = |cx: &mut gpui::AsyncApp, keys: &str| {
             let ks = Keystroke::parse(keys).expect("键位写错了");
-            // 用 AnyWindowHandle：typed handle 的 update 会在整个闭包期间占住 Root 实体，
-            // 按键派发途中要是触发重绘（要更新 Root）就会 panic「already being updated」
+            // Use AnyWindowHandle: a typed handle's update holds the Root entity for the whole closure,
+            // so a redraw triggered mid-dispatch (which updates Root) panics with "already being updated"
             let any: gpui::AnyWindowHandle = handle.into();
             let _ = cx.update_window(any, |_, window, cx| window.dispatch_keystroke(ks, cx));
         };
@@ -247,7 +247,7 @@ pub fn run(mode: String, handle: WindowHandle<Root>, state: Entity<AppState>, cx
     .detach();
 }
 
-// ---- 帧耗时统计（只在 MAKIT_NATIVE_FORCE_DRAW 的强制绘制循环里记；自检用来量「某段动画期间每帧画多久」）----
+// ---- Frame time stats (recorded only in the MAKIT_NATIVE_FORCE_DRAW forced draw loop; self-tests use it to measure "how long each frame takes during an animation") ----
 
 static FRAME_MS: std::sync::Mutex<Vec<f64>> = std::sync::Mutex::new(Vec::new());
 
@@ -257,7 +257,7 @@ pub(crate) fn record_frame(ms: f64) {
     }
 }
 
-/// 取走并清空这段时间里的帧耗时，返回 (帧数, 平均 ms, 95 分位 ms, 最大 ms)
+/// Take and clear the frame times collected so far; returns (frame count, mean ms, p95 ms, max ms)
 pub(crate) fn take_frame_stats() -> (usize, f64, f64, f64) {
     let mut v = FRAME_MS.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
     if v.is_empty() {

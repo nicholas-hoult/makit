@@ -1,29 +1,29 @@
-//! 滚轮换算，照原生终端 对标终端 的做法（#189，TS 版 `src/terminalWheel.ts`）。
+//! Wheel conversion, following the native reference terminal (#189, TS version `src/terminalWheel.ts`).
 //!
-//! 照搬三件事：
-//! 1. 「越用力越快」由 macOS 自己给 —— 系统送来的位移已经按手速加速过，终端不再做非线性加速；
-//! 2. 精确滚动（触控板，含惯性阶段）位移 × 2 —— 对标终端 `SurfaceView_AppKit.swift` 的做法；
-//! 3. 像素 → 行：累积到满一行才滚，截断取整，余数留给下一次（对标终端 `Surface.zig` scrollCallback 同此算法）；
-//!    方向一反丢掉旧余数是 makit 自己加的（对标终端 不丢，反向滚动会抵消 pending）。
-//! 离散滚轮（鼠标一格一格）每格 3 行，同 对标终端 `discrete:3`（也是 xterm 的默认）。
+//! Three things copied:
+//! 1. "Harder means faster" comes from macOS itself -- the deltas the system sends are already accelerated by hand speed, so the terminal adds no nonlinear acceleration;
+//! 2. Precise scrolling (trackpad, including the momentum phase) deltas × 2 -- what the reference terminal does in `SurfaceView_AppKit.swift`;
+//! 3. Pixels -> rows: accumulate until a full row before scrolling, truncate, carry the remainder to next time (same algorithm as scrollCallback in the reference terminal's `Surface.zig`);
+//!    dropping the old remainder when the direction flips is makit's own addition (the reference terminal keeps it, so reverse scrolling cancels pending).
+//! Discrete wheel (mouse, notch by notch) scrolls 3 rows per notch, same as the reference terminal's `discrete:3` (also the xterm default).
 //!
-//! 设备区分：WebView 里单个事件分不清「触控板正好 40px」和「鼠标 1 格」，TS 版要靠 `WheelClassifier`
-//! 看事件流上下文猜；原生这边 NSEvent 自带 `hasPreciseScrollingDeltas`，GPUI 已经分成
-//! `ScrollDelta::Pixels`（精确）和 `ScrollDelta::Lines`（离散），不用再猜 —— 所以没有移植分类器。
+//! Device detection: in a WebView a single event can't tell "trackpad exactly 40px" from "mouse 1 notch", so the TS version relied on `WheelClassifier`
+//! guessing from event stream context; natively NSEvent carries `hasPreciseScrollingDeltas` and GPUI already splits it into
+//! `ScrollDelta::Pixels` (precise) and `ScrollDelta::Lines` (discrete), so no guessing -- which is why the classifier wasn't ported.
 //!
-//! 符号：这里的正数 = 往上看历史（和 GPUI 的 `delta.y` 同号：手指往下滑是正），
-//! 和 alacritty 的 `Scroll::Delta` 同号，结果可以直接喂进去。
+//! Sign: positive here = look up into history (same sign as GPUI's `delta.y`: finger sliding down is positive),
+//! same sign as alacritty's `Scroll::Delta`, so the result can be fed in directly.
 //!
-//! 为什么单独测：慢慢推时一格格走、不丢也不多，全靠这几条边界；错了在手感上一眼就能感觉到，
-//! 但界面上没法断言。
+//! Why test it separately: moving one row at a time on a slow push, never dropping or adding rows, depends entirely on these edge cases; mistakes are felt immediately,
+//! but can't be asserted in the UI.
 
-/// 精确滚动的固定放大（同 对标终端）
+/// Fixed boost for precise scrolling (same as the reference terminal)
 pub const PRECISE_BOOST: f32 = 2.0;
-/// 离散滚轮每格滚几行（同 对标终端 `discrete:3`、xterm 默认）
+/// Rows per notch for the discrete wheel (same as the reference terminal's `discrete:3`, xterm default)
 pub const DISCRETE_LINES: f32 = 3.0;
 
-/// 对标终端 的精确滚动换算。`speed` 是额外的滚动速度倍率（默认 1），留给以后的设置项。
-/// 返回 (这次要滚的行数, 留给下一次的余数像素)。
+/// The reference terminal's precise scroll conversion. `speed` is an extra scroll speed multiplier (default 1), reserved for a future setting.
+/// Returns (rows to scroll this time, remainder pixels carried to next time).
 pub fn precise_pixels_to_rows(pending: f32, delta_px: f32, cell_h: f32, speed: f32) -> (i32, f32) {
     if cell_h <= 0.0 {
         return (0, 0.0);
@@ -36,7 +36,7 @@ pub fn precise_pixels_to_rows(pending: f32, delta_px: f32, cell_h: f32, speed: f
     (rows as i32, total - rows * cell_h)
 }
 
-/// 离散滚轮：`lines` 是 NSEvent 给的格数（可能被系统加速成小数 / 多格），× 3 后同样累积取整
+/// Discrete wheel: `lines` is the notch count from NSEvent (the system may accelerate it into fractions / several notches); × 3, then accumulate and truncate the same way
 pub fn discrete_lines_to_rows(pending: f32, lines: f32) -> (i32, f32) {
     let v = lines * DISCRETE_LINES;
     let carried = if pending != 0.0 && pending.signum() != v.signum() { 0.0 } else { pending };
@@ -58,7 +58,7 @@ mod tests {
         a.0 == b.0 && (a.1 - b.1).abs() < 1e-4
     }
 
-    // 向量照搬 scripts/test-terminal-wheel.ts（行高 17，放大 2 倍，speed 1）
+    // Vectors copied from scripts/test-terminal-wheel.ts (row height 17, boost 2×, speed 1)
     #[test]
     fn precise_reference_vectors() {
         assert!(near(r(0.0, 5.0), (0, 10.0)), "不满一行：不滚，全留作余数");

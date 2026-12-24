@@ -1,9 +1,9 @@
-//! 打进二进制的静态资源（GPUI `AssetSource`），`svg().path("icons/xxx.svg")` 从这里取。
+//! Static assets compiled into the binary (GPUI `AssetSource`); `svg().path("icons/xxx.svg")` loads from here.
 //!
-//! 图标从 WebView 版组件里的内联 SVG 原样抽出来，放在 `native/assets/icons/`，文件名前缀写来源组件
-//! （TRD #226「视觉一致」）。用 `include_bytes!` 而不是运行时读目录：打包后的 .app 里没有源码目录。
+//! The icons are the inline SVGs extracted verbatim from the WebView version's components, kept in `native/assets/icons/`, with the source component as the file name prefix
+//! (TRD #226 "visual consistency"). `include_bytes!` rather than reading a directory at runtime: the bundled .app has no source directory.
 //!
-//! **加一个资源**：文件放进 `native/assets/`，在下面 `FILES` 里自己包的那段加一行。
+//! **Adding an asset**: put the file in `native/assets/` and add a line to your own package's section of `FILES` below.
 
 use std::borrow::Cow;
 
@@ -16,7 +16,7 @@ macro_rules! asset {
 }
 
 const FILES: &[(&str, &[u8])] = &[
-    // ---- C 工作区（ContainerView.tsx / App.tsx 标题栏）----
+    // ---- Package C workspace (ContainerView.tsx / App.tsx title bar) ----
     asset!("icons/container-new-terminal.svg"),
     asset!("icons/container-split-v.svg"),
     asset!("icons/container-split-h.svg"),
@@ -24,8 +24,8 @@ const FILES: &[(&str, &[u8])] = &[
     asset!("icons/container-restore.svg"),
     asset!("icons/titlebar-sidebar-toggle.svg"),
     asset!("icons/titlebar-bell.svg"),
-    // ---- B 侧栏（SessionTree.tsx）----
-    // 头部两个按钮（#238 重新设计，不再照搬 TS 版的三横线和文字符号）：显示选项 = 滑块；展开 / 折叠全部 = 两个 chevron
+    // ---- Package B sidebar (SessionTree.tsx) ----
+    // The two header buttons (#238 redesign, no longer copying the TS version's hamburger and text symbols): display options = sliders; expand / collapse all = two chevrons
     // state icons shared by sidebar rows and tabs (#290): one silhouette per state, see sidebar/status_icon.rs
     asset!("icons/status-waiting.svg"),
     asset!("icons/status-busy.svg"),
@@ -55,25 +55,25 @@ const FILES: &[(&str, &[u8])] = &[
     asset!("icons/pane-glyph-moon.svg"),
     asset!("icons/sidebar-expand-all.svg"),
     asset!("icons/sidebar-collapse-all.svg"),
-    // 组 / 项目头的折叠箭头：TS 版是字符 › 转 90°，GPUI 转不了文字，照 › 的字形画成可旋转的 SVG
+    // Fold arrow for group / project headers: the TS version rotated the › character 90°; GPUI can't rotate text, so the › glyph is drawn as a rotatable SVG
     asset!("icons/session-tree-chevron.svg"),
-    // ---- D 浮层（CommandPalette.tsx；路径常量在 overlays::icons）----
+    // ---- Package D overlays (CommandPalette.tsx; path constants in overlays::icons) ----
     asset!("icons/search.svg"),
     asset!("icons/filter.svg"),
-    // ⌘K 组头折叠箭头：▸ 画成同形三角
+    // ⌘K group header fold arrow: ▸ drawn as the same-shaped triangle
     asset!("icons/chevron-right.svg"),
-    // ---- 工具 logo（tool_logo）：官方 favicon，claude 来自 anthropic.com，codex 来自 openai.com ----
+    // ---- Tool logos (tool_logo): official favicons, claude from anthropic.com, codex from openai.com ----
     asset!("logos/claude.ico"),
     asset!("logos/codex.ico"),
-    // ---- E 通知 ----
+    // ---- Package E notifications ----
     asset!("icons/notif-bell.svg"),
     asset!("icons/notif-empty-bell-off.svg"),
 ];
 
-/// 侧栏 / 工具选择器里的工具 logo：随程序打包的官方 favicon（和 Tauri 版第一次联网下载后缓存的是同一份文件）。
-/// 不联网下载：那要把 tokio / reqwest / TLS 整套拖进来，和 GPUI 版「体积小、启动快」的目的相反；
-/// 而且 openai.com 的 favicon 在脚本请求下会被 Cloudflare 挑战拦成 403。没有对应 logo 的工具返回 None，
-/// 调用方退回文字徽章（codex 的「CX」、工具选择器的 ◆ / ⬡）
+/// Tool logo in the sidebar / tool picker: official favicons bundled with the app (the same files the Tauri version downloaded once and cached).
+/// No downloading: that would drag in tokio / reqwest / TLS wholesale, against the GPUI version's goal of "small binary, fast startup";
+/// and openai.com's favicon gets blocked with a 403 by a Cloudflare challenge for scripted requests. Tools without a logo return None,
+/// and the caller falls back to a text badge (codex's 「CX」, the tool picker's ◆ / ⬡)
 pub fn tool_logo(tool: &str) -> Option<gpui::ImageSource> {
     let path = match tool {
         "claude" => "logos/claude.ico",
@@ -99,8 +99,8 @@ impl AssetSource for Assets {
 mod tests {
     use super::*;
 
-    /// 打进去的 logo 必须真能被 GPUI 的图片加载器解出来（它用 image::guess_format 认格式），
-    /// 而且不能太小：侧栏最大用到 16px，2x 屏要 32px。错了在界面上就是工具图标一块空白或糊成一团
+    /// The embedded logos must actually decode with GPUI's image loader (it detects the format with image::guess_format),
+    /// and must not be too small: the sidebar uses up to 16px, 32px on a 2x screen. When wrong, the tool icon in the UI is blank or a blurry blob
     #[test]
     fn embedded_tool_logos_decode_and_are_big_enough() {
         for tool in ["claude", "codex"] {
@@ -122,7 +122,7 @@ mod tests {
         }
         assert!(Assets.load("icons/没有这个.svg").unwrap().is_none());
         assert!(Assets.list("icons/").unwrap().len() >= 2);
-        // C 工作区的图标是 ContainerView / 标题栏原来那几个 16×16 内联 SVG
+        // Package C workspace icons are the original 16×16 inline SVGs from ContainerView / the title bar
         for (p, bytes) in FILES.iter().filter(|(p, _)| p.starts_with("icons/container-") || p.starts_with("icons/titlebar-")) {
             assert!(std::str::from_utf8(bytes).unwrap().contains("viewBox=\"0 0 16 16\""), "{p} 不是原来那个 16×16 的 svg");
         }

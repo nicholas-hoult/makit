@@ -1,12 +1,12 @@
-//! 标签 ↔ 会话自动绑定（对齐 Tauri App.tsx `tryBindPtyTabs` + `[sessions]` effect）：
-//! 在 shell / 新建标签里手动启动的 claude，要认出它是哪个会话，把 session id 写回标签
-//! （标签变成 resume：标题、状态点、侧栏高亮 / 「已打开」、⌘L、「正看着不弹通知」、关标签杀子进程、重启后 `claude -r` 恢复都靠它）。
+//! Automatic tab <-> session binding (matches Tauri App.tsx `tryBindPtyTabs` + the `[sessions]` effect):
+//! for claude started by hand in a shell / new tab, figure out which session it is and write the session id back to the tab
+//! (the tab becomes resume: title, status dot, sidebar highlight / 「已打开」 (open), ⌘L, "no notification while you're watching", killing children on tab close, `claude -r` resume after restart all depend on it).
 //!
-//! 两条来源（和 Tauri 一样）：
-//! 1. 运行中的会话自带 `pty_id`（进程的 `MAKIT_PTY_ID`），等于某个标签 id → 直接绑（`match_running`）
-//! 2. 发出第一条消息之前 jsonl 还不存在、会话不在列表里：读 `~/.claude/sessions/<pid>.json`（core `resolve_pty_bindings`）
+//! Two sources (same as Tauri):
+//! 1. A running session carries `pty_id` (the process's `MAKIT_PTY_ID`); if it equals some tab id -> bind directly (`match_running`)
+//! 2. Before the first message is sent the jsonl doesn't exist yet and the session isn't in the list: read `~/.claude/sessions/<pid>.json` (core `resolve_pty_bindings`)
 //!
-//! 为什么单独测：错了在界面上就是侧栏不高亮当前会话、点它提示「正在运行中不能重复启动」、重启后对话丢了。
+//! Why test it separately: when it's wrong, the sidebar doesn't highlight the current session, clicking it says 「正在运行中不能重复启动」 (already running, can't start again), and the conversation is lost after restart.
 
 use std::collections::HashSet;
 
@@ -20,7 +20,7 @@ pub struct PendingTab {
     pub tab_id: String,
 }
 
-/// 还没绑上会话的 shell / 新建标签
+/// Shell / new tabs not yet bound to a session
 pub fn pending_tabs(root: &LayoutNode) -> Vec<PendingTab> {
     let mut out = Vec::new();
     for c in collect_containers(root) {
@@ -33,7 +33,7 @@ pub fn pending_tabs(root: &LayoutNode) -> Vec<PendingTab> {
     out
 }
 
-/// 运行中、`pty_id` 等于标签 id 的会话 → (标签, 会话)
+/// Running sessions whose `pty_id` equals a tab id -> (tab, session)
 pub fn match_running<'a>(pending: &[PendingTab], sessions: &'a [SessionMeta]) -> Vec<(PendingTab, &'a SessionMeta)> {
     pending
         .iter()
@@ -41,21 +41,21 @@ pub fn match_running<'a>(pending: &[PendingTab], sessions: &'a [SessionMeta]) ->
         .collect()
 }
 
-/// 点一条会话时该怎么办（#253）
+/// What to do when a session is clicked (#253)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenDecision {
-    /// 它已经在本软件的某个标签里：切过去
+    /// It's already in one of this app's tabs: switch there
     Switch { container_id: String, tab_id: String },
-    /// 它在**别的终端**里跑着（不是本软件）：不能重复启动，提示 PID + 目录（#319：光有 PID 不够帮用户去哪个
-    /// 窗口找到它，`cwd` 已经是 `SessionMeta` 现成的字段，不用额外查 `ps`）
+    /// It's running in **another terminal** (not this app): can't start it again; show PID + directory (#319: a PID alone doesn't help the user find which
+    /// window it's in; `cwd` is already a field of `SessionMeta`, no extra `ps` lookup needed)
     BlockedExternal { pid: u32, cwd: String },
-    /// 没在跑：新开 resume 标签
+    /// Not running: open a new resume tab
     OpenNew,
 }
 
-/// 判定顺序：①有标签的 `session_id` 就是它（不分标签类型：shell 标签里手动跑起来、已被自动绑定的会话也算）
-/// ②会话正在跑，且它的 `pty_id`（进程环境变量 `MAKIT_PTY_ID`）等于某个标签 id（用户在本软件的 shell / 新建标签里手动启动、
-/// 还没来得及绑定）③正在跑但不是本软件的标签 → 外部进程 ④其余 → 新开
+/// Decision order: (1) a tab whose `session_id` is this session (any tab kind: a session started by hand in a shell tab and auto-bound counts too)
+/// (2) the session is running and its `pty_id` (process env var `MAKIT_PTY_ID`) equals some tab id (started by hand in this app's shell / new tab,
+/// not bound yet) (3) running but not in this app's tabs -> external process (4) otherwise -> open new
 pub fn decide_open(root: &LayoutNode, s: &SessionMeta) -> OpenDecision {
     let containers = collect_containers(root);
     let find = |pred: &dyn Fn(&crate::workspace::model::PaneTab) -> bool| {
@@ -175,17 +175,17 @@ mod tests {
         a.running = true;
         a.pty_id = "t_a".into();
         let mut stopped = session("sb");
-        stopped.running = false; // 已经退出的会话不绑（pty_id 是上次的残留）
+        stopped.running = false; // An exited session isn't bound (its pty_id is left over from last time)
         stopped.pty_id = "t_b".into();
         let mut other = session("sc");
         other.running = true;
-        other.pty_id = String::new(); // 不在 makit 里跑的会话没有 pty_id
+        other.pty_id = String::new(); // A session not running inside makit has no pty_id
         let sessions = vec![a, stopped, other];
         let got: Vec<_> = match_running(&pending, &sessions).into_iter().map(|(p, s)| (p.tab_id, s.session_id.clone())).collect();
         assert_eq!(got, [("t_a".to_string(), "sa".to_string())]);
     }
 
-    /// 为什么要测（#253）：错了在界面上就是「会话明明在本软件的某个标签里跑着，点它却弹『正在运行中，不能重复启动』，不跳过去」
+    /// Why test (#253): when wrong, "the session is clearly running in one of this app's tabs, but clicking it pops 『正在运行中，不能重复启动』 (already running, can't start again) instead of switching there"
     fn running(id: &str, pid: u32, pty: &str) -> SessionMeta {
         let mut s = session(id);
         s.running = true;
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn session_bound_to_a_shell_tab_also_switches() {
-        // 在 shell 标签里手动跑起来、已被自动绑定：session_id 写进去了，但标签类型还是 Shell
+        // Started by hand in a shell tab and auto-bound: session_id is filled in, but the tab kind is still Shell
         let r = root(vec![tab("t_shell", TabKind::Shell, Some("s1"))]);
         let d = decide_open(&r, &running("s1", 100, "t_shell"));
         assert_eq!(d, OpenDecision::Switch { container_id: "c1".into(), tab_id: "t_shell".into() }, "不能因为不是 Resume 标签就当成外部进程");
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn running_session_not_yet_bound_is_found_by_pty_id() {
-        // 手动在 shell 标签里跑 claude，还没发第一条消息，标签没绑定，但进程环境里的 MAKIT_PTY_ID 就是这个标签
+        // claude run by hand in a shell tab, no first message yet, tab not bound, but MAKIT_PTY_ID in the process env is this tab
         let r = root(vec![tab("t_shell", TabKind::Shell, None), tab("t_other", TabKind::Shell, None)]);
         let d = decide_open(&r, &running("s9", 100, "t_shell"));
         assert_eq!(d, OpenDecision::Switch { container_id: "c1".into(), tab_id: "t_shell".into() });
@@ -221,7 +221,7 @@ mod tests {
     fn running_in_another_terminal_is_blocked_with_its_pid() {
         let r = root(vec![tab("t1", TabKind::Shell, None)]);
         assert_eq!(decide_open(&r, &running("s2", 4242, "")), OpenDecision::BlockedExternal { pid: 4242, cwd: "/p".into() }, "没有 pty_id = 不是本软件开的");
-        // pty_id 指向一个已经不存在的标签（上次的残留）：也是外部
+        // pty_id points at a tab that no longer exists (left over from last time): also external
         assert_eq!(decide_open(&r, &running("s2", 4242, "t_gone")), OpenDecision::BlockedExternal { pid: 4242, cwd: "/p".into() });
     }
 
@@ -230,13 +230,13 @@ mod tests {
         let r = root(vec![tab("t1", TabKind::Shell, None)]);
         let mut s = session("s3");
         s.running = false;
-        s.pty_id = "t1".into(); // 退出后残留的 pty_id 不能当成「在这个标签里跑」
+        s.pty_id = "t1".into(); // A pty_id left over after exit must not count as "running in this tab"
         assert_eq!(decide_open(&r, &s), OpenDecision::OpenNew);
     }
 
     #[test]
     fn pid_zero_running_flag_is_not_blocked() {
-        // running 但 pid 为 0（还没取到）：保持原行为——不拦，直接开
+        // running but pid is 0 (not fetched yet): keep the old behavior -- don't block, just open
         let r = root(vec![tab("t1", TabKind::Shell, None)]);
         assert_eq!(decide_open(&r, &running("s4", 0, "")), OpenDecision::OpenNew);
     }
