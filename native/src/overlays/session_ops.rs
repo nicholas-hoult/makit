@@ -368,11 +368,17 @@ fn sleep_eviction_victim(session_id: &str, cx: &mut App) {
     if tids.is_empty() {
         return;
     }
-    ws.update(cx, |w, cx| w.stop_tabs_now(&tids, cx));
-    // Marks it for the sidebar (#D-2106): "put to sleep by the cap", not "the user stopped it". `sessions_changed`
-    // self-heals this the moment the session is seen running again, from any resume path.
-    AppState::global(cx).update(cx, |s, _| {
-        s.evicted_sessions.insert(session_id.to_string());
+    let session_id = session_id.to_string();
+    // Deferred like `do_resume_tab` (#361): a stopped tab's own resume button runs this from inside a `WorkspaceView` update, and updating
+    // that entity again right here aborts the app. The deferred resume queued after this one still runs after it, so the victim is asleep
+    // before the resumed session starts.
+    cx.defer(move |cx| {
+        ws.update(cx, |w, cx| w.stop_tabs_now(&tids, cx));
+        // Marks it for the sidebar (#D-2106): "put to sleep by the cap", not "the user stopped it". `sessions_changed`
+        // self-heals this the moment the session is seen running again, from any resume path.
+        AppState::global(cx).update(cx, |s, _| {
+            s.evicted_sessions.insert(session_id);
+        });
     });
 }
 

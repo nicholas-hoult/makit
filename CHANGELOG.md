@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - If the state file gets corrupted a second time, the earlier `.bad` copy kept for diagnosis is no longer overwritten; later ones are saved as `.bad.1`, `.bad.2` (#360)
 - After a corrupted state file is reset, people who already use makit are no longer shown the first-run quick setup card again (#360)
+- Resuming a stopped tab no longer crashes the app when the session cap is reached and set to put an idle session to sleep automatically (the same crash 0.2.43 fixed for the plain resume, on the path that first puts another session to sleep) (#361)
 
 ## [0.2.44] - 2026-12-24
 
