@@ -1,19 +1,19 @@
-//! 通用细滚动条：给浮层（命令面板、设置、通知抽屉、会话详情）用，长相和时序照 Tauri 版全局那套
-//! （App.css 的 `::-webkit-scrollbar` 规范 + scrollActivity.ts）：
-//! - 命中区 9px、看着 5px 的圆角细条（上下各留 3px），最短 34px，颜色从 fg 混出来（滚动时 30%，指针放上去 50%）
-//! - **只在滚动时显形**，停手 900ms 后淡出；拖着的时候一直亮
-//! - 内容没溢出就什么都不画
+//! Generic thin scrollbar for overlays (command palette, settings, notification drawer, session details); look and timing follow the Tauri version's global one
+//! (the `::-webkit-scrollbar` rules in App.css + scrollActivity.ts):
+//! - 9px hit area, a 5px-looking rounded bar (3px margin top and bottom), at least 34px long, color mixed from fg (30% while scrolling, 50% on hover)
+//! - **Visible only while scrolling**, fades out 900ms after scrolling stops; stays lit while dragging
+//! - Draws nothing when the content does not overflow
 //!
-//! 几何（`thumb_geometry` / `scroll_for_thumb`）直接用侧栏那套（`sidebar::tree`，已有测试）。
-//! 侧栏和终端有各自的实现（滚动来源不同：虚拟列表 / 终端网格），这里服务的是两类来源：
-//! `ScrollHandle`（普通 overflow-scroll 的 div）和 gpui 的 `ListState`（详情面板的变高列表）。
+//! Geometry (`thumb_geometry` / `scroll_for_thumb`) reuses the sidebar's (`sidebar::tree`, already tested).
+//! The sidebar and terminal have their own implementations (different scroll sources: virtual list / terminal grid); this one serves two kinds of source:
+//! `ScrollHandle` (a plain overflow-scroll div) and gpui's `ListState` (the variable-height list in the details panel).
 //!
-//! 用法：视图里存一个 `Entity<Scrollbar>`（`Scrollbar::handle(&scroll)` / `Scrollbar::list(&state)`），
-//! 渲染时把它作为**滚动容器的同级、绝对定位**的子元素：
-//! `div().relative().child(滚动容器).child(self.scrollbar.clone())`。滚动条自己 absolute 贴右边、上下撑满，
-//! 不占布局宽度、也不挡下面的内容（只有滑块本身接鼠标）。
+//! Usage: keep an `Entity<Scrollbar>` in the view (`Scrollbar::handle(&scroll)` / `Scrollbar::list(&state)`),
+//! and render it as an **absolutely positioned sibling of the scroll container**:
+//! `div().relative().child(scroll_container).child(self.scrollbar.clone())`. The scrollbar is itself absolute, pinned right, full height,
+//! takes no layout width and does not block the content below (only the thumb takes the mouse).
 //!
-//! 为什么不需要滚动事件：滚轮会让窗口重绘，滚动条每次渲染都读一次滚动位置，跟上次不一样就是「刚滚过」。
+//! Why no scroll events are needed: the wheel triggers a window redraw, the scrollbar reads the scroll position on every render, and a change from last time means "just scrolled".
 
 use std::time::Duration;
 
@@ -25,18 +25,18 @@ use crate::overlays::style::mix_alpha;
 use crate::sidebar::tree::{scroll_for_thumb, thumb_geometry, SCROLLBAR_W};
 use crate::theme::ActiveTheme;
 
-/// 停手多久后淡出（scrollActivity.ts 的 idleMs）
+/// How long after scrolling stops to fade out (idleMs in scrollActivity.ts)
 pub const FADE_MS: u64 = 900;
-/// 滚动位置变化超过这个量才算「在滚」（浮点抖动不算）
+/// Only a scroll position change larger than this counts as "scrolling" (float jitter does not)
 const SCROLLED_EPS: f32 = 0.5;
 
-/// 滚动位置从哪读、往哪写
+/// Where the scroll position is read from and written to
 pub enum ScrollSource {
     Handle(ScrollHandle),
     List(ListState),
 }
 
-/// 内容总高、视口高、当前滚动量（都是正数，逻辑像素）
+/// Total content height, viewport height, current scroll amount (all positive, logical pixels)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub total: f32,
@@ -81,30 +81,30 @@ impl ScrollSource {
     }
 }
 
-/// 拖动时鼠标位置 → 滑块顶（相对轨道）。`grab` 是按下时鼠标在滑块里的纵向偏移
+/// Mouse position while dragging → thumb top (relative to the track). `grab` is the vertical offset of the mouse inside the thumb at press time
 pub fn thumb_top_for_pointer(pointer_y: f32, track_top: f32, grab: f32) -> f32 {
     pointer_y - track_top - grab
 }
 
-/// 这次渲染读到的滚动量和上次比，算不算「刚滚过」
+/// Whether the scroll amount read this render, compared with last time, counts as "just scrolled"
 pub fn scrolled(prev_top: f32, top: f32) -> bool {
     (top - prev_top).abs() > SCROLLED_EPS
 }
 
-/// 该不该因为这次位置变化让滚动条显形。内容刚变（实时追加、折叠展开）时位置会跟着变，那不是用户在滚，
-/// 显形了就是每来一批新内容滚动条闪一下（#231「查看对话还是会刷一下」）
+/// Whether this position change should make the scrollbar appear. When content just changed (live append, collapse / expand) the position moves with it, which is not the user scrolling;
+/// showing it would flash the scrollbar on every new batch of content (#231 "viewing the conversation still flickers")
 pub fn wakes(scrolled: bool, content_just_changed: bool) -> bool {
     scrolled && !content_just_changed
 }
 
-/// 内容变化之后多久内不因位置变化显形（够布局跟上；用户在这段时间里的滚动仍会在下一次位置变化时显形）
+/// For how long after a content change position changes do not show the scrollbar (enough for layout to catch up; user scrolling during this time still shows it on the next position change)
 const QUIET_MS: u64 = 250;
 
-/// 拖动滑块的标记，带上滚动条自己的实体 id（同屏多个滚动条时只响应自己那个）
+/// Marker for dragging the thumb, carrying the scrollbar's own entity id (with several scrollbars on screen, each responds only to its own)
 #[derive(Clone, Copy)]
 struct ScrollbarDrag(EntityId);
 
-/// 拖动时跟着鼠标的东西：什么都不画
+/// What follows the mouse while dragging: draws nothing
 struct Ghost;
 
 impl Render for Ghost {
@@ -118,13 +118,13 @@ pub struct Scrollbar {
     last_top: f32,
     active: bool,
     fade: Option<Task<()>>,
-    /// 拖动时鼠标在滑块里的纵向偏移
+    /// Vertical offset of the mouse inside the thumb while dragging
     grab: f32,
     dragging: bool,
-    /// 轨道离容器顶的距离：滚动区上面还垫着 padding 时（详情面板 pt 14）轨道要跟滚动区的视口对齐，
-    /// 不然滑块位置会整体偏一个 padding
+    /// Distance from the track to the container top: when there is padding above the scroll area (details panel pt 14) the track must align with the scroll area's viewport,
+    /// otherwise the thumb position is off by one padding
     inset_top: f32,
-    /// 内容刚变过（调用方 `content_changed()`）：到这个时刻之前，位置变化不算「在滚」
+    /// Content just changed (caller's `content_changed()`): until this instant, position changes do not count as "scrolling"
     quiet_until: Option<std::time::Instant>,
 }
 
@@ -133,7 +133,7 @@ impl Scrollbar {
         Self { source, last_top: 0.0, active: false, fade: None, grab: 0.0, dragging: false, inset_top: 0.0, quiet_until: None }
     }
 
-    /// 内容刚变了（实时追加 / 折叠展开）：接下来一小会儿位置变化不让滚动条显形
+    /// Content just changed (live append / collapse / expand): for a short while, position changes do not show the scrollbar
     pub fn content_changed(&mut self) {
         self.quiet_until = Some(std::time::Instant::now() + Duration::from_millis(QUIET_MS));
     }
@@ -151,7 +151,7 @@ impl Scrollbar {
         cx.new(|_| Self::new(ScrollSource::List(l.clone())))
     }
 
-    /// 鼠标拖到 `pointer_y`（窗口坐标）时，把内容滚到对应位置。`track_top` 是轨道顶的窗口坐标
+    /// When the mouse is dragged to `pointer_y` (window coordinates), scroll the content to the matching position. `track_top` is the track top in window coordinates
     fn drag_to(&mut self, pointer_y: f32, track_top: f32) {
         let m = self.source.metrics();
         let thumb_top = thumb_top_for_pointer(pointer_y, track_top, self.grab);
@@ -159,7 +159,7 @@ impl Scrollbar {
         self.last_top = self.source.metrics().top;
     }
 
-    /// 自检用：不经过鼠标事件（gpui 没有对外的注入接口），直接走「按住滑块 grab 处 → 拖到 pointer_y」这条换算
+    /// For self-check: bypasses mouse events (gpui has no public injection API) and runs the "press thumb at grab → drag to pointer_y" conversion directly
     pub fn debug_drag(&mut self, grab: f32, pointer_y: f32, track_top: f32, cx: &mut Context<Self>) {
         self.grab = grab;
         self.dragging = true;
@@ -168,12 +168,12 @@ impl Scrollbar {
         cx.notify();
     }
 
-    /// 自检用：(显形中, 拖动中)
+    /// For self-check: (visible, dragging)
     pub fn debug_state(&self) -> (bool, bool) {
         (self.active, self.dragging)
     }
 
-    /// 换一个滚动来源（详情面板切排序时列表会重建）
+    /// Swap the scroll source (the details panel rebuilds its list when the sort order changes)
     pub fn set_source(&mut self, source: ScrollSource) {
         self.source = source;
         self.last_top = self.source.metrics().top;
@@ -183,7 +183,7 @@ impl Scrollbar {
         self.source.metrics()
     }
 
-    /// 刚滚过：显形，并把「900ms 后淡出」重新计时（旧的计时随 Task 一起丢掉）
+    /// Just scrolled: show, and restart the "fade out after 900ms" timer (the old timer is dropped with its Task)
     fn ping(&mut self, cx: &mut Context<Self>) {
         self.active = true;
         self.fade = Some(cx.spawn(async move |this, cx| {
@@ -198,7 +198,7 @@ impl Scrollbar {
 
 impl Render for Scrollbar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 拖拽结束（松手 / 取消）：放开列表的「拖动中锁定总高」
+        // Drag ended (released / cancelled): release the list's "lock total height while dragging"
         if self.dragging && !cx.has_active_drag() {
             self.dragging = false;
             self.source.drag_ended();
@@ -212,7 +212,7 @@ impl Render for Scrollbar {
             }
         }
         let Some((top, h)) = thumb_geometry(m.total, m.viewport, m.top) else {
-            // 没溢出：不画，也不占位
+            // No overflow: draw nothing and take no space
             return div().into_any_element();
         };
         let theme = cx.theme().clone();
@@ -225,7 +225,7 @@ impl Render for Scrollbar {
             .bottom_0()
             .right_0()
             .w(px(SCROLLBAR_W))
-            // 拖动：整个轨道听 mouse move（不用管鼠标有没有离开滑块），按滑块被抓住的位置换算成滚动量
+            // Dragging: the whole track listens to mouse move (regardless of whether the mouse left the thumb) and converts using where the thumb was grabbed
             .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<ScrollbarDrag>, window, cx| {
                 if ev.drag(cx).0 != id {
                     return;
@@ -269,15 +269,15 @@ impl Render for Scrollbar {
 mod tests {
     use super::*;
 
-    /// 为什么要测：拖动的换算错了，界面上就是「拖滑块，内容跟着跳 / 滑块跑得比鼠标快」（#228 终端滚动条出过这个毛病）。
-    /// 这里验的是几何和换算互为反函数：任何滚动量 → 滑块位置 → 鼠标位置 → 滚动量，回到原处
+    /// Why test: if the drag conversion is wrong, the UI shows "drag the thumb and the content jumps / the thumb moves faster than the mouse" (#228, the terminal scrollbar had this bug).
+    /// This checks that geometry and conversion are inverses: any scroll amount → thumb position → mouse position → scroll amount returns to the start
     #[test]
     fn dragging_maps_back_to_the_same_scroll_position() {
         let (total, viewport) = (3000.0, 500.0);
         for top in [0.0, 1.0, 750.0, 1499.0, 2500.0] {
             let (thumb_top, _) = thumb_geometry(total, viewport, top).unwrap();
             let (track_top, grab) = (120.0, 7.0);
-            // 鼠标按在滑块里 grab 处，滑块在 thumb_top：此时鼠标的 y
+            // Mouse pressed at grab inside the thumb, thumb at thumb_top: the mouse y at this point
             let pointer_y = track_top + thumb_top + grab;
             let back = scroll_for_thumb(total, viewport, thumb_top_for_pointer(pointer_y, track_top, grab));
             assert!((back - top).abs() < 0.01, "滚动量 {top} 拖一圈回来是 {back}");

@@ -1,12 +1,12 @@
-//! 终端尺寸：几何、行列分离节流、PTY 尺寸记账（#111 / #156 / #203）。
-//! 对应 TS 版 `src/resizePlan.ts` + `src/ptySize.ts`，测试向量照搬 `scripts/test-resize-plan.ts`、`test-pty-size.ts`。
+//! Terminal size: geometry, separate row / column throttling, PTY size ledger (#111 / #156 / #203).
+//! Mirrors the TS `src/resizePlan.ts` + `src/ptySize.ts`; test vectors copied from `scripts/test-resize-plan.ts` and `test-pty-size.ts`.
 //!
-//! 不变量（对齐清单 1 / 2 / 4 / 5 / 7）：
-//! - **尺寸只有一份账**：`PtyLedger` 里的尺寸必须恒等于终端网格当前的 cols×rows；判定和记账是同一个动作；
-//!   发送失败退账，且只在账上还是自己那一笔时才退；spawn 成功按 spawn 尺寸记账。（#156）
-//! - **下限两边同夹**：网格和 PTY 同时夹到至少 20×5，绝不能只抬 PTY 一边。（#156）
-//! - **不白扣滚动条宽度**：列数 = floor(可用宽 / 格宽)，overlay 滚动条不占列。（#111）
-//! - **行列分离**：行数每帧跟；列数在缓冲区 ≥ 200 行时按 33ms 节流跟，停手补最后一次，松手立即做。（#203）
+//! Invariants (alignment checklist 1 / 2 / 4 / 5 / 7):
+//! - **One ledger for the size**: the size in `PtyLedger` must always equal the terminal grid's current cols×rows; deciding and recording are one action;
+//!   a failed send reverts the entry, but only if the ledger still holds that same entry; a successful spawn records the spawn size. (#156)
+//! - **Floor applied to both sides**: grid and PTY are both clamped to at least 20×5; never raise only the PTY. (#156)
+//! - **No wasted scrollbar width**: cols = floor(available width / cell width); the overlay scrollbar takes no columns. (#111)
+//! - **Rows and columns separate**: rows follow every frame; with a buffer ≥ 200 lines columns follow throttled at 33ms, with a final catch-up after stopping and immediately on release. (#203)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
@@ -18,16 +18,16 @@ pub const fn sz(cols: u16, rows: u16) -> Size {
     Size { cols, rows }
 }
 
-/// 缓冲区小于这个行数时重排很便宜，行列都立即调（VS Code 同值）
+/// Below this many buffer lines reflow is cheap, so rows and columns both update immediately (same value as VS Code)
 pub const SMALL_BUFFER_LINES: usize = 200;
-/// 列数跟随的节奏：拖动中每这么久重排一次（取一帧多一点，实测跟得动）
+/// Column follow cadence: reflow once per this interval while dragging (a bit more than one frame; measured to keep up)
 pub const COLS_FOLLOW_MS: f64 = 33.0;
-/// 回滚行数（#203：改列数要把整段回滚按新宽度重排，耗时和回滚行数成正比；加大要重新测量）
+/// Scrollback lines (#203: changing columns reflows the whole scrollback to the new width, cost proportional to its length; re-measure before raising)
 pub const SCROLLBACK: usize = 2000;
-/// 极窄 pane 的下限。低于这个尺寸的 TUI 会彻底错乱，不如给它一个能用的最小值
+/// Floor for very narrow panes. TUIs below this size break completely, so give them a usable minimum instead
 pub const MIN_COLS: u16 = 20;
 pub const MIN_ROWS: u16 = 5;
-/// 不可见守卫（#156）：宽 < 50 或高 < 20 时跳过所有 fit，否则 fit 成极小尺寸再被夹到 20
+/// Invisibility guard (#156): skip all fits when width < 50 or height < 20, otherwise it fits to a tiny size and then gets clamped to 20
 pub const VISIBLE_MIN_W: f32 = 50.0;
 pub const VISIBLE_MIN_H: f32 = 20.0;
 
@@ -38,8 +38,8 @@ pub struct Plan {
     pub cols_later: bool,
 }
 
-/// 这一次改尺寸做什么。行数变了总是立即生效（便宜）；列数变了，小缓冲区或 `immediate`
-/// （一次性的改动：松手、缩放字号、最大化、切标签）立即，否则延后。
+/// What to do for this resize. A row change always applies immediately (cheap); a column change applies immediately for a small buffer or `immediate`
+/// (one-off changes: release, font zoom, maximize, tab switch), otherwise it is deferred.
 pub fn plan_resize(current: Size, next: Size, buffer_lines: usize, immediate: bool) -> Plan {
     let rows_changed = next.rows != current.rows;
     let cols_changed = next.cols != current.cols;
@@ -47,8 +47,8 @@ pub fn plan_resize(current: Size, next: Size, buffer_lines: usize, immediate: bo
     Plan { rows_now: rows_changed, cols_now, cols_later: cols_changed && !cols_now }
 }
 
-/// 容器能放下多少行列（#111）。公式同 `FitAddon.proposeDimensions()`，只少减一项：不扣滚动条宽度
-/// （我们的滚动条是 overlay，不占布局宽度）。下限 2×1（上游 FitAddon 的下限）
+/// How many rows and columns fit in the container (#111). Same formula as `FitAddon.proposeDimensions()` minus one term: no scrollbar width subtracted
+/// (our scrollbar is an overlay and takes no layout width). Floor 2×1 (upstream FitAddon's floor)
 pub fn propose_geometry(width: f32, height: f32, cell_w: f32, cell_h: f32) -> Size {
     if cell_w <= 0.0 || cell_h <= 0.0 {
         return sz(2, 1);
@@ -58,15 +58,15 @@ pub fn propose_geometry(width: f32, height: f32, cell_w: f32, cell_h: f32) -> Si
     sz(cols, rows)
 }
 
-/// 把 fit 出来的尺寸夹到下限。调用方必须把网格和 PTY 一起用夹完的这个数
+/// Clamp a fitted size to the floor. Callers must use this clamped value for both the grid and the PTY
 pub fn clamp_size(s: Size) -> Size {
     sz(s.cols.max(MIN_COLS), s.rows.max(MIN_ROWS))
 }
 
-/// 隐藏 pane（最大化了别的 pane）的兜底尺寸：拿不到真实布局，就按 Tauri 版
-/// `_spawnPty` 的 500ms 超时兜底同一套数字（800×600 逻辑像素）算一次，不能永远不 spawn ——
-/// 重启后台着的 resume 标签要能起进程、报状态、发通知（#226）。等它被切出来看见，
-/// 下一次真实 layout 会立即校正（`immediate` 在 TerminalView::new 里默认就是 true）
+/// Fallback size for a hidden pane (another pane is maximized): with no real layout, compute once using the same numbers as the Tauri version's
+/// `_spawnPty` 500ms timeout fallback (800×600 logical pixels); it cannot just never spawn,
+/// since resume tabs restored in the background after a restart must start processes, report status and send notifications (#226). Once it is switched into view,
+/// the next real layout corrects it immediately (`immediate` defaults to true in TerminalView::new)
 pub const FALLBACK_W: f32 = 800.0;
 pub const FALLBACK_H: f32 = 600.0;
 
@@ -74,26 +74,26 @@ pub fn fallback_size(cell_w: f32, cell_h: f32) -> Size {
     clamp_size(propose_geometry(FALLBACK_W, FALLBACK_H, cell_w, cell_h))
 }
 
-/// 这块区域够不够大（不可见 / 祖先隐藏时量出来接近 0，跳过 fit）
+/// Whether this area is large enough (when invisible / an ancestor is hidden it measures near 0, so skip the fit)
 pub fn is_visible_area(width: f32, height: f32) -> bool {
     width >= VISIBLE_MIN_W && height >= VISIBLE_MIN_H
 }
 
-/// 列数跟随的节流（`createColsFollower` 的纯状态机版）：首次立即执行、之后每 33ms 一次，
-/// 停手后补最后一次；`flush`（松手）立即执行并取消待办。时钟由调用方传（毫秒）
+/// Column follow throttle (pure state machine version of `createColsFollower`): runs immediately the first time, then once every 33ms,
+/// with a final catch-up after stopping; `flush` (release) runs immediately and cancels the pending run. The caller passes the clock (milliseconds)
 #[derive(Clone, Debug)]
 pub struct ColsFollower {
     ms: f64,
     last_run: f64,
-    /// 排着的「补最后一次」在什么时候到点
+    /// When the queued "final catch-up" is due
     pending_at: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Follow {
-    /// 现在就执行
+    /// Run now
     RunNow,
-    /// 已经排着（或刚排上）一次，到 at 时调 `fire`
+    /// One run is already queued (or was just queued); call `fire` at `at`
     Scheduled { at: f64 },
 }
 
@@ -107,11 +107,11 @@ impl ColsFollower {
             self.last_run = now;
             return Follow::RunNow;
         }
-        // 已经排着「补最后一次」就不重排
+        // If a "final catch-up" is already queued, do not reschedule
         let at = *self.pending_at.get_or_insert(self.last_run + self.ms);
         Follow::Scheduled { at }
     }
-    /// 定时器到点：真的有待办才返回 true（调用方据此执行）
+    /// Timer fired: returns true only if there really is a pending run (the caller runs it then)
     pub fn fire(&mut self, now: f64) -> bool {
         match self.pending_at {
             Some(at) if now >= at => {
@@ -122,7 +122,7 @@ impl ColsFollower {
             _ => false,
         }
     }
-    /// 松手：有待办就立即执行（返回 true）并取消待办
+    /// Release: if a run is pending, run it now (returns true) and cancel it
     pub fn flush(&mut self, now: f64) -> bool {
         if self.pending_at.take().is_none() {
             return false;
@@ -135,21 +135,21 @@ impl ColsFollower {
     }
 }
 
-/// 这次要不要真的发，以及发之前 PTY 知道的是什么（失败时用它回滚）
+/// Whether to actually send this time, and what the PTY knew before sending (used to roll back on failure)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
     pub send: bool,
     pub prev: Option<Size>,
 }
 
-/// PTY 尺寸记账本 —— **一个 pane 只有一份**（每个终端视图持有一个，终端销毁账就没了 = forgetPane）
+/// PTY size ledger: **exactly one per pane** (each terminal view owns one; it goes away when the terminal is destroyed = forgetPane)
 #[derive(Default, Clone, Debug)]
 pub struct PtyLedger {
     known: Option<Size>,
 }
 
 impl PtyLedger {
-    /// 终端现在是 `size`，问「需要告诉 PTY 吗」。需要就顺手记账 —— 判定和记账是同一个动作
+    /// The terminal is now `size`; asks "does the PTY need to be told?". If so, records it right away: deciding and recording are one action
     pub fn claim(&mut self, size: Size) -> Claim {
         let prev = self.known;
         if prev == Some(size) {
@@ -158,17 +158,17 @@ impl PtyLedger {
         self.known = Some(size);
         Claim { send: true, prev }
     }
-    /// 没送到，把账退回去。**只有账上还是我记的那一笔时才退**（迟到的失败回执不许盖掉新的成功记账）
+    /// Not delivered, so revert the entry. **Only revert if the ledger still holds the entry I recorded** (a late failure receipt must not overwrite a newer successful entry)
     pub fn revert(&mut self, sent: Size, prev: Option<Size>) {
         if self.known == Some(sent) {
             self.known = prev;
         }
     }
-    /// PTY 现在以为自己多大。没告诉过它就是 None
+    /// The size the PTY currently thinks it has. None if it has never been told
     pub fn known(&self) -> Option<Size> {
         self.known
     }
-    /// spawn 成功时按 spawn 尺寸记账（避免第一次 fit 白发一次 SIGWINCH）
+    /// On successful spawn, record the spawn size (avoids a wasted SIGWINCH on the first fit)
     pub fn spawned(&mut self, size: Size) {
         self.known = Some(size);
     }
@@ -183,9 +183,9 @@ mod tests {
 
     #[test]
     fn fallback_size_uses_800x600_and_still_respects_the_floor() {
-        // 8×16 格子：800/8=100 列，600/16=37 行 —— 和 Tauri 的 800×600 兜底换算一致
+        // 8×16 cells: 800/8=100 cols, 600/16=37 rows, matching Tauri's 800×600 fallback conversion
         assert_eq!(fallback_size(8.0, 16.0), sz(100, 37));
-        // 格子异常大（字号拉到很大）时也不能塌到 0，两边下限一样夹
+        // Even with abnormally large cells (font zoomed way up) it must not collapse to 0; both sides are clamped to the floor
         assert_eq!(fallback_size(500.0, 500.0), sz(MIN_COLS, MIN_ROWS));
     }
 
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(plan_resize(cur, sz(120, 40), big, true), p(false, false, false), "显式立即但尺寸没变：什么都不做");
     }
 
-    /// 假时钟驱动：request 返回 Scheduled 时记下到点时间，advance 时到点就 fire
+    /// Fake clock driver: when request returns Scheduled, note the due time; advance fires once it is due
     struct Harness {
         f: ColsFollower,
         now: f64,
@@ -272,13 +272,13 @@ mod tests {
 
     #[test]
     fn geometry_does_not_reserve_scrollbar() {
-        // #111：720px 容器、格宽 8：上游 FitAddon 扣 16px 得 87 列，应为 90 列
+        // #111: 720px container, cell width 8: upstream FitAddon subtracts 16px and gets 87 cols; it should be 90
         assert_eq!(propose_geometry(720.0, 400.0, 8.0, 16.0), sz(90, 25));
         assert_eq!(propose_geometry(0.0, 0.0, 8.0, 16.0), sz(2, 1), "下限 2×1");
         assert_eq!(propose_geometry(800.0, 400.0, 0.0, 0.0), sz(2, 1), "字体还没量出来时不能除零");
     }
 
-    /// 三条 fit 路径共用一份账（Tauri 版的 doFit / fit / fitAll；这里都走同一个 ledger）
+    /// Three fit paths share one ledger (the Tauri version's doFit / fit / fitAll; here they all go through the same ledger)
     fn go(l: &mut PtyLedger, pty: &mut Option<Size>, s: Size, ok: bool) {
         let c = l.claim(s);
         if !c.send {
@@ -293,13 +293,13 @@ mod tests {
 
     #[test]
     fn ledger_root_cause_sequences() {
-        // 根因序列：拖分割线 → 切个 tab 回来 → 再拖回原位
+        // Root-cause sequence: drag the divider → switch to a tab and back → drag back to the original position
         let (mut l, mut pty) = (PtyLedger::default(), None);
         go(&mut l, &mut pty, sz(80, 24), true);
         go(&mut l, &mut pty, sz(100, 30), true);
         go(&mut l, &mut pty, sz(80, 24), true);
         assert_eq!(pty, Some(sz(80, 24)), "同一序列下 PTY 跟上了终端");
-        // 发送失败必须回滚
+        // A failed send must roll back
         let (mut l, mut pty) = (PtyLedger::default(), None);
         go(&mut l, &mut pty, sz(80, 24), true);
         go(&mut l, &mut pty, sz(60, 20), false);
@@ -348,9 +348,9 @@ mod tests {
     #[test]
     fn late_failure_does_not_overwrite_newer_claim() {
         let mut l = PtyLedger::default();
-        let a = l.claim(sz(100, 30)); // A 发 100，之后会失败
-        l.claim(sz(80, 24)); // B 发 80，成功
-        l.revert(sz(100, 30), a.prev); // A 的失败回执迟到
+        let a = l.claim(sz(100, 30)); // A sends 100, will fail later
+        l.claim(sz(80, 24)); // B sends 80, succeeds
+        l.revert(sz(100, 30), a.prev); // A's failure receipt arrives late
         assert_eq!(l.known(), Some(sz(80, 24)), "迟到的退账被忽略");
         assert!(!l.claim(sz(80, 24)).send, "所以同尺寸的下一次 fit 仍然被正确去重");
         let c = l.claim(sz(120, 40));

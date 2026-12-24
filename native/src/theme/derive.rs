@@ -1,27 +1,27 @@
-//! 主题推导（照搬 `src/theme.ts` 的 `deriveVars`）：一个主题只给源色（bg / fg / ANSI 16 色 /
-//! 可选 selection），其余 UI 色全部按规则推导出来。
+//! Theme derivation (ported from `deriveVars` in `src/theme.ts`): a theme only supplies source colors (bg / fg / the 16 ANSI colors /
+//! optional selection); every other UI color is derived by rule.
 //!
-//! 为什么单独测：两套界面（WebView 版、GPUI 版）要对同一个主题 id 画出同样的颜色。
-//! 推导里有对比度迭代（`readable` / `readable_on`），公式或舍入差一点，某几套主题的
-//! 次级文字 / 徽章颜色就会和 WebView 版对不上 —— 肉眼只会觉得「有点灰」，说不出哪里错。
-//! 所以测试直接拿 TS 版对 25 套主题的推导结果（`tests/fixtures/theme-derived.json`）逐项比。
+//! Why it is tested separately: both UIs (the WebView version and the GPUI version) must draw the same colors for the same theme id.
+//! The derivation iterates on contrast (`readable` / `readable_on`); a slightly different formula or rounding and some themes'
+//! secondary text / badge colors no longer match the WebView version, which only looks "a bit grey" with no obvious cause.
+//! So the test compares item by item against the TS version's results for 25 themes (`tests/fixtures/theme-derived.json`).
 //!
-//! 输出是 `--变量名 → 颜色字符串` 的表，键名和 TS 版一致（`--bg-soft`、`--fg-muted`……），
-//! 值是 `#rrggbb` 或 `rgba(r,g,b,a)`；GPUI 侧用 `parse_color` 转成 RGBA。
+//! The output is a `--var-name → color string` map with the same keys as the TS version (`--bg-soft`, `--fg-muted`, ...),
+//! values are `#rrggbb` or `rgba(r,g,b,a)`; the GPUI side converts them to RGBA with `parse_color`.
 
 use std::collections::BTreeMap;
 
-/// 一套主题的源色。字段和 TS 版 `ThemeSource` 一一对应（serde 名也一样，导入的主题
-/// 从 localStorage `makit-imported-themes` 原样反序列化）。
+/// A theme's source colors. Fields map one to one to the TS `ThemeSource` (same serde names; imported themes
+/// are deserialized as is from localStorage `makit-imported-themes`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ThemeSource {
     pub id: String,
     pub name: String,
     pub bg: String,
     pub fg: String,
-    /// ANSI 16 色，顺序：black red green yellow blue magenta cyan white，再 bright 同序；缺的用 fg 补
+    /// The 16 ANSI colors, in order: black red green yellow blue magenta cyan white, then bright in the same order; missing ones fall back to fg
     pub ansi: Vec<String>,
-    /// 终端选中区背景；缺省时按亮度用半透黑/白
+    /// Terminal selection background; when absent, translucent black / white depending on brightness
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<String>,
 }
@@ -32,10 +32,10 @@ pub const ANSI_NAMES: [&str; 16] = [
     "bright-blue", "bright-magenta", "bright-cyan", "bright-white",
 ];
 
-// ---------- 颜色工具（逐个对应 theme.ts）----------
+// ---------- Color utilities (one to one with theme.ts) ----------
 
-/// JS 的 `Math.round`：`floor(x + 0.5)`。和 Rust 的 `round`（远离 0）只在负的 .5 上不同，
-/// 这里照 JS 写，免得哪天出现负值时两边差 1。
+/// JS `Math.round`: `floor(x + 0.5)`. Differs from Rust's `round` (away from zero) only on negative .5;
+/// written the JS way so the two sides do not differ by 1 if a negative value ever shows up.
 fn js_round(n: f64) -> f64 {
     (n + 0.5).floor()
 }
@@ -44,7 +44,7 @@ fn clamp255(n: f64) -> u8 {
     js_round(n).clamp(0.0, 255.0) as u8
 }
 
-/// `#rrggbb` → (r,g,b)；格式不对时得 (0,0,0)，和 TS 一样
+/// `#rrggbb` → (r,g,b); a malformed value gives (0,0,0), same as TS
 pub fn hex_to_rgb(hex: &str) -> (u8, u8, u8) {
     let h = hex.strip_prefix('#').unwrap_or(hex);
     if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -58,7 +58,7 @@ fn rgb_hex(r: f64, g: f64, b: f64) -> String {
     format!("#{:02x}{:02x}{:02x}", clamp255(r), clamp255(g), clamp255(b))
 }
 
-/// a → b 线性插值，t=0 得 a，t=1 得 b
+/// Linear interpolation a → b; t=0 gives a, t=1 gives b
 pub fn mix(a: &str, b: &str, t: f64) -> String {
     let (ar, ag, ab) = hex_to_rgb(a);
     let (br, bg, bb) = hex_to_rgb(b);
@@ -66,7 +66,7 @@ pub fn mix(a: &str, b: &str, t: f64) -> String {
     rgb_hex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t)
 }
 
-/// amount > 0 加白，< 0 加黑
+/// amount > 0 adds white, < 0 adds black
 pub fn lighten(hex: &str, amount: f64) -> String {
     let (r, g, b) = hex_to_rgb(hex);
     rgb_hex(r as f64 + 255.0 * amount, g as f64 + 255.0 * amount, b as f64 + 255.0 * amount)
@@ -82,7 +82,7 @@ pub fn divider(bg: &str) -> String {
     rgb_hex(r as f64 * k, g as f64 * k, b as f64 * k)
 }
 
-/// WCAG 相对亮度
+/// WCAG relative luminance
 pub fn rel_lum(hex: &str) -> f64 {
     let (r, g, b) = hex_to_rgb(hex);
     let lin = |c: u8| {
@@ -97,12 +97,12 @@ pub fn contrast(a: &str, b: &str) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// 按 bg 相对亮度 > 0.35 判为浅色
+/// Light if the bg relative luminance is > 0.35
 pub fn is_light(hex: &str) -> bool {
     rel_lum(hex) > 0.35
 }
 
-/// 把 color 往远离 bg 的方向推，直到对比度达标；保证徽章/状态文字在任何主题下都可读
+/// Push color away from bg until the contrast is met; keeps badge / status text readable in every theme
 pub fn readable(color: &str, bg: &str, min: f64) -> String {
     if contrast(color, bg) >= min {
         return color.to_string();
@@ -118,7 +118,7 @@ pub fn readable(color: &str, bg: &str, min: f64) -> String {
     if toward_dark { "#000000".into() } else { "#ffffff".into() }
 }
 
-/// 反过来：色块本身是背景，把它往 base 收，直到 fg 在它上面还读得清
+/// The reverse: the color block is itself a background; pull it toward base until fg is still readable on it
 pub fn readable_on(color: &str, fg: &str, base: &str, min: f64) -> String {
     let mut c = color.to_string();
     let mut i = 0;
@@ -129,9 +129,9 @@ pub fn readable_on(color: &str, fg: &str, base: &str, min: f64) -> String {
     c
 }
 
-// ---------- 推导 ----------
+// ---------- Derivation ----------
 
-/// 和 `theme.ts` 的 `deriveVars` 逐行对应，注释里的「为什么」见 TS 原文。
+/// Line by line with `deriveVars` in `theme.ts`; for the "why" behind each step see the TS original.
 pub fn derive_vars(src: &ThemeSource) -> BTreeMap<String, String> {
     let bg = src.bg.as_str();
     let fg = src.fg.as_str();
@@ -140,15 +140,15 @@ pub fn derive_vars(src: &ThemeSource) -> BTreeMap<String, String> {
     v.insert("--bg".into(), bg.into());
     v.insert("--fg".into(), fg.into());
     for (i, n) in ANSI_NAMES.iter().enumerate() {
-        // TS: `src.ansi[i] || fg` —— 空串也按缺失处理
+        // TS: `src.ansi[i] || fg`, so an empty string also counts as missing
         let c = src.ansi.get(i).filter(|s| !s.is_empty()).map(|s| s.as_str()).unwrap_or(fg);
         v.insert(format!("--ansi-{n}"), c.into());
     }
     let ansi = |v: &BTreeMap<String, String>, n: &str| v[&format!("--ansi-{n}")].clone();
 
-    // 深色底：bg 加白往上叠层级；浅色底：bg 加黑
+    // Dark background: add white to bg to stack layers; light background: add black
     let tint = |amt: f64| lighten(bg, if light { -amt } else { amt });
-    // 浅色底上 bright 系普遍过亮，优先取普通色；深色底反之
+    // On light backgrounds the bright colors are usually too bright, so prefer the normal ones; the opposite on dark
     let pick = |v: &BTreeMap<String, String>, base: &str, bright: &str| {
         if light { ansi(v, base) } else { ansi(v, bright) }
     };
@@ -203,13 +203,13 @@ pub fn derive_vars(src: &ThemeSource) -> BTreeMap<String, String> {
     v
 }
 
-/// "需要你去看一眼"的专用色（#278），不进 `derive_vars` 的表——那张表要和 TS 版逐项对齐（见文件头注释），
-/// 加一个 TS 没有的键会把每套主题的变量个数、内容都对不上。
+/// The dedicated "needs your attention" color (#278), kept out of the `derive_vars` map: that map must match the TS version item by item (see the file header),
+/// and adding a key TS does not have would make every theme's variable count and contents mismatch.
 ///
-/// 为什么不能直接用 `--warning`：`--warning` 是纯黄色按 `readable()` 推到和 bg 对比度达标，深色底会推亮，
-/// 但浅色底会一路推暗——纯黄本来对比度就低，推到达标时已经滑到橄榄棕，不再像个「警示色」。`--danger`
-/// 本身够醒目，但那是出错专用，等待状态借用会和出错混在一起。这里改用红和黄对半混出的橙，同样过
-/// `readable()`，橙色推暗时还是橙，不会滑向棕，也不会撞上出错的红。
+/// Why not just use `--warning`: `--warning` is pure yellow pushed by `readable()` until its contrast with bg is met; on dark backgrounds it gets lighter,
+/// but on light backgrounds it keeps getting darker. Pure yellow starts with low contrast, so by the time it passes it has slid into olive brown and no longer looks like a warning color. `--danger`
+/// is eye-catching enough, but it is reserved for errors, and borrowing it for a waiting state would mix the two up. Instead this uses an orange mixed half and half from red and yellow, also run through
+/// `readable()`; orange stays orange when darkened, does not slide toward brown, and does not clash with the error red.
 pub fn attention(vars: &BTreeMap<String, String>, bg: &str, light: bool) -> String {
     let ansi = |n: &str| vars[&format!("--ansi-{n}")].clone();
     let pick = |base: &str, bright: &str| if light { ansi(base) } else { ansi(bright) };
@@ -217,7 +217,7 @@ pub fn attention(vars: &BTreeMap<String, String>, bg: &str, light: bool) -> Stri
     readable(&orange, bg, 4.0)
 }
 
-/// `#rrggbb` / `rgba(r,g,b,a)` → (r,g,b,a)，各分量 0–1。认不出来返回 None。
+/// `#rrggbb` / `rgba(r,g,b,a)` → (r,g,b,a), each component 0–1. Returns None if unrecognized.
 pub fn parse_color(s: &str) -> Option<[f32; 4]> {
     let s = s.trim();
     if let Some(h) = s.strip_prefix('#') {
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn attention_keeps_contrast_against_every_background() {
-        // 和别的语义色一样走 4.0 的门槛（#278），不然在某些主题下会和 bg 糊在一起
+        // Same 4.0 threshold as the other semantic colors (#278), otherwise it blurs into bg in some themes
         for src in legacy_themes() {
             let vars = derive_vars(&src);
             let bg = src.bg.as_str();
@@ -270,8 +270,8 @@ mod tests {
 
     #[test]
     fn attention_is_not_the_muddy_warning_on_a_light_background() {
-        // #278 的根因：纯黄按 readable() 在浅色底一路推暗，变成橄榄棕，不再像警示色；
-        // attention 换成红黄对半混的橙再 readable()，推暗也还是橙，和原来的 --warning 不该撞车
+        // Root cause of #278: readable() keeps darkening pure yellow on light backgrounds until it turns olive brown and no longer looks like a warning;
+        // attention uses a half red, half yellow orange before readable(), stays orange when darkened, and must not coincide with the old --warning
         let src = theme("vscode-light");
         let vars = derive_vars(&src);
         let warning = &vars["--warning"];
@@ -281,8 +281,8 @@ mod tests {
 
     #[test]
     fn attention_sits_between_red_and_yellow_so_it_wont_be_mistaken_for_an_error() {
-        // 橙色的特征：红绿蓝三个通道里，绿介于红和蓝之间，且明显比红弱——纯红（danger）绿通道接近 0，
-        // 纯黄（旧 warning）绿通道接近红。两套主题（深色/浅色）各挑一个代表性输入
+        // What makes it orange: of the R, G, B channels, green sits between red and blue and is clearly weaker than red. Pure red (danger) has green near 0,
+        // pure yellow (the old warning) has green near red. One representative input from each of two themes (dark / light)
         for id in ["vscode-dark", "vscode-light"] {
             let src = theme(id);
             let vars = derive_vars(&src);
@@ -296,7 +296,7 @@ mod tests {
         }
     }
 
-    /// TS 版（`src/theme.ts` 的 `deriveVars`）对当时 25 套内置主题（现存于 `legacy_fixture.rs`）+ 2 个边界输入的推导结果
+    /// Results of the TS version (`deriveVars` in `src/theme.ts`) for the 25 built-in themes of that time (now kept in `legacy_fixture.rs`) + 2 edge inputs
     const FIXTURE: &str = include_str!("../../tests/fixtures/theme-derived.json");
 
     fn fixture() -> BTreeMap<String, BTreeMap<String, String>> {

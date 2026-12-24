@@ -1,9 +1,9 @@
-//! ⌘K 命令面板的纯逻辑（照 `src/CommandPalette.tsx` + App.tsx 的 `paletteItems`）：
-//! 生成条目、筛选、分组排序、每组上限、扁平索引、命中高亮切分、搜索历史、筛选持久化。
+//! Pure logic for the ⌘K command palette (following `src/CommandPalette.tsx` + `paletteItems` in App.tsx):
+//! building items, filtering, group ordering, per-group caps, flat index, match highlight ranges, search history, filter persistence.
 //!
-//! 为什么单独测：面板上看到的「这条为什么出现 / 为什么排在这 / 为什么这一组是空的」全由这里决定，
-//! 错了在界面上是「搜得到但没高亮」「置顶的沉到下面」「上次的筛选忘了清、打开一片空白」——
-//! 肉眼回归不了，TS 版也没有测试钉住。
+//! Why it is tested separately: "why does this row appear / why is it here / why is this group empty" in the palette is all decided here;
+//! when wrong the UI shows "found but not highlighted", "pinned rows sink to the bottom", "last time's filter was not cleared and it opens blank".
+//! None of this can be regression-checked by eye, and the TS version had no tests pinning it down.
 
 use crate::ts;
 use std::ops::Range;
@@ -13,11 +13,11 @@ use serde_json::{json, Value};
 
 use crate::sidebar::groups::session_title;
 
-// ---------- 状态 ----------
+// ---------- Status ----------
 
-/// 状态的唯一一套叫法（`sessionStatus.ts` 的 STATUS_LABEL，#187：侧栏和 ⌘K 同一套词）
+/// The single set of status names (STATUS_LABEL in `sessionStatus.ts`, #187: the sidebar and ⌘K use the same words)
 
-/// 条目上的状态（决定状态点颜色、药丸）
+/// Status on an item (decides the status dot color and the pill)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemStatus {
     Waiting,
@@ -27,7 +27,7 @@ pub enum ItemStatus {
     Archived,
 }
 
-/// 状态筛选的六档（持久化成 TS 版的字符串）
+/// The six status filter options (persisted as the TS version's strings)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusKey {
     WaitingApproval,
@@ -39,7 +39,7 @@ pub enum StatusKey {
 }
 
 impl StatusKey {
-    /// 筛选面板里的顺序
+    /// Order in the filter panel
     pub const ALL: [StatusKey; 6] =
         [StatusKey::WaitingApproval, StatusKey::WaitingUser, StatusKey::Busy, StatusKey::Idle, StatusKey::Stopped, StatusKey::Archived];
 
@@ -69,7 +69,7 @@ impl StatusKey {
         }
     }
 
-    /// 筛选行前面的定宽字形（`palette-filter-glyph`）
+    /// Fixed-width glyph in front of a filter row (`palette-filter-glyph`)
     pub fn glyph(self) -> &'static str {
         match self {
             StatusKey::WaitingApproval => "⚠",
@@ -82,12 +82,12 @@ impl StatusKey {
     }
 }
 
-/// 状态药丸只留「需要人动手」的 waiting + 归档（`showsStatusPill`）
+/// Status pills are kept only for waiting ("needs a human") + archived (`showsStatusPill`)
 pub fn shows_status_pill(s: ItemStatus) -> bool {
     matches!(s, ItemStatus::Waiting | ItemStatus::Archived)
 }
 
-// ---------- 排序 / 时间 ----------
+// ---------- Sort / time ----------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SortKey {
@@ -150,17 +150,17 @@ impl TimeFilter {
     }
 }
 
-// ---------- 筛选（持久化 `makit-palette-filter`）----------
+// ---------- Filter (persisted as `makit-palette-filter`) ----------
 
-/// `{type, project, time, status[], pinnedOnly}`，形状和 TS 版一致（首启从 localStorage 原样导入）
+/// `{type, project, time, status[], pinnedOnly}`, same shape as the TS version (imported as is from localStorage on first launch)
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaletteFilter {
-    /// 顶部 type 标签（目前只有 Session 一种，标签行不显示）
+    /// The type tab at the top (currently only Session, so the tab row is not shown)
     pub type_: String,
-    /// 项目根目录；空 = 全部
+    /// Project root directory; empty = all
     pub project: String,
     pub time: TimeFilter,
-    /// 空 = 全部
+    /// empty = all
     pub status: Vec<StatusKey>,
     pub pinned_only: bool,
 }
@@ -172,7 +172,7 @@ impl Default for PaletteFilter {
 }
 
 impl PaletteFilter {
-    /// 宽松解析：缺字段 / 认不出的值用默认，不因为一个坏字段丢掉整份
+    /// Lenient parse: missing fields / unrecognized values use defaults; one bad field does not discard the whole thing
     pub fn from_json(v: Option<&Value>) -> Self {
         let mut f = Self::default();
         let Some(o) = v.and_then(|v| v.as_object()) else { return f };
@@ -204,12 +204,12 @@ impl PaletteFilter {
         })
     }
 
-    /// 筛选按钮上的小圆点、空状态里的「点这里清除」都看这个（type 标签不算）
+    /// The dot on the filter button and the "click here to clear" in the empty state both use this (the type tab does not count)
     pub fn has_filters(&self) -> bool {
         !self.project.is_empty() || self.time != TimeFilter::All || !self.status.is_empty() || self.pinned_only
     }
 
-    /// 清除全部筛选：**不重置 type**（那是顶部标签的状态，和侧栏这几项不是一组）
+    /// Clear all filters: **does not reset type** (that is the top tab's state, not part of this side panel group)
     pub fn clear(&mut self) {
         self.project.clear();
         self.time = TimeFilter::All;
@@ -226,21 +226,21 @@ impl PaletteFilter {
     }
 }
 
-// ---------- 条目 ----------
+// ---------- Items ----------
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaletteItem {
-    /// `s:<session_id>:<组名>`
+    /// `s:<session_id>:<group name>`
     pub id: String,
     pub session_id: String,
     pub title: String,
-    /// `项目 · short_id · @branch`
+    /// `project · short_id · @branch`
     pub subtitle: String,
-    /// humanize 时间
+    /// humanized time
     pub hint: String,
     pub group: String,
     pub item_type: String,
-    /// git_root‖cwd（项目筛选用）
+    /// git_root‖cwd (for the project filter)
     pub project_root: String,
     pub status: ItemStatus,
     pub status_label: String,
@@ -288,25 +288,25 @@ pub fn content_match_item(session: &SessionMeta, hit: &makit_core::search::Hit) 
     }
 }
 
-/// `sortSessions`：置顶永远最前，再按排序键；稳定排序
+/// `sortSessions`: pinned always first, then by sort key; stable sort
 pub fn sort_sessions<'a>(mut list: Vec<&'a SessionMeta>, key: SortKey, pinned: &[String]) -> Vec<&'a SessionMeta> {
     let is_pinned = |m: &SessionMeta| pinned.iter().any(|p| *p == m.session_id);
     list.sort_by(|a, b| {
         is_pinned(b).cmp(&is_pinned(a)).then_with(|| match key {
             SortKey::Recent => b.mtime.cmp(&a.mtime),
             SortKey::Count => b.user_msg_count.cmp(&a.user_msg_count),
-            // TS 用 localeCompare；这里按码点比。中文标题的相对顺序可能和 WebView 版不同（不影响分组和置顶）
+            // TS uses localeCompare; this compares by code point. The relative order of CJK titles may differ from the WebView version (grouping and pinning are unaffected)
             SortKey::FirstMsg => a.first_user_msg.cmp(&b.first_user_msg),
         })
     });
     list
 }
 
-/// 已停止 / 已归档两组最多各 30 条
+/// The stopped / archived groups hold at most 30 items each
 pub const GROUP_CAP: usize = 30;
 
-/// App.tsx `paletteItems`：分组顺序 等待回答 → 等待审批 → 进行中 → 空闲 → 已停止（≤30）→ 已归档（≤30）。
-/// 组名同时是折叠状态的持久化键。
+/// App.tsx `paletteItems`: group order 等待回答 (waiting for answer) → 等待审批 (waiting for approval) → 进行中 (busy) → 空闲 (idle) → 已停止 (stopped, ≤30) → 已归档 (archived, ≤30).
+/// The group name is also the persistence key for the collapsed state.
 pub fn build_items(sessions: &[SessionMeta], pinned: &[String], sort: SortKey) -> Vec<PaletteItem> {
     // #308: "waiting" + "input needed" is Claude Code sitting at its prompt, not a real dialog — settle it
     // before classifying, same rule the write gate and the sidebar use, so it doesn't group as "needs you" here either
@@ -389,7 +389,7 @@ pub fn build_items(sessions: &[SessionMeta], pinned: &[String], sort: SortKey) -
     items
 }
 
-/// 筛选面板的项目下拉：各会话的 git_root‖cwd 去重，最近活跃的在前
+/// Project dropdown in the filter panel: each session's git_root‖cwd, deduplicated, most recently active first
 pub fn project_roots(sessions: &[SessionMeta]) -> Vec<String> {
     let mut latest: Vec<(String, i64)> = Vec::new();
     for s in sessions {
@@ -406,14 +406,14 @@ pub fn project_roots(sessions: &[SessionMeta]) -> Vec<String> {
     latest.into_iter().map(|(r, _)| r).collect()
 }
 
-/// 下拉里显示的项目名（路径最后一段）
+/// Project name shown in the dropdown (last path segment)
 pub fn project_label(root: &str) -> &str {
     root.trim_end_matches('/').rsplit('/').next().unwrap_or(root)
 }
 
-// ---------- 搜索 / 筛选 / 分组 ----------
+// ---------- Search / filter / grouping ----------
 
-/// 大小写折叠（逐字符，一对一，保证下标不变 —— 高亮切分和过滤必须用同一条规则）
+/// Case folding (per character, one to one, so indices stay the same; highlight ranges and filtering must use the same rule)
 fn fold(c: char) -> char {
     let mut l = c.to_lowercase();
     match (l.next(), l.next()) {
@@ -422,7 +422,7 @@ fn fold(c: char) -> char {
     }
 }
 
-/// 大小写不敏感的 includes
+/// Case-insensitive includes
 pub fn contains_ci(hay: &str, needle: &str) -> bool {
     let n: Vec<char> = needle.chars().map(fold).collect();
     if n.is_empty() {
@@ -432,7 +432,7 @@ pub fn contains_ci(hay: &str, needle: &str) -> bool {
     h.windows(n.len()).any(|w| w == n.as_slice())
 }
 
-/// 命中的子串（字节区间，不重叠，从左到右）。needle 为空或没命中返回空
+/// Matched substrings (byte ranges, non-overlapping, left to right). Empty if needle is empty or nothing matches
 pub fn highlight_ranges(text: &str, needle: &str) -> Vec<Range<usize>> {
     let n: Vec<char> = needle.chars().map(fold).collect();
     if n.is_empty() {
@@ -454,7 +454,7 @@ pub fn highlight_ranges(text: &str, needle: &str) -> Vec<Range<usize>> {
     out
 }
 
-/// 应用全部筛选 + 搜索（`filtered`）。`now` 是秒级时间戳
+/// Apply all filters + search (`filtered`). `now` is a timestamp in seconds
 pub fn filter_items<'a>(items: &'a [PaletteItem], f: &PaletteFilter, query: &str, now: i64) -> Vec<&'a PaletteItem> {
     let q = query.trim();
     let window = match f.time {
@@ -489,7 +489,7 @@ pub fn filter_items<'a>(items: &'a [PaletteItem], f: &PaletteFilter, query: &str
                 return false;
             }
             if let Some(w) = window {
-                // TS：`it.mtime && !timeFilter(it.mtime)` —— mtime 为 0 的不参与时间筛选
+                // TS: `it.mtime && !timeFilter(it.mtime)`, so items with mtime 0 are not time-filtered
                 if it.mtime != 0 && now - it.mtime >= w {
                     return false;
                 }
@@ -510,7 +510,7 @@ pub struct Group<'a> {
     pub items: Vec<&'a PaletteItem>,
 }
 
-/// 按组名分组（组的顺序 = 第一次出现的顺序），组内：置顶优先，再按排序键
+/// Group by group name (group order = order of first appearance); within a group: pinned first, then by sort key
 pub fn group_items<'a>(filtered: Vec<&'a PaletteItem>, sort: SortKey) -> Vec<Group<'a>> {
     let mut groups: Vec<Group<'a>> = Vec::new();
     for it in filtered {
@@ -531,12 +531,12 @@ pub fn group_items<'a>(filtered: Vec<&'a PaletteItem>, sort: SortKey) -> Vec<Gro
     groups
 }
 
-/// 没有搜索词时每组最多显示 10 条，有搜索词时全部显示
+/// Without a search query each group shows at most 10 items; with one, all are shown
 pub fn max_per_group(query: &str) -> usize {
     if query.trim().is_empty() { 10 } else { 999 }
 }
 
-/// 键盘上下选择用的扁平序列：去掉折叠组，每组截到上限
+/// Flat sequence for keyboard up / down selection: collapsed groups removed, each group cut to its cap
 pub fn visible_flat<'a>(groups: &[Group<'a>], collapsed: &[String], query: &str) -> Vec<&'a PaletteItem> {
     let cap = max_per_group(query);
     groups
@@ -546,7 +546,7 @@ pub fn visible_flat<'a>(groups: &[Group<'a>], collapsed: &[String], query: &str)
         .collect()
 }
 
-/// ↑↓：不循环，夹在 [0, len-1]
+/// ↑↓: no wrap-around, clamped to [0, len-1]
 pub fn step_index(cur: usize, len: usize, delta: i32) -> usize {
     if len == 0 {
         return 0;
@@ -554,11 +554,11 @@ pub fn step_index(cur: usize, len: usize, delta: i32) -> usize {
     (cur as i64 + delta as i64).clamp(0, len as i64 - 1) as usize
 }
 
-// ---------- 搜索历史（`makit-palette-history`）----------
+// ---------- Search history (`makit-palette-history`) ----------
 
 pub const MAX_HISTORY: usize = 8;
 
-/// 执行某一项时存一次：去重提到最前，最多 8 条；空白不存
+/// Saved once when an item is run: deduplicated and moved to the front, at most 8 entries; blank queries are not saved
 pub fn push_history(history: &[String], q: &str) -> Vec<String> {
     if q.trim().is_empty() {
         return history.to_vec();
@@ -604,7 +604,7 @@ mod tests {
             with("stop", |m| m.running = false),
             with("arch", |m| {
                 m.archived = true;
-                m.running = true; // 归档的即使在跑也只进「已归档」
+                m.running = true; // archived goes only into 「已归档」 (archived) even if running
             }),
             with("idle", |m| {
                 m.running = true;
@@ -642,8 +642,8 @@ mod tests {
 
     #[test]
     fn content_match_item_survives_the_query_filter_via_its_snippet() {
-        // 标题里完全没有查询词，但因为片段（subtitle）里有，filter_items 原有的 hay 拼接逻辑应该照样放行，
-        // 不用给内容匹配单开一条筛选路径
+        // The title has no query term at all, but the snippet (subtitle) does, so filter_items' existing hay concatenation should still let it through,
+        // without a separate filter path for content matches
         let s = with("found", |m| {
             m.display_name = "无关标题".into();
             m.first_user_msg = String::new();
@@ -672,8 +672,8 @@ mod tests {
 
     #[test]
     fn build_items_settles_input_needed_to_idle() {
-        // #308：claude 每轮结束都写 waiting_for = "input needed"，不是真的权限框 / 提问框，
-        // ⌘K 面板要和侧栏、写入把关用同一条规则，不能单独漏了还显示成「等待」
+        // #308: claude writes waiting_for = "input needed" at the end of every turn; it is not a real permission / question dialog,
+        // so the ⌘K palette must use the same rule as the sidebar and the write gate, and must not be the one place still showing 「等待」 (waiting)
         let s = vec![with("x", |m| {
             m.running = true;
             m.status = "waiting".into();
@@ -724,9 +724,9 @@ mod tests {
         assert_eq!(stopped[0].mtime, 39, "最近的在前");
         assert_eq!(stopped[29].mtime, 10, "最旧的 10 条被截掉");
         assert_eq!(items.iter().filter(|i| i.group == "已归档").count(), 30);
-        // 按消息数排时截的是消息最少的
+        // When sorted by message count, the ones cut are those with the fewest messages
         let mut c: Vec<SessionMeta> = (0..31).map(|i| with(&format!("c{i:02}"), |m| m.user_msg_count = i)).collect();
-        c[0].mtime = 99999; // 最近但消息最少
+        c[0].mtime = 99999; // most recent but fewest messages
         let items = build_items(&c, &[], SortKey::Count);
         assert!(!items.iter().any(|i| i.session_id.starts_with("c00")), "count 排序截掉的是消息最少的，不看时间");
     }
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn filter_by_status_project_pinned_time_and_query() {
         let mut s = sample();
-        s[0].mtime = 1000 - 2 * 86400; // stop：两天前
+        s[0].mtime = 1000 - 2 * 86400; // stop: two days ago
         s[2].git_root = "/r/other".into(); // idle
         let items = build_items(&s, &["busy-0000-0000".into()], SortKey::Recent);
         let now = 1000;
@@ -789,7 +789,7 @@ mod tests {
         let f = PaletteFilter { type_: "Other".into(), ..Default::default() };
         assert!(filter_items(&items, &f, "", now).is_empty(), "type 标签不是全部时按 type 过滤");
 
-        // 搜索：title + subtitle + group + type，大小写不敏感，前后空白忽略
+        // Search: title + subtitle + group + type, case-insensitive, leading / trailing whitespace ignored
         let all = PaletteFilter::default();
         assert_eq!(ids(filter_items(&items, &all, "  IDLE ", now)), ["idle"], "命中 subtitle 里的 short_id");
         assert_eq!(ids(filter_items(&items, &all, "等待审批", now)), ["appr"], "命中组名");
@@ -871,7 +871,7 @@ mod tests {
         assert!(contains_ci("Hello 世界", "hello 世"));
         assert!(!contains_ci("abc", "abd"));
         assert!(contains_ci("abc", ""), "空搜索词算命中");
-        // 每个高亮命中都必须能被搜索找到（反之亦然）
+        // Every highlighted match must also be found by search (and vice versa)
         for (t, q) in [("ÄBC", "äb"), ("SessionX", "sionx"), ("İx", "x")] {
             assert_eq!(contains_ci(t, q), !highlight_ranges(t, q).is_empty(), "{t} / {q}");
         }

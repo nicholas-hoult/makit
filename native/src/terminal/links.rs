@@ -1,24 +1,24 @@
-//! 终端里的链接识别（#214）：本地路径、网址、OSC 8 超链接，以及双击选词。照 TS 版 `src/terminalLinks.ts` 移植。
+//! Link detection in the terminal (#214): local paths, URLs, OSC 8 hyperlinks, and double-click word selection. Ported from the TS `src/terminalLinks.ts`.
 //!
-//! 为什么单独测（测试向量照搬 `scripts/test-terminal-links.ts`）：
-//! - 网址以前根本不识别，还会被路径正则切走一截（`github.com/a/b` 当成相对路径），点了打不开；
-//! - OSC 8 链接要把 `file://` 解成本地路径，还得拒绝 `javascript:` 这类协议 —— 错了就是安全问题；
-//! - 链接位置要按「终端格子」算，而一个汉字占两格，前面有中文时下划线整体往左偏；
-//! - 双击中文要按词选，这得在「终端格子」和「字符串」之间来回换算，宽字符算错就选歪。
-//! 这些在界面上都得盯着终端才看得出来。
+//! Why it is tested separately (test vectors copied from `scripts/test-terminal-links.ts`):
+//! - URLs used to be not recognized at all, and the path regex cut off part of them (`github.com/a/b` taken as a relative path), so clicking did nothing;
+//! - OSC 8 links must decode `file://` into a local path and reject schemes like `javascript:`; getting this wrong is a security issue;
+//! - link positions must be computed in terminal cells, and a CJK character takes two cells, so with CJK text before it the underline shifts left;
+//! - double-clicking CJK text selects by word, which converts back and forth between terminal cells and string indices; a wrong wide-character count selects the wrong span.
+//! In the UI all of these only show up by staring at the terminal.
 //!
-//! 和 TS 版的两处口径差别（语言差异，行为不变）：
-//! - 字符串下标用 **char 下标**（TS 是 UTF-16 单位）：emoji 在 TS 里占两个下标，这里占一个；
-//! - `RowLink` 的行列从 0 起（TS 沿用 xterm 链接 API 的「从 1 起、end 含」），end 仍然含。
-//! - JS 的 `\w` `\d` `\b` 是 ASCII 口径，Rust regex 默认 Unicode，所以正则里一律写成显式的 ASCII 集合。
+//! Two convention differences from the TS version (language differences, same behavior):
+//! - string indices are **char indices** (TS uses UTF-16 units): an emoji takes two indices in TS and one here;
+//! - `RowLink` rows and columns start at 0 (TS keeps the xterm link API's "1-based, end inclusive"); end is still inclusive.
+//! - JS `\w` `\d` `\b` are ASCII-only while Rust regex defaults to Unicode, so the regexes always spell out explicit ASCII sets.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// 双击选词的分隔符，照 对标终端 的 `selection-word-chars` 默认值（对标产品 的内核，#214）。
-/// 双击 `foo.ts:12` 只选 `foo.ts`；`/` 和 `.` 故意不算，双击路径能整体选中。
+/// Separators for double-click word selection, following the reference terminal's default `selection-word-chars` (the reference product's core, #214).
+/// Double-clicking `foo.ts:12` selects only `foo.ts`; `/` and `.` are deliberately excluded so double-clicking a path selects all of it.
 pub const WORD_SEPARATORS: &str = " \t'\"│`|:;,()[]{}<>$";
 
 /// Path characters (the JS version's `[\w一-龥.\-]`), plus the full-width brackets 【】（）《》 that show up in file
@@ -27,12 +27,12 @@ pub const WORD_SEPARATORS: &str = " \t'\"│`|:;,()[]{}<>$";
 const W: &str = r"[A-Za-z0-9_\x{4e00}-\x{9fa5}\x{3010}\x{3011}\x{ff08}\x{ff09}\x{300a}\x{300b}.\-]";
 const LC: &str = r"(?::[0-9]+(?::[0-9]+)?)?";
 
-/// 匹配本地路径（支持中文文件名 + 目录）：
-/// 1. 含扩展名的文件：foo.md、Lens智能选币器_TRD.md、src/bar.ts:12:34
-/// 2. 绝对路径或 ~ 路径（含目录）：/Users/foo、~/Pictures
-/// 3. 显式相对路径：./foo、../bar
-/// 4. ls -F 风格目录（后缀 /）：Pictures/ —— JS 版用前瞻 `(?=\s|$)`，Rust regex 没有前瞻，
-///    改成把那个空白一起吃进来、匹配后再去掉（`trim_lookahead`）
+/// Matches local paths (CJK file names + directories supported):
+/// 1. Files with an extension: foo.md, 设计稿_TRD.md, src/bar.ts:12:34
+/// 2. Absolute or ~ paths (including directories): /Users/me, ~/Pictures
+/// 3. Explicit relative paths: ./foo, ../bar
+/// 4. ls -F style directories (trailing /): Pictures/. The JS version uses the lookahead `(?=\s|$)`; Rust regex has no lookahead,
+///    so the whitespace is consumed with the match and removed afterwards (`trim_lookahead`)
 static PATH_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     let wc = r"[A-Za-z0-9_\x{4e00}-\x{9fa5}\x{3010}\x{3011}\x{ff08}\x{ff09}\x{300a}\x{300b}.\-/]";
     Regex::new(&format!(
@@ -40,16 +40,16 @@ static PATH_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
-/// 路径以前是从 token 中间开始匹配的：`private/docs/issue` 被切成 `/docs/issue`，还当成绝对路径
+/// Paths used to be matched starting mid-token: `private/docs/issue` was cut to `/docs/issue` and even taken as an absolute path
 static MID_TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_\x{4e00}-\x{9fa5}.\-/~]$").unwrap());
-/// 候选 token：按空白和常见包裹符号切
+/// Candidate tokens: split on whitespace and common wrapping symbols
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[^\s'"`()\[\]{}<>,;|]+"#).unwrap());
-/// 相对路径（至少一个斜杠），段里允许中文
+/// Relative path (at least one slash); segments may contain CJK
 static REL_WITH_SLASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"^{W}+(?:/{W}+)+/?$")).unwrap());
-/// 裸名字：只收 ASCII、至少一个字母（排除 42、&&），中文词太常见，不收
+/// Bare names: ASCII only, at least one letter (excludes 42, &&); CJK words are too common, so they are not accepted
 static BARE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.\-]*[A-Za-z][A-Za-z0-9_.\-]*$").unwrap());
-/// 网址：到空白、引号、尖括号、中文（含全角标点）为止。中文紧挨着网址是常态（「打开https://…看看」）。
-/// `\b` 必须是 ASCII 口径：Unicode 口径下「开h」之间不算词边界，紧挨中文的网址就认不出来了
+/// URL: up to whitespace, quotes, angle brackets, or CJK (including full-width punctuation). CJK text right next to a URL is common (「打开https://…看看」).
+/// `\b` must be ASCII-only: with Unicode semantics there is no word boundary between 「开h」, so URLs adjacent to CJK would not be recognized
 static URL_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?-u:\b)https?://[^\s<>"'`\x{3000}-\x{9fff}\x{ff00}-\x{ffef}]+"#).unwrap());
 static URL_HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^https?://.").unwrap());
@@ -65,26 +65,26 @@ pub enum LinkKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundLink {
     pub kind: LinkKind,
-    /// char 下标，`end` 不含
+    /// char indices, `end` exclusive
     pub start: usize,
     pub end: usize,
     pub text: String,
-    /// 只是候选、要查磁盘才算数（#214）：不带斜杠结尾的相对目录（`src/components`）、裸名字（`ls` 输出里的 `docs`）。
-    /// 这些写法和普通单词、`and/or` 长得一样，字面上分不出来，存在才算链接。
+    /// Only a candidate that counts once checked on disk (#214): relative directories without a trailing slash (`src/components`), bare names (`docs` in `ls` output).
+    /// These look the same as ordinary words or `and/or` and cannot be told apart textually; they are links only if they exist.
     pub verify: bool,
 }
 
-/// 排除明显的伪路径（版本号、slash 命令、纯数字等）
+/// Excludes obvious fake paths (version numbers, slash commands, pure numbers, etc.)
 pub fn is_likely_path(text: &str) -> bool {
-    // 全数字+点（版本号 1.14.1 / IP 地址）
+    // All digits + dots (version 1.14.1 / IP address)
     if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return false;
     }
-    // 长度太短（<3 字符）
+    // Too short (<3 characters)
     if text.chars().count() < 3 {
         return false;
     }
-    // /xxx 形式但 xxx 没有任何斜杠也没有扩展名（slash 命令如 /reload-plugins）
+    // /xxx form where xxx has no slash and no extension (slash commands like /reload-plugins)
     if let Some(rest) = text.strip_prefix('/') {
         if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
             return false;
@@ -93,7 +93,7 @@ pub fn is_likely_path(text: &str) -> bool {
     true
 }
 
-/// 解析路径文本：剥离行号 / 列号 → (路径, 行, 列)
+/// Parse path text: strip line / column numbers → (path, line, column)
 pub fn parse_path_text(text: &str) -> (String, Option<u32>, Option<u32>) {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.+?)(?::([0-9]+)(?::([0-9]+))?)?$").unwrap());
     match RE.captures(text) {
@@ -106,7 +106,7 @@ pub fn parse_path_text(text: &str) -> (String, Option<u32>, Option<u32>) {
     }
 }
 
-/// 把相对路径按 cwd 解析成绝对路径。`~` 原样留着，交给 core 的 paths_exist / open_path 展开
+/// Resolve a relative path against cwd into an absolute path. `~` is left as is for core's paths_exist / open_path to expand
 pub fn resolve_path(text: &str, cwd: &str) -> String {
     if text.starts_with('/') || text.starts_with("~/") || text == "~" {
         return text.to_string();
@@ -142,7 +142,7 @@ pub fn resolve_with_bases(text: &str, bases: &[&str], mut exists: impl FnMut(&st
     first.unwrap_or_else(|| resolve_path(text, ""))
 }
 
-/// 去掉网址尾巴上的句读和不配对的右括号：「(见 https://x.com/a).」里的 `).` 不属于网址，维基那种配对的括号要留
+/// Strip trailing punctuation and unpaired closing brackets from a URL: the `).` in 「(见 https://x.com/a).」 is not part of the URL, while Wikipedia-style paired brackets stay
 fn trim_url(u: &str) -> &str {
     let mut s = u;
     while let Some(last) = s.chars().last() {
@@ -187,10 +187,10 @@ fn trim_unpaired_closers(s: &str) -> &str {
     s
 }
 
-/// 在一行文字里找网址和本地路径，返回 char 下标（`end` 不含）。
-/// 网址优先：和网址重叠的路径匹配丢掉 —— 以前没有网址识别，`github.com/a/b` 会被当成相对路径，点了打不开。
+/// Find URLs and local paths in a line of text, returning char indices (`end` exclusive).
+/// URLs take priority: path matches overlapping a URL are dropped. Without URL detection, `github.com/a/b` used to be taken as a relative path and clicking did nothing.
 pub fn find_links(text: &str) -> Vec<FoundLink> {
-    // 字节下标 → char 下标
+    // byte index → char index
     let mut char_at: Vec<usize> = vec![0; text.len() + 1];
     let mut ci = 0;
     for (bi, ch) in text.char_indices() {
@@ -216,14 +216,14 @@ pub fn find_links(text: &str) -> Vec<FoundLink> {
     }
     let overlaps = |out: &[FoundLink], s: usize, e: usize| out.iter().any(|l| s < l.end && e > l.start);
 
-    // 确定的路径：带扩展名、绝对 / ~ / ./ 开头、结尾带斜杠的目录
+    // Definite paths: with an extension, starting with absolute / ~ / ./, or directories with a trailing slash
     for m in PATH_REGEX.find_iter(text) {
         let raw = trim_unpaired_closers(m.as_str().trim_end_matches(|c: char| c.is_whitespace()));
         let (bs, be) = (m.start(), m.start() + raw.len());
         if !is_likely_path(raw) {
             continue;
         }
-        // 从 token 中间开始的不算
+        // Matches starting mid-token do not count
         if let Some(prev) = text[..bs].chars().last() {
             if MID_TOKEN.is_match(prev.encode_utf8(&mut [0u8; 4])) {
                 continue;
@@ -236,7 +236,7 @@ pub fn find_links(text: &str) -> Vec<FoundLink> {
         out.push(FoundLink { kind: LinkKind::Path, start: s, end: e, text: raw.to_string(), verify: false });
     }
 
-    // 候选：相对目录、裸名字，要查磁盘
+    // Candidates: relative directories, bare names; need a disk check
     for t in TOKEN.find_iter(text) {
         let raw = t.as_str().trim_end_matches(['.', ':']);
         if raw.chars().count() < 2 || raw.chars().all(|c| c.is_ascii_digit() || "/.:-".contains(c)) {
@@ -261,8 +261,8 @@ pub enum Osc8Target {
     File(String),
 }
 
-/// OSC 8 超链接（程序主动嵌在输出里的链接）指向哪。只放行 http / https 和 `file://`，
-/// 其余（`javascript:` 之类）一律不认 —— 这是程序输出里带来的地址，不能什么都拿去打开。
+/// Where an OSC 8 hyperlink (a link a program embeds in its output) points. Only http / https and `file://` are allowed;
+/// everything else (`javascript:` and the like) is rejected, since the address comes from program output and must not be opened blindly.
 pub fn osc8_target(uri: &str) -> Option<Osc8Target> {
     let u = url::Url::parse(uri).ok()?;
     match u.scheme() {
@@ -275,7 +275,7 @@ pub fn osc8_target(uri: &str) -> Option<Osc8Target> {
     }
 }
 
-/// 终端一行里的一个格子：宽字符（汉字、emoji）占两格，第二格 `width == 0`、没有字
+/// One cell in a terminal row: wide characters (CJK, emoji) take two cells, the second has `width == 0` and no character
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub chars: String,
@@ -288,8 +288,8 @@ impl Cell {
     }
 }
 
-/// 把一行格子拼成字符串，同时给出「字符串第 i 个 char 在第几格」。
-/// 以前链接位置直接拿字符串下标当列号，一个汉字占两格，于是前面有中文时下划线整体往左偏。
+/// Join a row of cells into a string, also giving "which cell the i-th char of the string is in".
+/// Link positions used to take the string index as the column; a CJK character takes two cells, so with CJK text before it the underline shifted left.
 pub fn cells_to_text(cells: &[Cell]) -> (String, Vec<usize>) {
     let mut text = String::new();
     let mut col_of = Vec::new();
@@ -347,15 +347,15 @@ pub fn blank_indent(cells: &mut [Cell], n: usize) {
     }
 }
 
-/// 分词器：输入一段文字，返回 (起始 char 下标, 词) 列表。真实现见 `segment.rs`（macOS 系统分词）
+/// Segmenter: takes text and returns a list of (start char index, word). The real implementation is in `segment.rs` (macOS system segmentation)
 pub type Segmenter<'a> = &'a dyn Fn(&str) -> Vec<(usize, String)>;
 
-/// 双击中文时按词选（#214）：点到的是中日韩文字，就用分词器找出它所在的词，返回要选中的 (起始格, 格数)；
-/// 点到别的返回 None，交回按分隔符的默认规则。分词器注入进来，测试里用固定切法。
+/// Word selection when double-clicking CJK text (#214): if the clicked cell is CJK, use the segmenter to find its word and return (start cell, cell count) to select;
+/// for anything else return None and fall back to the default separator rule. The segmenter is injected; tests use a fixed segmentation.
 pub fn cjk_word_range(cells: &[Cell], col: usize, segment: Segmenter) -> Option<(usize, usize)> {
     let mut base = col;
     if base > 0 && cells.get(base).map(|c| c.width == 0).unwrap_or(false) {
-        base -= 1; // 点在宽字符的右半格
+        base -= 1; // clicked the right half of a wide character
     }
     let cell = cells.get(base)?;
     if !CJK.is_match(&cell.chars) {
@@ -370,7 +370,7 @@ pub fn cjk_word_range(cells: &[Cell], col: usize, segment: Segmenter) -> Option<
     Some((start_col, last_col + w - start_col))
 }
 
-/// 一行终端的格子，`y` 是缓冲区里的行号
+/// The cells of one terminal row; `y` is the row number in the buffer
 #[derive(Clone, Debug)]
 pub struct Row {
     pub y: i32,
@@ -382,16 +382,16 @@ pub struct RowLink {
     pub kind: LinkKind,
     pub text: String,
     pub verify: bool,
-    /// (列, 行)，从 0 起；end 含
+    /// (column, row), 0-based; end inclusive
     pub start: (usize, i32),
     pub end: (usize, i32),
-    /// 在拼接后的格子序列里从第几格开始、占几格（给双击选中用）
+    /// Start cell and cell count in the joined cell sequence (used for double-click selection)
     pub start_cell: usize,
     pub cells: usize,
 }
 
-/// 在「一整行逻辑行」（被折成几行显示的那一行，按顺序传进来）里找链接，位置按格子换算回行、列。
-/// 以前逐行识别，折到下一行的网址被当成两段，哪段都不认（用户 2026-09-25 反馈）。
+/// Find links in one whole logical line (a line displayed wrapped over several rows, passed in order), converting positions via cells back to rows and columns.
+/// Detection used to be per row, so a URL wrapped onto the next row was split in two and neither part was recognized (user feedback 2026-09-25).
 pub fn row_links(rows: &[Row]) -> Vec<RowLink> {
     let mut cells: Vec<Cell> = Vec::new();
     let mut pos: Vec<(usize, i32)> = Vec::new();
@@ -423,9 +423,9 @@ pub fn row_links(rows: &[Row]) -> Vec<RowLink> {
         .collect()
 }
 
-/// 双击落在链接（网址或路径）上时，选中整个链接，跨几行都行（用户 2026-09-25 反馈：折行的网址双击选不中）。
-/// `col`、`row` 是被点的格子（row 是缓冲区行号）；返回 (起始列, 起始行, 格数)。
-/// 不在链接上返回 None，交回别的规则（中文按词、其余按分隔符）。
+/// When a double-click lands on a link (URL or path), select the whole link, across any number of rows (user feedback 2026-09-25: double-clicking a wrapped URL did not select it).
+/// `col`, `row` are the clicked cell (row is the buffer row number); returns (start column, start row, cell count).
+/// Returns None when not on a link, falling back to the other rules (CJK by word, the rest by separators).
 pub fn link_selection_at(rows: &[Row], col: usize, row: i32) -> Option<(usize, i32, usize)> {
     let mut offset = 0;
     let mut hit: Option<usize> = None;
@@ -441,11 +441,11 @@ pub fn link_selection_at(rows: &[Row], col: usize, row: i32) -> Option<(usize, i
         offset += r.cells.len();
     }
     let hit = hit?;
-    // 只认确定的链接：候选（裸名字、相对目录）不查磁盘分不出是不是路径，双击它们交给按分隔符选
-    // —— `/` 不算分隔符，`src/components` 照样整个选中
+    // Only definite links count: candidates (bare names, relative directories) cannot be told to be paths without a disk check, so double-clicking them uses separator selection
+    // (`/` is not a separator, so `src/components` is still selected as a whole)
     let link = row_links(rows).into_iter().find(|l| !l.verify && hit >= l.start_cell && hit < l.start_cell + l.cells)?;
-    // 路径选到文件名为止，不带末尾的 `:行号:列号`：双击是为了拿到能用的路径，`foo.ts:12` 贴进 cd / open 都不认。
-    // 行列号都是 ASCII，一个字符占一格，直接按字符数扣
+    // A path is selected up to the file name, without the trailing `:line:col`: double-clicking is for getting a usable path, and `foo.ts:12` pasted into cd / open does not work.
+    // Line and column numbers are ASCII, one cell per character, so subtract by character count
     let suffix = match link.kind {
         LinkKind::Path => LINE_COL_SUFFIX.find(&link.text).map(|m| m.as_str().len()).unwrap_or(0),
         LinkKind::Url => 0,
@@ -453,8 +453,8 @@ pub fn link_selection_at(rows: &[Row], col: usize, row: i32) -> Option<(usize, i
     Some((link.start.0, link.start.1, link.cells - suffix))
 }
 
-/// 候选路径存在与否的缓存：悬停一行就要查一批，5 秒内不重复扫盘；目录刚建 / 刚删的，最多晚 5 秒反映出来。
-/// 超过 2000 条整个清空（同 TS 版 terminalLinkInstall.ts）。时间由调用方传（毫秒），测试里好造
+/// Cache of whether candidate paths exist: hovering a row checks a batch, so the disk is not rescanned within 5 seconds; a directory just created / deleted shows up at most 5 seconds late.
+/// Cleared entirely past 2000 entries (same as the TS terminalLinkInstall.ts). The caller passes the time (milliseconds), which keeps tests easy
 #[derive(Default)]
 pub struct ExistCache {
     map: HashMap<String, (bool, f64)>,
@@ -464,7 +464,7 @@ pub const EXIST_TTL_MS: f64 = 5000.0;
 pub const EXIST_CACHE_MAX: usize = 2000;
 
 impl ExistCache {
-    /// 返回这批路径里哪些存在。`check` 是真查磁盘（一次最多 200 个，见 core `paths_exist`）
+    /// Returns which of these paths exist. `check` is the real disk check (at most 200 at a time, see core `paths_exist`)
     pub fn existing(&mut self, paths: &[String], now_ms: f64, check: impl FnOnce(Vec<String>) -> Vec<bool>) -> Vec<bool> {
         if self.map.len() > EXIST_CACHE_MAX {
             self.map.clear();
@@ -490,7 +490,7 @@ impl ExistCache {
 mod tests {
     use super::*;
 
-    /// 只列**确定**的链接；要查磁盘的候选（verify）不是链接，由后面「目录」那组用 cand() 单独测
+    /// Lists only **definite** links; candidates needing a disk check (verify) are not links and are tested separately with cand() in the "directory" group below
     fn texts(s: &str) -> Vec<String> {
         find_links(s)
             .into_iter()
@@ -557,7 +557,7 @@ mod tests {
     fn c(s: &str, w: u8) -> Cell {
         Cell::new(s, w)
     }
-    /// 一个汉字占两格（第二格是宽度 0 的占位）
+    /// A CJK character takes two cells (the second is a width-0 placeholder)
     fn zh(s: &str) -> Vec<Cell> {
         s.chars()
             .flat_map(|ch| {
@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn cells_and_text() {
         assert_eq!(cells_to_text(&zh("打开 a")), ("打开 a".to_string(), vec![0, 2, 4, 5]));
-        // TS 版这里是 [0, 0, 2]（emoji 占两个 UTF-16 单位）；Rust 按 char 算是一个下标
+        // In the TS version this is [0, 0, 2] (an emoji takes two UTF-16 units); in Rust it is one char index
         assert_eq!(cells_to_text(&[c("😀", 2), c("", 0), c("a", 1)]), ("😀a".to_string(), vec![0, 2]));
     }
 
@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn cjk_double_click() {
         let line = zh("打开滚动条拖不动 x");
-        // 「滚动条」从第 4 格开始（打开占 0~3），共 3 个字 = 6 格；点「动」（第 6 格）
+        // 「滚动条」 starts at cell 4 (「打开」 takes 0~3), 3 characters = 6 cells; click 「动」 (cell 6)
         assert_eq!(cjk_word_range(&line, 6, &fake_seg), Some((4, 6)), "点中文词里任意一格，选中整个词");
         assert_eq!(cjk_word_range(&line, 7, &fake_seg), Some((4, 6)), "点在汉字的右半格（占位格）也一样");
         assert_eq!(cjk_word_range(&line, 17, &fake_seg), None, "点英文不管，交给默认规则");
@@ -625,13 +625,13 @@ mod tests {
 
     #[test]
     fn wrapped_url_is_one_link() {
-        // 终端 10 列宽；「see https://a.io/abcdef x」折成三行
+        // Terminal 10 columns wide; "see https://a.io/abcdef x" wraps into three rows
         let wrapped = vec![row(5, "see https:"), row(6, "//a.io/abc"), row(7, "def x")];
         let links = row_links(&wrapped);
         let urls: Vec<&RowLink> = links.iter().filter(|l| !l.verify).collect();
         assert_eq!(urls.len(), 1);
         assert_eq!(urls[0].text, "https://a.io/abcdef", "折行的网址认成一整个");
-        // 起点在第 5 行第 4 格，终点在第 7 行第 2 格（0 起；TS 版 1 起是 (5,6)~(3,8)）
+        // Starts at row 5 cell 4, ends at row 7 cell 2 (0-based; 1-based in the TS version: (5,6)~(3,8))
         assert_eq!((urls[0].start, urls[0].end), ((4, 5), (2, 7)));
         assert_eq!(link_selection_at(&wrapped, 3, 6), Some((4, 5, 19)), "双击第二行那截");
         assert_eq!(link_selection_at(&wrapped, 6, 5), Some((4, 5, 19)), "双击第一行那截（https: 的冒号以前是分隔符，只能选一半）");

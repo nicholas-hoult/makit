@@ -1,29 +1,29 @@
-//! 最低对比度（#150，对齐清单不变量 25）：按**每个格子的实际背景**把前景色调到至少 4.5:1，dim 文字只要求一半。
+//! Minimum contrast (#150, alignment checklist invariant 25): adjust the foreground against **each cell's actual background** to at least 4.5:1; dim text only needs half.
 //!
-//! 照抄 xterm 6.1 `src/common/Color.ts` 的 `ensureContrastRatio`（DOM / WebGL 渲染器共用）：
-//! 前景比背景暗就每步降 10% 亮度，否则每步升 10%；撞到纯黑 / 纯白还不够就反方向再试，取对比度高的那个。
-//! 为什么不在主题里静态兜底：上游浅色配色里 ANSI 槽位不可见是常态（gruvbox-light 的 black 就等于 bg，1.00:1），
-//! 而 SGR dim、256 色立方体、程序自己写的真彩色都不过主题色板 —— 只能按格子算。
+//! Copied from `ensureContrastRatio` in xterm 6.1 `src/common/Color.ts` (shared by the DOM / WebGL renderers):
+//! if the foreground is darker than the background, lower luminance 10% per step, otherwise raise it 10% per step; if it hits pure black / white and still falls short, try the other direction and take whichever has higher contrast.
+//! Why not fix it statically in the theme: invisible ANSI slots are normal in upstream light schemes (gruvbox-light's black equals bg, 1.00:1),
+//! and SGR dim, the 256-color cube and truecolor written by programs never go through the theme palette, so it can only be computed per cell.
 //!
-//! 为什么单独测：算法有「撞墙反向、取更好的那个」这种分支，错了在界面上是浅色主题里某些字「有点淡」，
-//! 说不出哪里不对。期望值由 xterm 原算法（逐字抄成 JS 跑出来）给出。
+//! Why it is tested separately: the algorithm has branches like "hit the wall, reverse, take the better one"; when wrong, some text in a light theme looks "a bit faint"
+//! with no obvious cause. Expected values come from xterm's original algorithm (copied verbatim to JS and run).
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
-/// 正文 WCAG AA。要整体调只改这一个数，不要去改 25 套配色
+/// WCAG AA for body text. To tune globally change only this number, not the 25 color schemes
 pub const MIN_CONTRAST: f64 = 4.5;
-/// dim（SGR 2）文字：xterm 的 DIM_OPACITY
+/// dim (SGR 2) text: xterm's DIM_OPACITY
 pub const DIM_OPACITY: f64 = 0.5;
 
 pub fn relative_luminance(rgb: u32) -> f64 {
     luminance3((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff)
 }
 
-/// sRGB 通道值(0..=255) → 线性亮度
+/// sRGB channel value (0..=255) → linear luminance
 ///
-/// 查表而不是每次 `powf(2.4)`：每个格子每帧要算 6 次，实测（release，终端持续输出）这一项加上紧挨着的数学库调用
-/// 占了非等待 CPU 的 ~25%。表是同一条公式一次算出来的，逐位一致（测试逐值比对）
+/// A lookup table instead of `powf(2.4)` each time: it runs 6 times per cell per frame, and measured (release, terminal under continuous output) this plus the adjacent math library calls
+/// took ~25% of non-idle CPU. The table is computed once from the same formula and is bit-identical (the test compares every value)
 fn srgb_to_linear(c: u32) -> f64 {
     static LUT: OnceLock<[f64; 256]> = OnceLock::new();
     let lut = LUT.get_or_init(|| {
@@ -45,7 +45,7 @@ fn split(c: u32) -> (u32, u32, u32) {
     ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff)
 }
 
-/// 每步降 10% 亮度直到够了或到纯黑（xterm `reduceLuminance`）
+/// Lower luminance 10% per step until it is enough or reaches pure black (xterm `reduceLuminance`)
 fn reduce_luminance(bg: u32, fg: u32, ratio: f64) -> u32 {
     let bl = relative_luminance(bg);
     let (mut r, mut g, mut b) = split(fg);
@@ -58,7 +58,7 @@ fn reduce_luminance(bg: u32, fg: u32, ratio: f64) -> u32 {
     (r << 16) | (g << 8) | b
 }
 
-/// 每步升 10% 亮度直到够了或到纯白（xterm `increaseLuminance`）
+/// Raise luminance 10% per step until it is enough or reaches pure white (xterm `increaseLuminance`)
 fn increase_luminance(bg: u32, fg: u32, ratio: f64) -> u32 {
     let bl = relative_luminance(bg);
     let (mut r, mut g, mut b) = split(fg);
@@ -75,7 +75,7 @@ pub fn contrast_ratio(l1: f64, l2: f64) -> f64 {
     if l1 < l2 { (l2 + 0.05) / (l1 + 0.05) } else { (l1 + 0.05) / (l2 + 0.05) }
 }
 
-/// 已经够了返回 None，否则返回调整后的前景色（0xRRGGBB）
+/// Returns None if contrast is already enough, otherwise the adjusted foreground (0xRRGGBB)
 pub fn ensure_contrast_ratio(bg: u32, fg: u32, ratio: f64) -> Option<u32> {
     let bl = relative_luminance(bg);
     let fl = relative_luminance(fg);
@@ -94,10 +94,10 @@ pub fn ensure_contrast_ratio(bg: u32, fg: u32, ratio: f64) -> Option<u32> {
     Some(if ar > br { a } else { b })
 }
 
-/// 方框 / 块元素 / Powerline 字形当背景色用，不做对比度调整（xterm `treatGlyphAsBackgroundColor`）
+/// Box-drawing / block element / Powerline glyphs act as background color and get no contrast adjustment (xterm `treatGlyphAsBackgroundColor`)
 pub fn glyph_is_background(c: char) -> bool {
     let u = c as u32;
-    // Powerline（xterm isPowerlineGlyph）+ 方框 / 块元素（isBoxOrBlockGlyph）
+    // Powerline (xterm isPowerlineGlyph) + box-drawing / block elements (isBoxOrBlockGlyph)
     (0xe0a0..=0xe0d6).contains(&u) || (0x2500..=0x259f).contains(&u)
 }
 
@@ -106,13 +106,13 @@ fn cell_fg_reference(bg: u32, fg: u32, dim: bool, c: char) -> u32 {
     cell_fg_uncached(bg, fg, dim, c)
 }
 
-/// 一个格子最终画出来的前景色：先按背景保证对比度（dim 只要求一半），dim 再按 50% 透明混进背景
+/// The foreground a cell is finally drawn with: first ensure contrast against the background (dim needs only half), then blend dim into the background at 50% opacity
 ///
-/// 带缓存：终端里 (背景, 前景) 的组合就那么几十种，几乎每个格子都命中。直接映射的小缓存，键 = 背景 | 前景 | 两个标志位
+/// Cached: a terminal has only a few dozen (background, foreground) combinations, so nearly every cell hits. A small direct-mapped cache, key = background | foreground | two flag bits
 pub fn cell_fg(bg: u32, fg: u32, dim: bool, c: char) -> u32 {
     const SLOTS: usize = 1024;
     thread_local! {
-        // (键, 结果)；键 0 留给「空槽」，真键都带一个恒为 1 的最高位
+        // (key, result); key 0 is reserved for an "empty slot", real keys all carry a top bit that is always 1
         static CACHE: RefCell<[(u64, u32); SLOTS]> = const { RefCell::new([(0, 0); SLOTS]) };
     }
     let key = (1u64 << 63) | ((bg as u64 & 0xff_ffff) << 26) | ((fg as u64 & 0xff_ffff) << 2) | ((dim as u64) << 1) | glyph_is_background(c) as u64;
@@ -137,7 +137,7 @@ fn cell_fg_uncached(bg: u32, fg: u32, dim: bool, c: char) -> u32 {
     if !dim {
         return adjusted;
     }
-    // dim 按 50% 透明混进背景（xterm rgba.blend：bg + round((fg - bg) × a)，JS 的 round）
+    // dim blends into the background at 50% opacity (xterm rgba.blend: bg + round((fg - bg) × a), JS round)
     let (fr, fg_, fb) = split(adjusted);
     let (br, bgg, bb) = split(bg);
     let mix = |f: u32, b: u32| (b as f64 + ((f as f64 - b as f64) * DIM_OPACITY + 0.5).floor()) as u32;
@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn xterm_vectors() {
-        // 期望值来自 xterm Color.ts 原算法
+        // Expected values come from xterm's original Color.ts algorithm
         assert_eq!(ensure_contrast_ratio(0xfbf1c7, 0xfbf1c7, 4.5), Some(0x696553), "gruvbox-light 的 black = bg（1.00:1）");
         assert_eq!(ensure_contrast_ratio(0x1e1e1e, 0x444444, 4.5), Some(0x868686), "暗底上的暗灰提亮");
         assert_eq!(ensure_contrast_ratio(0xffffff, 0xcccccc, 4.5), Some(0x767676), "白底上的浅灰压暗");
@@ -168,17 +168,17 @@ mod tests {
 
     #[test]
     fn cell_color() {
-        // 不 dim：同 ensure
+        // Not dim: same as ensure
         assert_eq!(cell_fg(0xffffff, 0xcccccc, false, 'a'), 0x767676);
-        // dim：先按 2.25 调成 a4a4a4，再 50% 混进白底 → (a4+ff)/2 四舍五入
+        // dim: first adjusted to a4a4a4 at 2.25, then blended 50% into the white background → (a4+ff)/2 rounded
         assert_eq!(cell_fg(0xffffff, 0xcccccc, true, 'a'), 0xd2d2d2);
-        // 方框字形不调（它们是当背景块画的）
+        // Box-drawing glyphs are not adjusted (they are drawn as background blocks)
         assert_eq!(cell_fg(0xfbf1c7, 0xfbf1c7, false, '█'), 0xfbf1c7);
         assert!(glyph_is_background('─') && glyph_is_background('\u{e0b0}') && !glyph_is_background('a'));
     }
 
-    /// 为什么要测：为了不再每个格子每帧算 6 次 powf，加了查表和缓存；错了在界面上是颜色悄悄变了（浅色主题里某些字变淡），
-    /// 所以新旧实现必须逐位一致。参考实现 `cell_fg_reference` 是优化前的原样（只在测试里用）
+    /// Why test: a lookup table and cache were added to stop computing powf 6 times per cell per frame; if wrong, colors silently change in the UI (some text fades in light themes),
+    /// so the old and new implementations must be bit-identical. The reference `cell_fg_reference` is the pre-optimization code as is (test-only)
     #[test]
     fn srgb_lookup_table_matches_the_formula_for_every_byte() {
         for c in 0..=255u32 {
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn cached_cell_colors_equal_the_reference_over_a_sweep() {
-        // 背景 / 前景各取一批有代表性的颜色（纯色、灰阶、主题色、真彩色），四种 dim × 字形组合，各查两遍（第二遍走缓存）
+        // A batch of representative backgrounds / foregrounds (pure colors, grays, theme colors, truecolor), four dim × glyph combinations, each looked up twice (the second hits the cache)
         let colors: Vec<u32> = (0..=255u32).step_by(15).flat_map(|v| [v * 0x010101, (v << 16) | 0x2040, 0x1e1e1e ^ (v << 8)]).collect();
         for &bg in colors.iter().step_by(3) {
             for &fg in &colors {
