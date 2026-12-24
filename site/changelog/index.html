@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.43">v0.2.43 — 2026-12-17</a>
     <a href="#v0.2.42">v0.2.42 — 2026-12-17</a>
     <a href="#v0.2.41">v0.2.41 — 2026-12-15</a>
     <a href="#v0.2.40">v0.2.40 — 2026-12-15</a>
@@ -77,7 +78,15 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.42"><h2>v0.2.42 — 2026-12-17</h2>
+    <section id="v0.2.43"><h2>v0.2.43 — 2026-12-17</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.43">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.43</a></p>
+<h3>Fixed</h3>
+<ul class="list"><li>Resuming a stopped session no longer crashes the app. The &quot;Resume&quot; button on a stopped tab, pressing Enter on it, and a terminal&#x27;s &quot;press Enter to resume&quot; all aborted makit with a &quot;cannot update WorkspaceView while it is already being updated&quot; error (0.2.41 and earlier)</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>修复</h3>
+<ul class="list"><li>恢复已停止的会话不再让应用崩溃。停止标签上的「恢复」按钮、在它上面按回车、终端里的「按回车恢复」，之前都会让 makit 直接闪退（报 “cannot update WorkspaceView while it is already being updated”，0.2.41 及更早版本）</li></ul>
+</section>
+<section id="v0.2.42"><h2>v0.2.42 — 2026-12-17</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.42">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.42</a></p>
 <h3>Changed</h3>
 <ul class="list"><li>Opening a session that is already running in another terminal now shows a dialog instead of a 3-second toast: it names the process (PID), the directory and the resume command, and has buttons to copy the PID (for <code>kill</code>) or the command (to find the terminal that runs it) (#1)</li></ul>
