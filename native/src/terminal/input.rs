@@ -1,11 +1,11 @@
-//! 键盘、输入法、鼠标、滚轮（TerminalView 的方法，从 element 的监听里调进来）。
+//! Keyboard, IME, mouse, scroll wheel (TerminalView methods, called from the element's listeners).
 //!
-//! 对齐清单不变量：
-//! - 9 IME：组字（marked text）期间不向 PTY 发任何东西（方向键、回车、退格都交给输入法）；上屏时只发一次最终文本。
-//! - 11 全局快捷键只认 ⌘：⌃ 组合键原样送进 PTY（`keys::key_to_bytes`）；⌘ 组合键不写 PTY，交给快捷键表。
-//! - 12 / 13 滚动条显隐与拖动、触控板 对标终端 算法 + 离散滚轮每格 3 行；只在普通缓冲区、程序没开鼠标上报时滚回看，
-//!   否则把滚轮交给程序（鼠标上报 / 方向键）。
-//! - 14 / 15 / 16 链接：整条逻辑行识别，⌘ 才画下划线、⌘+点击才打开；双击选词（链接整选 → 中文分词 → 对标终端 分隔符）。
+//! Parity-checklist invariants:
+//! - 9 IME: while composing (marked text) nothing goes to the PTY (arrows, Enter, Backspace all go to the IME); commit sends the final text once.
+//! - 11 Global shortcuts only use ⌘: ⌃ combos go to the PTY as is (`keys::key_to_bytes`); ⌘ combos never hit the PTY, they go to the shortcut table.
+//! - 12 / 13 Scrollbar show/hide and drag, trackpad uses the reference terminal's algorithm + discrete wheel 3 lines per notch; scrollback only
+//!   in the normal buffer with mouse reporting off, otherwise the wheel goes to the program (mouse reports / arrow keys).
+//! - 14 / 15 / 16 Links: detected over the whole logical line, underlined only with ⌘, opened only on ⌘+click; double-click selects a word (whole link → CJK segmentation → the reference terminal's separators).
 
 use crate::ts;
 use std::ops::Range;
@@ -25,10 +25,10 @@ use super::links::{self, cjk_word_range, link_selection_at, osc8_target, row_lin
 use super::scrollbar::{self, SCROLLBAR_W};
 use super::{segment, wheel, HoverLink, LinkTarget, Listener, TerminalView};
 
-/// 链接识别沿折行上下各最多摸多少行
+/// How many wrapped lines link detection walks up and down, at most, in each direction
 const MAX_WRAP_ROWS: i32 = 50;
 
-/// 只认 ⌘、不认 ⌃（keys.ts `isCmd`：metaKey && !ctrlKey）
+/// Only ⌘ counts, not ⌃ (keys.ts `isCmd`: metaKey && !ctrlKey)
 pub(crate) fn is_cmd(m: &Modifiers) -> bool {
     m.platform && !m.control
 }
@@ -37,7 +37,7 @@ fn mods_of(m: &Modifiers) -> Mods {
     Mods { ctrl: m.control, alt: m.alt, shift: m.shift, cmd: m.platform }
 }
 
-/// 滚动条几何（相对终端元素左上角）
+/// Scrollbar geometry (relative to the terminal element's top-left corner)
 pub(crate) struct ScrollbarGeom {
     pub x: f32,
     pub track_h: f32,
@@ -51,10 +51,10 @@ impl TerminalView {
         *self.term.lock().mode()
     }
 
-    // ───────────────────────── 键盘 ─────────────────────────
+    // ───────────────────────── Keyboard ─────────────────────────
 
     pub(super) fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        // 组字中：什么都不发，交给输入法（不变量 9）
+        // Composing: send nothing, leave it to the IME (invariant 9)
         if self.marked_text.is_some() {
             return;
         }
@@ -73,12 +73,12 @@ impl TerminalView {
         }
     }
 
-    // ───────────────────────── 鼠标 ─────────────────────────
+    // ───────────────────────── Mouse ─────────────────────────
 
     pub(crate) fn cell_at(&self, local: Point<Pixels>) -> (usize, usize) {
         super::grid::point_to_cell(
             f32::from(local.x),
-            // 活动区模式：画面往上平移了 row_shift 行，点到的是网格里更靠下的行
+            // Active-region mode: the picture is shifted up by row_shift rows, so the click lands on a lower grid row
             f32::from(local.y) + f32::from(self.line_h) * self.row_shift() as f32,
             f32::from(self.cell_w),
             f32::from(self.line_h),
@@ -95,13 +95,13 @@ impl TerminalView {
         if (f32::from(local.x).max(0.0) % w) < w / 2.0 { Side::Left } else { Side::Right }
     }
 
-    /// 视口里的 (列, 行) → alacritty 网格坐标（带上回看偏移）
+    /// Viewport (col, row) → alacritty grid point (including the scrollback offset)
     fn grid_point(&self, col: usize, row: usize) -> AlacPoint {
         let offset = self.term.lock().grid().display_offset() as i32;
         AlacPoint::new(Line(row as i32 - offset), Column(col))
     }
 
-    /// 程序开了鼠标上报，且没按 Shift（按住 Shift 强制本地选择，同 xterm / iTerm2）
+    /// The program turned on mouse reporting and Shift is not held (holding Shift forces local selection, as in xterm / iTerm2)
     pub(super) fn mouse_reporting(&self, m: &Modifiers) -> bool {
         self.mode().intersects(TermMode::MOUSE_MODE) && !m.shift
     }
@@ -113,7 +113,7 @@ impl TerminalView {
         }
     }
 
-    /// 有可滚内容（普通缓冲区、有回滚）时滚动条存在：可命中、可拖（显隐只管透明度）
+    /// The scrollbar exists when there is something to scroll (normal buffer, has scrollback): hittable, draggable (show/hide only affects opacity)
     pub(crate) fn scrollbar_geom(&self, width: f32, height: f32) -> Option<ScrollbarGeom> {
         let term = self.term.lock();
         if term.mode().contains(TermMode::ALT_SCREEN) {
@@ -141,7 +141,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let (x, y) = (f32::from(local.x), f32::from(local.y));
-        // 滚动条：抓滑块拖（#228），点轨道空白处翻页
+        // Scrollbar: grab the thumb to drag (#228), click empty track to page
         if btn == MouseButton::Left {
             if let Some(g) = self.scrollbar_geom(width, height) {
                 if x >= g.x {
@@ -157,7 +157,7 @@ impl TerminalView {
                 }
             }
         }
-        // ⌘+点击打开链接
+        // ⌘+click opens a link
         if btn == MouseButton::Left && is_cmd(m) {
             self.update_hover(local, m);
             if let Some(h) = self.hover.clone() {
@@ -166,7 +166,7 @@ impl TerminalView {
             }
         }
         let (col, row) = self.cell_at(local);
-        // 程序接管了鼠标（claude 全屏界面、vim……）：点击、双击都交给程序
+        // The program owns the mouse (claude full-screen UI, vim...): clicks and double-clicks go to the program
         if self.mouse_reporting(m) {
             let b = match btn {
                 MouseButton::Left => MouseBtn::Left,
@@ -206,7 +206,7 @@ impl TerminalView {
         let (x, y) = (f32::from(local.x), f32::from(local.y));
         self.last_mouse = Some(local);
         let mut dirty = false;
-        // 右边缘 14px：滚动条显形、可直接抓（#206）
+        // Right edge 14px: the scrollbar shows and can be grabbed directly (#206)
         let in_gutter = x >= 0.0 && y >= 0.0 && y <= height && scrollbar::is_in_scrollbar_gutter(x, width);
         if in_gutter != self.gutter_hover {
             self.gutter_hover = in_gutter;
@@ -220,7 +220,7 @@ impl TerminalView {
             self.slider_hover = slider_hover;
             dirty = true;
         }
-        // 拖滑块
+        // Dragging the thumb
         if let (Some(grab), Some(MouseButton::Left)) = (self.slider_drag, pressed) {
             if let Some(g) = self.scrollbar_geom(width, height) {
                 let line = scrollbar::drag_to_line(0.0, g.track_h, g.slider_h, grab, y, g.history);
@@ -235,7 +235,7 @@ impl TerminalView {
             cx.notify();
             return;
         }
-        // ⌘ 悬停链接
+        // ⌘ hover over a link
         let before = self.hover.clone();
         if is_cmd(m) {
             self.update_hover(local, m);
@@ -245,7 +245,7 @@ impl TerminalView {
         if self.hover != before {
             dirty = true;
         }
-        // 鼠标上报：拖动（1002）/ 任意移动（1003）
+        // Mouse reporting: drag (1002) / any motion (1003)
         let (col, row) = self.cell_at(local);
         let mode = self.mode();
         if self.mouse_reporting(m) && Some((col, row)) != self.last_report_cell {
@@ -255,7 +255,7 @@ impl TerminalView {
                 self.last_report_cell = Some((col, row));
                 match self.mouse_btn_down {
                     Some(b) => self.report(b, true, true, col, row, m),
-                    // 没按键的移动：按键码 3 + 32
+                    // Motion with no button pressed: button code 3 + 32
                     None => {
                         let sgr = mode.contains(TermMode::SGR_MOUSE);
                         let code = 35 + 4 * m.shift as u32 + 8 * m.alt as u32 + 16 * m.control as u32;
@@ -273,7 +273,7 @@ impl TerminalView {
                 }
             }
         }
-        // 选区
+        // Selection
         if self.selecting && pressed == Some(MouseButton::Left) {
             let p = self.grid_point(col, row);
             let side = self.side_at(local);
@@ -319,7 +319,7 @@ impl TerminalView {
         }
     }
 
-    // ───────────────────────── 滚轮 ─────────────────────────
+    // ───────────────────────── Scroll wheel ─────────────────────────
 
     pub(crate) fn scroll_wheel(&mut self, ev: &ScrollWheelEvent, local: Point<Pixels>, cx: &mut Context<Self>) {
         let now = self.now_ms();
@@ -332,7 +332,7 @@ impl TerminalView {
                 (n, f32::from(p.y))
             }
             ScrollDelta::Lines(l) => {
-                // 离散滚轮：清掉触控板的余数（同 TS 版）
+                // Discrete wheel: clear the trackpad remainder (same as the TS version)
                 self.precise_pending = 0.0;
                 let (n, rest) = wheel::discrete_lines_to_rows(self.discrete_pending, l.y);
                 self.discrete_pending = rest;
@@ -348,14 +348,14 @@ impl TerminalView {
         }
         let mode = self.mode();
         if self.mouse_reporting(&ev.modifiers) {
-            // 程序自己要鼠标事件：滚轮上报给它
+            // The program wants mouse events itself: report the wheel to it
             let (col, row) = self.cell_at(local);
             let btn = if lines > 0 { MouseBtn::WheelUp } else { MouseBtn::WheelDown };
             for _ in 0..lines.unsigned_abs().min(100) {
                 self.report(btn, true, false, col, row, &ev.modifiers);
             }
         } else if mode.contains(TermMode::ALT_SCREEN) {
-            // 全屏程序（less、vim……）：滚轮翻成上下方向键（xterm 同样的行为）
+            // Full-screen programs (less, vim...): turn the wheel into up/down arrow keys (same as xterm)
             if mode.contains(TermMode::ALTERNATE_SCROLL) {
                 let key = if lines > 0 { "up" } else { "down" };
                 let bytes = key_to_bytes(key, Mods::default(), mode.contains(TermMode::APP_CURSOR)).unwrap_or_default();
@@ -371,11 +371,11 @@ impl TerminalView {
         cx.notify();
     }
 
-    // ───────────────────────── 链接 ─────────────────────────
+    // ───────────────────────── Links ─────────────────────────
 
-    /// 从这一行往上、往下沿折行把整条逻辑行摸出来（各最多 50 行）。
-    /// 折行有两种：终端自己折的（行尾有 WRAPLINE 标记），和程序自己折的（真换行 + 缩进，没有标记，Claude Code 的回复
-    /// 正文就是这样；判定见 `links::hard_wrap_indent`）。后一种把续行开头的缩进抹掉，路径文本才连得上
+    /// Walk up and down along wraps from this row to recover the whole logical line (at most 50 rows each way).
+    /// There are two kinds of wraps: the terminal's own (WRAPLINE flag at line end) and the program's (real newline + indent, no flag; Claude Code's
+    /// reply body looks like this; see `links::hard_wrap_indent`). For the latter the leading indent of continuation rows is stripped so path text joins up
     fn logical_rows(term: &Term<Listener>, line: Line) -> Vec<Row> {
         let top = term.topmost_line();
         let bottom = term.bottommost_line();
@@ -431,7 +431,7 @@ impl TerminalView {
         rows
     }
 
-    /// ⌘ 悬停：OSC 8 优先，其次网址 / 路径（候选路径要查磁盘，缓存 5 秒）
+    /// ⌘ hover: OSC 8 first, then URL / path (candidate paths are checked on disk, cached for 5 seconds)
     fn update_hover(&mut self, local: Point<Pixels>, _m: &Modifiers) {
         let (col, row) = self.cell_at(local);
         let cwd = self.cwd();
@@ -444,7 +444,7 @@ impl TerminalView {
             let r = l + offset;
             (r >= 0 && (r as usize) < rows_n).then_some(r as usize)
         };
-        // OSC 8：同一个超链接 id 的连续格子
+        // OSC 8: consecutive cells with the same hyperlink id
         if let Some(h) = term.grid()[line][Column(col)].hyperlink() {
             let target = match osc8_target(h.uri()) {
                 Some(Osc8Target::Url(u)) => Some(LinkTarget::Url(u)),
@@ -501,7 +501,7 @@ impl TerminalView {
                 LinkTarget::Path(abs)
             }
         };
-        // 链接覆盖的格子 → 视口里的行段（跨折行）
+        // Cells covered by the link → row spans in the viewport (across wraps)
         let cols = self.size.cols as usize;
         let mut segments = Vec::new();
         let start_y = rows[0].y;
@@ -583,9 +583,9 @@ impl TerminalView {
         }
     }
 
-    // ───────────────────────── 双击选词 ─────────────────────────
+    // ───────────────────────── Double-click word selection ─────────────────────────
 
-    /// ① 确定的链接整选（可跨行，路径不带 `:行:列`）→ ② 中日韩文字按系统分词选一个词 → ③ 对标终端 分隔符
+    /// ① A definite link is selected whole (may span rows, path without `:line:col`) → ② CJK text selects one word via system segmentation → ③ the reference terminal's separators
     fn select_word(&mut self, col: usize, row: usize, p: AlacPoint, local: Point<Pixels>) {
         let side = self.side_at(local);
         let mut term = self.term.lock();
@@ -614,7 +614,7 @@ impl TerminalView {
     }
 }
 
-// ── 输入法：中文上屏走这里，拼音组字（marked text）画在光标处 ──
+// ── IME: committed Chinese text comes through here, pinyin composition (marked text) is drawn at the cursor ──
 impl EntityInputHandler for TerminalView {
     fn text_for_range(&mut self, _: Range<usize>, _: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
         None
@@ -633,7 +633,7 @@ impl EntityInputHandler for TerminalView {
         cx.notify();
     }
 
-    /// 上屏：只发这一次最终文本（不变量 9）
+    /// Commit: send the final text this one time only (invariant 9)
     fn replace_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
         self.marked_text = None;
         if !text.is_empty() {
@@ -642,7 +642,7 @@ impl EntityInputHandler for TerminalView {
         cx.notify();
     }
 
-    /// 组字中间态：只画，不发
+    /// Intermediate composition state: draw only, don't send
     fn replace_and_mark_text_in_range(
         &mut self,
         _: Option<Range<usize>>,
@@ -656,7 +656,7 @@ impl EntityInputHandler for TerminalView {
     }
 
     fn bounds_for_range(&mut self, _: Range<usize>, element_bounds: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
-        // 候选框贴着光标
+        // The candidate window sits right at the cursor
         let term = self.term.lock();
         let c = term.grid().cursor.point;
         let offset = term.grid().display_offset() as i32;
@@ -672,10 +672,10 @@ impl EntityInputHandler for TerminalView {
     }
 }
 
-/// 终端右键菜单要不要弹、弹哪几项（同 Tauri App.tsx paneMenuItems 的 terminal 分支）：
-/// 只对选中的文字做事；没选中不弹（弹个空框更糟）。选中内容在右键那一刻取走（菜单一开焦点就离开终端，之后可能被清掉）
+/// Whether the terminal context menu opens and with which items (same as the terminal branch of Tauri App.tsx paneMenuItems):
+/// it only acts on selected text; no selection, no menu (an empty box is worse). The selection is captured at right-click time (focus leaves the terminal once the menu opens and it may be cleared)
 pub fn terminal_menu(selection: Option<&str>) -> Option<(String, String)> {
-    // 空字符串不算选中（xterm 拿不到选区时也是这个值）；纯空白是用户真选的，照样能复制
+    // An empty string is not a selection (xterm returns this when it has no selection); pure whitespace was really selected and can still be copied
     selection.filter(|s| !s.is_empty()).map(|_| (ts!("common.copy"), ts!("terminal.menu.search_selection")))
 }
 

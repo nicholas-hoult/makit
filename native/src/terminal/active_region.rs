@@ -1,17 +1,17 @@
-//! 活动区识别（#231 第 3.0 步）：在 claude（内联模式）的终端画面里，找出「活动区」——输入框、转圈状态、
-//! 权限确认 / 斜杠菜单这一块。混合布局只画这几行，上面的历史由阅读视图从会话文件画（#231 TRD §15）。
+//! Active-region detection (#231 step 3.0): in the terminal picture of claude (inline mode), find the "active region" — the input box,
+//! spinner status, permission prompt / slash menu block. The hybrid layout draws only these rows; history above is drawn by the reader view from the session file (#231 TRD §15).
 //!
-//! 为什么看**画面**而不是解析转义序列：claude 用 Ink 做差分重画（只改变化的格子，每帧光标都停回输入框），
-//! 转义序列里看不出「动态区有几行」；而画出来的界面结构是稳定的——实测 claude 2.1.285：
-//! - 空闲 / 转圈：输入框被两条满宽 `─` 横线夹住，中间一行以 `❯` 开头，下面还有一两行状态（`⏸ manual mode on …`）；
-//!   转圈时横线上方还有一行 `· Musing…` / `✽ Misting… (3s · ↓ 214 tokens)`，完成后是 `✻ Worked for 1s`
-//! - 权限确认：输入框消失，菜单从一条满宽横线下面一直画到底（`❯ 1. Yes` / `2. …` / `3. No`）
-//! - 斜杠菜单：输入框还在，菜单画在**输入框下面**
+//! Why look at the **picture** instead of parsing escape sequences: claude uses Ink for diff redraws (only changed cells, the cursor parks back
+//! in the input box every frame), so the sequences don't tell how many rows the dynamic region has; the drawn layout is stable — measured on claude 2.1.285:
+//! - Idle / spinning: the input box sits between two full-width `─` rules, the middle row starts with `❯`, one or two status rows below (`⏸ manual mode on …`);
+//!   while spinning there is a `· Musing…` / `✽ Misting… (3s · ↓ 214 tokens)` row above the rule, and `✻ Worked for 1s` when done
+//! - Permission prompt: the input box is gone, the menu runs from below a full-width rule to the bottom (`❯ 1. Yes` / `2. …` / `3. No`)
+//! - Slash menu: the input box stays, the menu is drawn **below the input box**
 //!
-//! 样本在 `tests/fixtures/active-region/`（真实 claude 画面，路径 / 会话 id 已脱敏）。
-//! 为什么单独测：识别错了在界面上就是「菜单选项被截掉」「转圈那行在历史和活动区之间闪」「输入框不见了」。
+//! Samples live in `tests/fixtures/active-region/` (real claude screens, paths / session ids scrubbed).
+//! Why test separately: a wrong detection shows in the UI as "menu options cut off", "the spinner row flickers between history and active region", "the input box is gone".
 
-/// 活动区在画面里的行范围：`start..=end`（0 起，含两端）
+/// Row range of the active region in the picture: `start..=end` (0-based, inclusive)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Region {
     pub start: usize,
@@ -24,24 +24,24 @@ impl Region {
     }
 }
 
-/// 满宽横线：至少这么多个连续 `─`（claude 按终端宽度画，窄到 30 列也远超这个数）
+/// Full-width rule: at least this many consecutive `─` (claude draws it to terminal width, far more than this even at 30 columns)
 const RULE_MIN: usize = 20;
 
-/// 在画面（每行一段文字，行尾空白已去掉）里找活动区。认不出 → None，调用方退回纯终端
+/// Finds the active region in the picture (one string per row, trailing whitespace stripped). Not recognized → None, the caller falls back to the plain terminal
 pub fn find(lines: &[&str]) -> Option<Region> {
     if let Some(r) = find_codex(lines) {
         return Some(r);
     }
     let end = lines.iter().rposition(|l| !l.trim().is_empty())?;
     let is_rule = |i: usize| is_rule_line(lines[i]);
-    // 1. 输入框：「横线 / ❯ 行 / 横线」，取最后一组（斜杠菜单画在它下面，也算活动区）
+    // 1. Input box: "rule / ❯ row / rule", take the last such group (the slash menu below it also counts as active region)
     let prompt_top = (1..end).rev().find(|&i| lines[i].trim_start().starts_with('❯') && is_rule(i - 1) && i + 1 <= end && is_rule(i + 1)).map(|i| i - 1);
-    // 2. 没有输入框：权限确认等菜单把输入框换掉了，从最后一条满宽横线开始
+    // 2. No input box: a menu such as the permission prompt replaced it; start from the last full-width rule
     let top = match prompt_top {
         Some(t) => t,
         None => {
             let t = (0..=end).rev().find(|&i| is_rule(i))?;
-            // 横线下面要有像菜单的内容（❯ 选中项或编号选项），否则只是输出里的一条分隔线
+            // Below the rule there must be menu-like content (a ❯ selected item or numbered options), otherwise it's just a separator in the output
             let menu_like = lines[t + 1..=end].iter().any(|l| {
                 let l = l.trim_start();
                 l.starts_with('❯') || l.starts_with("1.") || l.contains("Esc to cancel")
@@ -52,7 +52,7 @@ pub fn find(lines: &[&str]) -> Option<Region> {
             t
         }
     };
-    // 3. 往上带上紧挨着的状态行（转圈 / Worked for），中间最多隔一行空行；不然这行会在历史和活动区之间闪
+    // 3. Extend up to include the adjacent status row (spinner / Worked for), at most one blank row in between; otherwise it flickers between history and active region
     let mut start = top;
     let mut i = top;
     let mut blanks = 0;
@@ -74,15 +74,15 @@ pub fn find(lines: &[&str]) -> Option<Region> {
     Some(Region { start, end })
 }
 
-/// codex 0.40：输入框是 `▌` 开头的行，下面隔一行空行是提示 `⏎ send   ⌃J newline …`；工作中时上面还有
-/// `  Working (1s • Esc to interrupt)`。历史里用户发的消息**也是** `▌` 开头，所以必须以提示行为锚点往上找
+/// codex 0.40: the input box is a row starting with `▌`, one blank row below is the hint `⏎ send   ⌃J newline …`; while working there is also
+/// `  Working (1s • Esc to interrupt)` above. User messages in history **also** start with `▌`, so search upward anchored on the hint row
 fn find_codex(lines: &[&str]) -> Option<Region> {
     let Some(hint) = lines.iter().rposition(|l| l.trim_start().starts_with("⏎ send")) else {
         return find_codex_menu(lines);
     };
     let prompt = (hint.saturating_sub(3)..hint).rev().find(|&i| lines[i].starts_with('▌'))?;
     let mut start = prompt;
-    // 往上带上 Working 状态行（中间最多隔一行空行）
+    // Extend up to include the Working status row (at most one blank row in between)
     for i in (prompt.saturating_sub(2)..prompt).rev() {
         let l = lines[i].trim();
         if l.starts_with("Working (") {
@@ -97,9 +97,9 @@ fn find_codex(lines: &[&str]) -> Option<Region> {
     Some(Region { start, end })
 }
 
-/// codex 审批菜单：输入框和 `⏎ send` 提示都没了，屏底是一组连续的 `▌` 行
+/// codex approval menu: the input box and the `⏎ send` hint are gone, the bottom of the screen is a run of consecutive `▌` rows
 /// （`▌Allow command?` / `▌ Yes   Always   No, provide feedback` / `▌ Approve and run the command`）。
-/// 上面的 `• Proposed Command` 属于历史（codex 把函数调用写进会话文件）
+/// The `• Proposed Command` above belongs to history (codex writes the function call into the session file)
 fn find_codex_menu(lines: &[&str]) -> Option<Region> {
     let end = lines.iter().rposition(|l| !l.trim().is_empty())?;
     if !lines[end].starts_with('▌') {
@@ -109,7 +109,7 @@ fn find_codex_menu(lines: &[&str]) -> Option<Region> {
     while start > 0 && lines[start - 1].starts_with('▌') {
         start -= 1;
     }
-    // 至少两行、而且像选项：只有一行 ▌ 可能只是历史里的用户消息
+    // At least two rows, and option-like: a single ▌ row may just be a user message in history
     let body = &lines[start..=end];
     let looks_like_menu = body.len() >= 2 && body.iter().any(|l| l.contains("Yes") || l.contains("Allow") || l.contains("Approve"));
     looks_like_menu.then_some(Region { start, end })
@@ -120,24 +120,24 @@ fn is_rule_line(l: &str) -> bool {
     t.chars().count() >= RULE_MIN && t.chars().all(|c| c == '─')
 }
 
-/// claude 的状态行：转圈符号开头（· ✢ ✳ ✶ ✻ ✽ ∗ 等，随帧变化），后面是动词 / 「Worked for」
+/// claude's status row: starts with a spinner glyph (· ✢ ✳ ✶ ✻ ✽ ∗ etc., changing per frame), followed by a verb / "Worked for"
 fn is_status_line(l: &str) -> bool {
     let mut cs = l.chars();
     let (Some(first), Some(second)) = (cs.next(), cs.next()) else { return false };
     matches!(first, '·' | '✢' | '✳' | '✶' | '✻' | '✽' | '∗' | '*' | '⏺') && second == ' ' && first != '⏺'
 }
 
-/// 这一帧怎么画：只画活动区那几行，还是整块画终端网格
+/// How to draw this frame: only the active-region rows, or the whole terminal grid
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {
     Region(Region),
     Whole,
 }
 
-/// 认不出多久才整块画（#231 TRD §16：清屏瞬间 / 擦底重画会有零点几秒认不出，立刻切会闪）
+/// How long detection must fail before drawing the whole grid (#231 TRD §16: a clear / bottom-erase redraw is unrecognizable for a fraction of a second, switching at once flickers)
 pub const HOLD_MS: u64 = 500;
 
-/// 保持器：认出了就用新结果；认不出时沿用上一次，连续 `HOLD_MS` 都认不出才整块画
+/// Holder: use the new result when recognized; otherwise keep the last one, and only draw the whole grid after `HOLD_MS` of continuous failure
 #[derive(Clone, Debug, Default)]
 pub struct Tracker {
     last: Option<Region>,
@@ -145,7 +145,7 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// `found` = 这一帧的识别结果；`rows` = 网格当前行数（缩小窗口后上次的结果可能已经越界）
+    /// `found` = this frame's detection result; `rows` = current grid row count (after shrinking the window the last result may be out of range)
     pub fn update(&mut self, found: Option<Region>, rows: usize, now_ms: u64) -> Show {
         if let Some(r) = found {
             self.last = Some(r);
@@ -212,7 +212,7 @@ mod tests {
         let (r, lines) = region("slash-menu");
         let r = r.expect("斜杠菜单");
         let body = lines[r.start..=r.end].join("\n");
-        // claude 在 ❯ 后面用的是不换行空格 U+00A0，不是普通空格
+        // claude puts a no-break space U+00A0 after ❯, not a regular space
         assert!(lines[r.start..=r.end].iter().any(|l| l.starts_with("❯\u{a0}/")), "输入框在里面");
         assert!(body.contains("/loop") && body.contains("/btw"), "菜单全部在活动区");
         assert!(!body.contains("Claude Code v"), "欢迎横幅不在活动区");
@@ -229,14 +229,14 @@ mod tests {
 
     #[test]
     fn the_prompt_uses_a_no_break_space_after_the_chevron() {
-        // 真实样本里的事实：以后要按「❯ 后面跟的内容」判断时别用普通空格去匹配
+        // A fact from real samples: when later matching on "what follows ❯", don't match with a regular space
         let text = fixture("slash-menu");
         assert!(text.contains("❯\u{a0}/"), "claude 2.1.285 的输入框是 ❯ + U+00A0");
         assert!(!text.contains("❯ /"));
     }
 
 
-    // ---- codex 0.40（画面结构和 claude 不同：输入框 `▌` 开头，下面隔一行是 `⏎ send …` 提示）----
+    // ---- codex 0.40 (screen layout differs from claude: input box starts with `▌`, one row below is the `⏎ send …` hint) ----
 
     #[test]
     fn codex_idle_prompt_and_its_hint_line() {
@@ -254,7 +254,7 @@ mod tests {
         let body = lines[r.start..=r.end].join("\n");
         assert!(lines[r.start].contains("Working ("), "带上 Working 状态行：{:?}", lines[r.start]);
         assert!(body.contains("⏎ send"));
-        // 历史里用户发的消息也是 ▌ 开头，不能被当成输入框
+        // User messages in history also start with ▌ and must not be taken for the input box
         assert!(!body.contains("只回复两个字母"), "用户消息属于历史：\n{body}");
     }
 
@@ -291,11 +291,11 @@ mod tests {
 
     #[test]
     fn a_custom_statusline_below_the_prompt_stays_in_the_active_region() {
-        // 用户的真实设置：statusLine = ccstatusline-zh，两行彩色状态画在输入框下面、模式行上面
+        // The user's real setup: statusLine = ccstatusline-zh, two colored status rows drawn below the input box, above the mode row
         let (r, lines) = region("statusline");
         let r = r.expect("带自定义状态栏的空闲画面");
         let body = lines[r.start..=r.end].join("\n");
-        // ccstatusline 在冒号后面用的也不是普通空格，这里只按关键字匹配
+        // ccstatusline also uses a non-regular space after the colon, so match on keywords only
         for want in ["模型", "Opus", "上下文", "会话", "周用量", "manual mode on", "session limit"] {
             assert!(body.contains(want), "少了「{want}」——状态栏由真终端画，必须整块在活动区里：\n{body}");
         }
@@ -312,11 +312,11 @@ mod tests {
 
     #[test]
     fn a_short_dash_run_is_not_a_rule() {
-        // 输出里出现的 `---` 或几个 `─` 不是输入框的横线
+        // A `---` or a few `─` in the output are not the input box rules
         assert_eq!(find(&["表头", "─────", "❯", "─────"]), None);
     }
 
-    // ---- 保持器 ----
+    // ---- Holder ----
 
     fn rg(start: usize, end: usize) -> Region {
         Region { start, end }

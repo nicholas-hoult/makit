@@ -1,11 +1,11 @@
-//! 日志（#254）：写到 `~/.claude/makit/logs/makit.<日期>.log`，按天滚动、留 7 天。
+//! Logging (#254): written to `~/.claude/makit/logs/makit.<date>.log`, rotated daily, kept for 7 days.
 //!
-//! 为什么要有：打包成 .app 后 stderr 没地方看，出问题（hook 装不上、状态文件读不出、PTY 起不来、闪退）时
-//! 用户和我们都没有任何线索。公开发布后用户会把日志贴到 issue 里，所以**写进文件之前一律把家目录换成 `~`**，
-//! 且只记我们自己的事件，不记对话内容和终端输出。
+//! Why: once packaged as a .app, stderr goes nowhere, so when something breaks (hook won't install, state file unreadable, PTY won't start, crash)
+//! neither the user nor we have any clue. After public release users will paste logs into issues, so **the home folder is always replaced with `~` before writing**,
+//! and only our own events are logged, never conversation content or terminal output.
 //!
-//! 结构：纯逻辑（`redact`、`diagnostics`、`format_panic`、`log_dir_in`）都有测试；`init` 装 tracing 订阅者 + panic 钩子。
-//! 库代码一律用 `log::{info,warn,error}!`，tracing-subscriber 的 `tracing-log` 特性把它们接到同一个订阅者上（GPUI 等第三方的 `log` 输出也一并进来）。
+//! Structure: the pure logic (`redact`, `diagnostics`, `format_panic`, `log_dir_in`) is tested; `init` installs the tracing subscriber + panic hook.
+//! Library code always uses `log::{info,warn,error}!`; tracing-subscriber's `tracing-log` feature routes them to the same subscriber (third-party `log` output such as GPUI's comes along too).
 
 use crate::ts;
 use std::fs::{File, OpenOptions};
@@ -15,7 +15,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use chrono::{Local, NaiveDate};
 
-/// 日志目录 `<home>/.claude/makit/logs`（和 perf.log 同一个数据目录，搬家时跟着 #249 走）
+/// Log folder `<home>/.claude/makit/logs` (same data folder as perf.log; moves with it under #249)
 pub fn log_dir_in(home: &Path) -> PathBuf {
     home.join(".claude").join("makit").join("logs")
 }
@@ -24,23 +24,23 @@ pub fn log_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|h| log_dir_in(&h))
 }
 
-/// 把文本里的家目录换成 `~`，其余 `/Users/<名字>` 换成 `/Users/<user>`（别的用户的路径也不该泄露）。
-/// 家目录只在**路径边界**上匹配：`/Users/me` 不能把 `/Users/me2/x` 吃掉一截
+/// Replaces the home folder in text with `~`, and any other `/Users/<name>` with `/Users/<user>` (other users' paths shouldn't leak either).
+/// The home folder only matches on a **path boundary**: `/Users/me` must not eat part of `/Users/me2/x`
 pub fn redact(text: &str, home: &str) -> String {
     use regex::Regex;
     let home = home.trim_end_matches('/');
     let mut out = text.to_string();
     if !home.is_empty() {
-        // 家目录后面必须是路径边界（斜杠 / 结尾 / 不属于文件名的字符），否则 /Users/me 会吃掉 /Users/me2 的前半截
+        // The home folder must be followed by a path boundary (slash / end / a non-filename char), otherwise /Users/me would eat the front of /Users/me2
         let re = Regex::new(&format!(r"{}(/|$|[^A-Za-z0-9._-])", regex::escape(home))).expect("an escaped home folder is always a valid regex");
         out = re.replace_all(&out, "~$1").into_owned();
     }
-    // 剩下的 /Users/<名字> 是别的用户的路径，也不留名字
+    // Any remaining /Users/<name> is another user's path; drop the name too
     let others = Regex::new(r#"/Users/[^/\s"'`:;,)\]]+"#).expect("fixed regex");
     others.replace_all(&out, "/Users/<user>").into_owned()
 }
 
-/// 往 `inner` 写之前先 `redact` 的写入器；tracing 的 fmt 层每条事件整行 `write_all` 一次，所以按行脱敏够用
+/// Writer that runs `redact` before writing to `inner`; tracing's fmt layer does one `write_all` per event line, so per-line redaction is enough
 pub struct RedactWriter<W: Write> {
     pub inner: W,
     pub home: String,
@@ -58,7 +58,7 @@ impl<W: Write> Write for RedactWriter<W> {
     }
 }
 
-/// 套在任意 `MakeWriter` 外面，让每个写入器都带脱敏
+/// Wraps any `MakeWriter` so every writer it makes redacts
 pub struct RedactMakeWriter<M> {
     pub inner: M,
     pub home: String,
@@ -72,16 +72,16 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::Ma
     }
 }
 
-/// 默认过滤：我们自己的事件记 info 以上，GPUI 等第三方只记 warn 以上；`MAKIT_LOG=debug` 之类可以覆盖
+/// Default filter: our own events at info and above, third parties such as GPUI only warn and above; override with e.g. `MAKIT_LOG=debug`
 const DEFAULT_FILTER: &str = "info,gpui=warn";
-/// 保留几天的日志文件
+/// How many days of log files to keep
 const KEEP_DAYS: usize = 7;
 
 fn daily_file_name(date: NaiveDate) -> String {
     format!("makit.{}.log", date.format("%Y-%m-%d"))
 }
 
-/// 要删掉的旧日志：只看 `makit.<日期>.log`，按日期（文件名字典序即日期序）保留最新的 `keep` 个
+/// Old logs to delete: only `makit.<date>.log` files, keeping the newest `keep` by date (filename order is date order)
 fn expired_files(names: &[String], keep: usize) -> Vec<String> {
     let mut logs: Vec<&String> = names.iter().filter(|n| n.starts_with("makit.") && n.ends_with(".log")).collect();
     logs.sort();
@@ -91,8 +91,8 @@ fn expired_files(names: &[String], keep: usize) -> Vec<String> {
 
 type DayFile = Option<(NaiveDate, File)>;
 
-/// 按**本地**日期切文件的写入器：跨过本地午夜就换到新文件，并删掉超出保留天数的旧文件。
-/// 不用 tracing-appender 的 `DAILY`，它按 UTC 切，东八区 0–8 点的日志会落进前一天的文件
+/// Writer that rotates files by **local** date: after local midnight it switches to a new file and deletes files past the retention period.
+/// Not tracing-appender's `DAILY`, which rotates by UTC, so in UTC+8 logs from 0–8 am would land in the previous day's file
 pub struct LocalDailyFiles {
     dir: PathBuf,
     keep: usize,
@@ -158,13 +158,13 @@ fn macos_version() -> String {
         .unwrap_or_else(|| "?".into())
 }
 
-/// 当前系统的一行描述，诊断信息和启动日志共用
+/// One-line description of the current OS, shared by diagnostics and the startup log
 pub fn os_description() -> String {
     format!("{} {}", std::env::consts::OS, macos_version())
 }
 
-/// 装日志：文件（按天滚动、留 7 天、脱敏）+ stderr（开发时照旧能看），`log::` 的输出接过来，panic 写进日志，记一行启动信息。
-/// 日志目录建不出来 / 订阅者已装过都不是致命问题：只是没有文件日志，程序照常跑
+/// Sets up logging: file (daily rotation, 7 days kept, redacted) + stderr (still visible during development), routes `log::` output, logs panics, writes a startup line.
+/// Failing to create the log folder / a subscriber already installed is not fatal: there is just no file log and the app runs as usual
 pub fn init() {
     use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
@@ -202,7 +202,7 @@ pub fn init() {
     );
 }
 
-/// 最新那个日志文件的最后 `n` 行（诊断信息用）；没有日志返回空
+/// The last `n` lines of the newest log file (for diagnostics); empty when there is no log
 pub fn recent_lines(n: usize) -> Vec<String> {
     let Some(dir) = log_dir() else { return vec![] };
     let mut files: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect();
@@ -213,20 +213,20 @@ pub fn recent_lines(n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].to_vec()
 }
 
-/// 「复制诊断信息」要放进剪贴板的整段文字
+/// The full text 「复制诊断信息」 (Copy diagnostics) puts on the clipboard
 pub fn diagnostics_text() -> String {
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
     let dir = log_dir().map(|d| d.display().to_string()).unwrap_or_default();
     diagnostics(env!("CARGO_PKG_VERSION"), &os_description(), std::env::consts::ARCH, &dir, &recent_lines(50), &home)
 }
 
-/// 「复制检查结果」的内容（#283）：环境检查报告，家目录脱敏（和诊断信息同一条规矩）
+/// Content of 「复制检查结果」 (Copy check results) (#283): the environment check report, home folder redacted (same rule as diagnostics)
 pub fn doctor_text(checks: &[makit_core::doctor::Check]) -> String {
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
     redact(&makit_core::doctor::report_text(checks), &home)
 }
 
-/// panic 记成一行日志：消息 + 位置 + 调用栈（调用栈缩进在后面几行，方便人读）
+/// A panic as one log entry: message + location + backtrace (backtrace indented on the following lines for readability)
 pub fn format_panic(message: &str, location: Option<(&str, u32)>, backtrace: &str) -> String {
     let at = match location {
         Some((file, line)) => format!("{file}:{line}"),
@@ -240,14 +240,14 @@ pub fn format_panic(message: &str, location: Option<(&str, u32)>, backtrace: &st
     s
 }
 
-/// 「复制诊断信息」的内容：版本、系统、日志目录，加最近几行日志。不含对话和终端输出
+/// Content of 「复制诊断信息」 (Copy diagnostics): version, OS, log folder, plus the last few log lines. No conversation or terminal output
 pub fn diagnostics(version: &str, os: &str, arch: &str, log_dir: &str, recent: &[String], home: &str) -> String {
     let mut s = ts!("diagnostics.header", version = version, os = os, arch = arch, log_dir = log_dir);
     for l in recent {
         s.push_str(l);
         s.push('\n');
     }
-    // 整体再脱敏一遍：不管上面哪段拼进了路径，输出里都不会有家目录
+    // Redact the whole thing again: whichever part above brought in a path, the output never contains the home folder
     redact(&s, home)
 }
 
@@ -255,8 +255,8 @@ pub fn diagnostics(version: &str, os: &str, arch: &str, log_dir: &str, recent: &
 mod tests {
     use super::*;
 
-    /// 为什么要测：脱敏漏了，用户把日志贴进公开 issue 就带上了系统用户名（`/Users/<名字>`）。
-    /// 边界错了，要么漏（`/Users/me/` 没换），要么误伤（`/Users/me2` 被换成 `~2`）
+    /// Why test this: if redaction misses, a user pasting logs into a public issue leaks their system username (`/Users/<name>`).
+    /// With the wrong boundary it either misses (`/Users/me/` not replaced) or over-matches (`/Users/me2` becomes `~2`)
     #[test]
     fn doctor_report_has_no_home_path() {
         let c = makit_core::doctor::Check {
@@ -325,7 +325,7 @@ mod tests {
         assert!(!s.contains("/Users/me"), "任何地方都不能出现家目录：{s}");
     }
 
-    /// 为什么要测：按 UTC 切日，东八区每天 0–8 点的日志会写进「昨天」的文件
+    /// Why test this: rotating by UTC would put UTC+8 logs from 0–8 am each day into "yesterday's" file
     #[test]
     fn daily_file_name_uses_the_given_local_date() {
         let d = NaiveDate::from_ymd_opt(2026, 10, 4).unwrap();

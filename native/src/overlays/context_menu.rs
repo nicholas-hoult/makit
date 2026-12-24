@@ -1,53 +1,53 @@
-//! 全 app 唯一的右键菜单（照搬 `src/ContextMenu.tsx` + `src/menuPosition.ts`）。
+//! The one context menu for the whole app (ported from `src/ContextMenu.tsx` + `src/menuPosition.ts`).
 //!
-//! 外壳负责每个菜单都要做的四件事：屏幕边界翻转（`clamp_menu_position`）、点外面关闭、
-//! Esc 关闭、统一长相（`.context-menu` 的尺寸）。调用方只给一个「生成菜单项」的闭包 ——
-//! 用法见 `overlays/mod.rs` 文件头。
+//! The shell does the four things every menu needs: flipping at screen edges (`clamp_menu_position`), closing on outside click,
+//! closing on Esc, and a uniform look (`.context-menu` sizes). The caller only supplies a closure that builds the items —
+//! see the header of `overlays/mod.rs` for usage.
 //!
-//! 菜单项**每次渲染都重新算**（闭包存在菜单里，不是存一份快照）：菜单开着的几秒里后台事件
-//! 照样在跑，点下去时看到的应该是当下的状态（App.tsx:1302-1306）。
+//! Items are **recomputed on every render** (the menu stores the closure, not a snapshot): background events keep running
+//! during the seconds the menu is open, and a click should see the current state (App.tsx:1302-1306).
 
 use std::rc::Rc;
 
 use gpui::{px, App, SharedString, Window};
 
-/// 菜单和窗口边缘之间留的空隙（`menuPosition.ts` 的 MARGIN）
+/// Gap kept between the menu and the window edge (MARGIN in `menuPosition.ts`)
 pub const MENU_MARGIN: f32 = 8.0;
 
-// ---- 尺寸（`.context-menu` 一族，App.css:2536-2570）----
-/// 外圈 padding
+// ---- Sizes (the `.context-menu` family, App.css:2536-2570) ----
+/// Outer padding
 pub const MENU_PAD: f32 = 4.0;
-/// 最小宽度
+/// Minimum width
 pub const MENU_MIN_W: f32 = 150.0;
-/// 一项的高度：上下 padding 6 + 行高 14
+/// Item height: vertical padding 6 + line height 14
 pub const ITEM_H: f32 = 26.0;
-/// 一项的左右 padding
+/// Item horizontal padding
 pub const ITEM_PAD_X: f32 = 12.0;
-/// 分隔线：1px + 上下各 4px margin
+/// Separator: 1px + 4px margin above and below
 pub const SEP_H: f32 = 9.0;
-/// 字号
+/// Font size
 pub const FONT: f32 = 12.0;
-/// 小标题一行的高度（11px 字，上 6 下 2）
+/// Height of a header row (11px text, 6 above, 2 below)
 pub const HEADER_H: f32 = 22.0;
-/// ✓ 的槽宽
+/// Width of the ✓ slot
 pub const CHECK_W: f32 = 16.0;
-/// ✕（可删除的项）的槽宽
+/// Width of the ✕ slot (removable items)
 pub const REMOVE_W: f32 = 22.0;
-/// 色块预览的宽度（含和标签之间的空隙）
+/// Width of the color swatch preview (including the gap to the label)
 pub const PREVIEW_W: f32 = 52.0;
-/// 带搜索框的菜单最高多少（项多时出滚动条，不撑满整个窗口）
+/// Max height of a menu with a search box (scrolls when there are many items instead of filling the window)
 pub const SEARCH_MENU_MAX_H: f32 = 400.0;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// 一个菜单项。disabled 而不是「不显示」：菜单项数量跟着上下文跳的话，用户每次都要重新找
-/// 那一项在第几行；灰掉能同时说「有这个功能」和「这次用不了」。
+/// A menu item. Disabled rather than hidden: if the item count jumps with context, the user has to find which row
+/// the item is on every time; greying out says both "this feature exists" and "it can't be used this time".
 #[derive(Clone)]
 pub enum MenuItem {
     Separator,
-    /// 不可点的小标题（下拉选择里的「深色 / 浅色 / 导入」分组）
+    /// Non-clickable header (the 「深色 / 浅色 / 导入」 (dark / light / imported) groups in a dropdown)
     Header(SharedString),
-    /// `checked` 为真时前面画 ✓（下拉选择的当前项）；菜单里只要有一项打了勾，所有项都留出勾的位置
+    /// When `checked` is true a ✓ is drawn in front (the current choice in a dropdown); if any item is checked, all items reserve the check slot
     Action { label: SharedString, disabled: bool, checked: bool, handler: Handler, remove: Option<Handler>, preview: Option<Vec<gpui::Hsla>> },
 }
 
@@ -64,7 +64,7 @@ impl MenuItem {
         MenuItem::Separator
     }
 
-    /// `MenuItem::action(..).disabled(条件)`
+    /// `MenuItem::action(..).disabled(condition)`
     pub fn disabled(mut self, yes: bool) -> Self {
         if let MenuItem::Action { disabled, .. } = &mut self {
             *disabled = yes;
@@ -72,7 +72,7 @@ impl MenuItem {
         self
     }
 
-    /// `MenuItem::action(..).checked(是当前值)`
+    /// `MenuItem::action(..).checked(is_current_value)`
     pub fn checked(mut self, yes: bool) -> Self {
         if let MenuItem::Action { checked, .. } = &mut self {
             *checked = yes;
@@ -80,8 +80,8 @@ impl MenuItem {
         self
     }
 
-    /// 这一行右侧加一个 ✕（鼠标移到这一行才显示），点它执行 `handler` 但**不关菜单**——
-    /// 要连着删好几项时不用每次重新打开（导入的主题）。菜单项每次渲染重新算，删完列表自己会更新
+    /// Adds a ✕ on the right of this row (shown only on hover); clicking it runs `handler` but **does not close the menu** —
+    /// so removing several items in a row doesn't need reopening (imported themes). Items are recomputed each render, so the list updates itself
     pub fn removable(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         if let MenuItem::Action { remove, .. } = &mut self {
             *remove = Some(Rc::new(handler));
@@ -89,7 +89,7 @@ impl MenuItem {
         self
     }
 
-    /// 标签前面的小色块预览：第一个颜色是底色，其余画成圆点（主题的底色 + 红绿黄蓝紫青）
+    /// Small swatch preview before the label: the first color is the background, the rest are dots (theme background + red green yellow blue magenta cyan)
     pub fn preview(mut self, colors: Vec<gpui::Hsla>) -> Self {
         if let MenuItem::Action { preview, .. } = &mut self {
             *preview = Some(colors);
@@ -98,20 +98,20 @@ impl MenuItem {
     }
 }
 
-/// 有没有可删除的项（有就给所有项留 ✕ 的位置，免得菜单宽度跟着鼠标跳）
+/// Whether any item is removable (if so every item reserves the ✕ slot, so the menu width doesn't jump with the mouse)
 pub fn has_removable(items: &[MenuItem]) -> bool {
     items.iter().any(|i| matches!(i, MenuItem::Action { remove: Some(_), .. }))
 }
 
-/// 搜索框里输入文字后留下的菜单项：不区分大小写的子串匹配（空查询 = 全部）。
-/// 分组标题只在它下面还有命中的项时保留；过滤时分隔线一律去掉（分组被挖空后剩下的线没有意义）
+/// Items left after typing in the search box: case-insensitive substring match (empty query = all).
+/// A group header is kept only if some item under it matches; separators are always dropped when filtering (lines left by emptied groups mean nothing)
 pub fn filter_menu_items(items: &[MenuItem], query: &str) -> Vec<MenuItem> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return items.to_vec();
     }
     let mut out: Vec<MenuItem> = Vec::new();
-    // 当前分组的标题先挂着，等到有命中的项时才放进结果
+    // Hold the current group's header until an item in it matches, then put it in the result
     let mut pending_header: Option<MenuItem> = None;
     for item in items {
         match item {
@@ -127,7 +127,7 @@ pub fn filter_menu_items(items: &[MenuItem], query: &str) -> Vec<MenuItem> {
     out
 }
 
-/// ↑↓ 在可选项里移动一格：`count` 个可选项，到头绕回另一头；没有可选项返回 0
+/// ↑↓ moves one step among selectable items: `count` items, wrapping around at either end; returns 0 when there are none
 pub fn step_selection(count: usize, sel: usize, delta: isize) -> usize {
     if count == 0 {
         return 0;
@@ -135,22 +135,22 @@ pub fn step_selection(count: usize, sel: usize, delta: isize) -> usize {
     (sel as isize + delta).rem_euclid(count as isize) as usize
 }
 
-/// 可选项（没灰掉的 Action）在整个菜单项列表里的下标，↑↓ / 回车按这个走
+/// Indexes of selectable items (non-disabled Actions) in the full item list; ↑↓ / Enter go by these
 pub fn selectable(items: &[MenuItem]) -> Vec<usize> {
     items.iter().enumerate().filter(|(_, i)| matches!(i, MenuItem::Action { disabled: false, .. })).map(|(n, _)| n).collect()
 }
 
-/// 带搜索框的菜单顶部那一行的高度（输入框 + 下边线）
+/// Height of the top row of a menu with a search box (input + bottom border)
 pub const SEARCH_H: f32 = 34.0;
 
-/// 生成菜单项的闭包（每帧调一次）
+/// Closure that builds the menu items (called once per frame)
 pub type MenuBuilder = Rc<dyn Fn(&App) -> Vec<MenuItem>>;
 
-/// 把「鼠标坐标」修正成「不出窗口的菜单左上角」。
+/// Turns the mouse position into a menu top-left corner that stays inside the window.
 ///
-/// 顺序有讲究：**先推回来，再压住上 / 左边界**。菜单比视口还高时第一步会算出负数，第二步把它
-/// 按回 MARGIN —— 此时菜单底部仍然超出，由 max-height + 滚动接管：滚动比「顶部被切掉」好，
-/// 第一项通常是最常用的那个。
+/// Order matters: **push back first, then clamp to the top / left edge**. When the menu is taller than the viewport the first step
+/// gives a negative value and the second puts it back at MARGIN — the bottom still overflows and max-height + scrolling take over:
+/// scrolling beats a cut-off top, since the first item is usually the most used one.
 pub fn clamp_menu_position(x: f32, y: f32, width: f32, height: f32, vw: f32, vh: f32) -> (f32, f32) {
     let (mut nx, mut ny) = (x, y);
     if nx + width > vw - MENU_MARGIN {
@@ -168,7 +168,7 @@ pub fn clamp_menu_position(x: f32, y: f32, width: f32, height: f32, vw: f32, vh:
     (nx, ny)
 }
 
-/// 菜单外框高度（含外圈 padding 和 1px 边框），用来算落点
+/// Outer menu height (including outer padding and the 1px border), used to compute placement
 pub fn menu_height(items: &[MenuItem]) -> f32 {
     let inner: f32 = items
         .iter()
@@ -181,17 +181,17 @@ pub fn menu_height(items: &[MenuItem]) -> f32 {
     inner + MENU_PAD * 2.0 + 2.0
 }
 
-/// 有没有打勾的项（有就给所有项留勾的位置）
+/// Whether any item is checked (if so every item reserves the check slot)
 pub fn has_checks(items: &[MenuItem]) -> bool {
     items.iter().any(|i| matches!(i, MenuItem::Action { checked: true, .. }))
 }
 
-/// 菜单外框宽度：最长一项的文字宽（含勾槽）+ 左右 padding，不小于 min-width
+/// Outer menu width: widest item text (including check slot) + horizontal padding, at least min-width
 pub fn menu_width(max_label_w: f32) -> f32 {
     (max_label_w + ITEM_PAD_X * 2.0).max(MENU_MIN_W) + MENU_PAD * 2.0 + 2.0
 }
 
-/// 量一段菜单文字的宽度（界面字体、12px）
+/// Measures the width of a menu label (UI font, 12px)
 pub fn measure(label: &str, window: &mut Window) -> f32 {
     let style = window.text_style();
     let run = gpui::TextRun { len: label.len(), font: style.font(), color: style.color, background_color: None, underline: None, strikethrough: None };
@@ -201,8 +201,8 @@ pub fn measure(label: &str, window: &mut Window) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    //! 落点修正这条规则原来只有侧栏菜单有，pane 菜单没有 —— 屏幕右下角右键，菜单一半在屏幕外、
-    //! 够不着最后一项。测试向量照搬 `scripts/test-context-menu.ts` 的 clampMenuPosition 部分。
+    //! Placement correction used to exist only for the sidebar menu, not the pane menu — right-click in the bottom-right corner and half the menu
+    //! was off screen, the last item unreachable. Test vectors are copied from the clampMenuPosition part of `scripts/test-context-menu.ts`.
     use super::*;
 
     const VW: f32 = 1000.0;
@@ -256,7 +256,7 @@ mod tests {
             .collect()
     }
 
-    /// 为什么要测：主题有几十套，错了在界面上就是「搜 night 找不到 Tokyo Night」或「搜完留着一个空的分组标题」
+    /// Why test this: there are dozens of themes; a bug shows in the UI as "searching night doesn't find Tokyo Night" or "an empty group header left after searching"
     fn themes() -> Vec<MenuItem> {
         vec![
             MenuItem::header("深色"),

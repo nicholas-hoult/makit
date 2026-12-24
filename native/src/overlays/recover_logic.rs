@@ -1,26 +1,26 @@
-//! 恢复 cwd 对话框的纯逻辑（#217 的改进点落在这里）。
+//! Pure logic for the recover-cwd dialog (where the #217 improvements live).
 //!
-//! #217：「指到新位置」的输入框原来**预填了那个已经不存在的原目录**，直接点「指过去并打开」必然失败，
-//! 报的还是内部函数的措辞（`目标目录不存在: …`）。现在：
-//! 1. 输入框不预填（留空 + placeholder），旁边给一个「选择目录…」走系统选择框；
-//! 2. 边输边校验：不是已存在的目录时按钮置灰、下面直接说原因，不用点了再报错；
-//! 4. 报错改成面向用户的话（`friendly_error`）。
-//! （第 3 点「启动恢复时不要每次都弹」归触发方 A / C 包，这里只保证同一时间只弹一个。）
+//! #217: the 「指到新位置」 (point to new location) input used to be **prefilled with the original folder that no longer exists**, so clicking 「指过去并打开」 (point there and open) always failed,
+//! and the error used the internal function's wording (`目标目录不存在: …`, "target folder does not exist"). Now:
+//! 1. The input is not prefilled (empty + placeholder), with a 「选择目录…」 (choose folder…) button next to it that opens the system picker;
+//! 2. Validate while typing: if it's not an existing folder the button is greyed out and the reason shown below, no error after clicking;
+//! 4. Errors are reworded for users (`friendly_error`).
+//! (Point 3, "don't pop up every time on startup recovery", belongs to the trigger side, packages A / C; here we only ensure one dialog at a time.)
 
 use crate::ts;
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelinkCheck {
-    /// 还没填：按钮置灰，不显示提示
+    /// Not filled in yet: button greyed out, no hint shown
     Empty,
-    /// 填了但不能用：按钮置灰，显示原因
+    /// Filled in but unusable: button greyed out, reason shown
     Invalid(String),
-    /// 可以用：展开 `~` 之后的绝对路径
+    /// Usable: the absolute path after expanding `~`
     Ok(String),
 }
 
-/// 校验「指到新位置」的输入。`home` 用来展开 `~`（测试注入）
+/// Validates the 「指到新位置」 (point to new location) input. `home` is used to expand `~` (injected in tests)
 pub fn check_relink_target(input: &str, home: Option<&Path>) -> RelinkCheck {
     let t = input.trim();
     if t.is_empty() {
@@ -52,7 +52,7 @@ pub fn check_relink_target(input: &str, home: Option<&Path>) -> RelinkCheck {
     }
 }
 
-/// 后端（makit_core::recovery）的报错 → 面向用户的话
+/// Backend (makit_core::recovery) error → user-facing wording
 pub fn friendly_error(e: &str) -> String {
     if makit_core::recovery::is_target_missing_error(e) {
         ts!("recover.check.missing").into()
@@ -61,26 +61,26 @@ pub fn friendly_error(e: &str) -> String {
     }
 }
 
-/// 对话框文案分两种：按 cwd 索引的（claude）和不按目录索引的（codex，storage_folder 为空）。
-/// 会话还没加载到时按 claude 讲（绝大多数情况）
+/// Dialog copy comes in two flavors: sessions keyed by cwd (claude) and not keyed by folder (codex, empty storage_folder).
+/// Before the session is loaded, use the claude wording (by far the common case)
 pub fn keyed_by_cwd(storage_folder: Option<&str>) -> bool {
     storage_folder.map(|s| !s.is_empty()).unwrap_or(true)
 }
 
-/// 下拉里的一项
+/// One item in the dropdown
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
-    /// 指到一个已有目录（`why` 说明这个候选是怎么来的）
+    /// Point to an existing folder (`why` says where this candidate came from)
     Relink { path: String, why: &'static str },
-    /// 在原路径重建空目录
+    /// Recreate an empty folder at the original path
     Recreate,
-    /// 打开系统目录选择框
+    /// Open the system folder picker
     Pick,
 }
 
-/// 启动目录不在时下拉里给哪些选项（#239，照 Claude Code 的列表选择）：
-/// 会话最近待过的目录 → 原目录往上最近一个还在的祖先 → 主目录，然后是「重建原目录」「选择其他目录…」。
-/// 候选之间去重；`is_dir` 测试时注入
+/// Which options the dropdown offers when the launch folder is missing (#239, modeled on Claude Code's list picker):
+/// the session's most recent folder → the nearest surviving ancestor of the original → home, then 「重建原目录」 (recreate original folder) 「选择其他目录…」 (choose another folder…).
+/// Candidates are deduplicated; `is_dir` is injected in tests
 pub fn choices(orig: &str, last_cwd: Option<&str>, home: Option<&str>, is_dir: &dyn Fn(&str) -> bool) -> Vec<Choice> {
     let mut out: Vec<Choice> = Vec::new();
     let add = |path: &str, why: &'static str, out: &mut Vec<Choice>| {
@@ -92,7 +92,7 @@ pub fn choices(orig: &str, last_cwd: Option<&str>, home: Option<&str>, is_dir: &
     if let Some(l) = last_cwd {
         add(l, "recover.suggest.last_cwd", &mut out);
     }
-    // 原目录往上最近一个还在的祖先（不给文件系统根：不是有意义的工作目录）
+    // The nearest surviving ancestor of the original folder (not the filesystem root: not a meaningful working folder)
     let mut cur = Path::new(orig).parent();
     while let Some(p) = cur {
         let s = p.to_string_lossy();
@@ -113,7 +113,7 @@ pub fn choices(orig: &str, last_cwd: Option<&str>, home: Option<&str>, is_dir: &
     out
 }
 
-/// 方向键移动选中项，首尾循环
+/// Arrow keys move the selection, wrapping at both ends
 pub fn step(sel: usize, len: usize, delta: i32) -> usize {
     if len == 0 {
         return 0;
@@ -121,8 +121,8 @@ pub fn step(sel: usize, len: usize, delta: i32) -> usize {
     (sel as i64 + delta as i64).rem_euclid(len as i64) as usize
 }
 
-/// 恢复过的会话记住的目录：在选择器里选定的目录优先，没有就用 jsonl 里最后的 cwd。
-/// 为什么要测：只看 jsonl 的话，选「上级目录」之后会话要再说一句话才会记住，侧栏再打开又弹选择器
+/// The folder a recovered session remembers: the one chosen in the picker first, otherwise the last cwd in the jsonl.
+/// Why test this: with only the jsonl, after choosing 「上级目录」 (parent folder) the session has to say something before it's remembered, and reopening from the sidebar shows the picker again
 pub fn remembered_dir<'a>(chosen: Option<&'a str>, last_cwd: &'a str) -> &'a str {
     chosen.filter(|s| !s.is_empty()).unwrap_or(last_cwd)
 }
@@ -180,7 +180,7 @@ mod tests {
         let name = d.file_name().unwrap().to_str().unwrap();
         assert_eq!(check_relink_target(&format!("~/{name}"), Some(home)), RelinkCheck::Ok(d.display().to_string()), "~ 展开成 home");
         assert_eq!(check_relink_target("~", Some(home)), RelinkCheck::Ok(home.display().to_string()));
-        // 结尾的 / 去掉（和会话记录里的 cwd 写法一致）
+        // Trailing / is stripped (matching how cwd is written in session records)
         assert_eq!(check_relink_target(&format!("{}/", d.display()), None), RelinkCheck::Ok(d.display().to_string()));
     }
 
@@ -225,11 +225,11 @@ mod tests {
 
     #[test]
     fn choices_skip_missing_and_duplicate_candidates() {
-        // last_cwd 也不在了、和原目录相同、祖先就是主目录：不重复列
+        // last_cwd is gone too and equals the original, the ancestor is home: no duplicate entries
         let is_dir = dirs(&["/Users/me"]);
         let got = choices("/Users/me/proj/x", Some("/Users/me/proj/x"), Some("/Users/me"), &is_dir);
         assert_eq!(got, vec![relink("/Users/me", "recover.suggest.parent"), Choice::Recreate, Choice::Pick]);
-        // 什么候选都没有：至少还有重建和选择
+        // No candidates at all: recreate and pick are still there
         assert_eq!(choices("/gone", None, None, &dirs(&[])), vec![Choice::Recreate, Choice::Pick]);
     }
 

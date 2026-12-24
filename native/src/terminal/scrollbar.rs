@@ -1,45 +1,45 @@
-//! 终端滚动条的纯逻辑（#188 / #206 / #210 / #228，TS 版 `src/terminalScrollbar.ts`、`terminalJumpLatest.ts`）。
+//! Pure logic for the terminal scrollbar (#188 / #206 / #210 / #228, TS version `src/terminalScrollbar.ts`, `terminalJumpLatest.ts`).
 //!
-//! - 只在**人在翻**的时候显形（滚轮落在终端上、视口离开底部、指针在右边缘 14px 里），停手 900ms 淡出；
-//!   贴底时新输出带来的「滚动」不算，否则 Claude 一刷屏条子就一直闪。
-//! - 显隐只管透明度，不管命中：有可滚内容就始终能抓住拖；alternate buffer / 没有回滚时不画、不命中。
-//! - 滑块长度照 xterm（VS Code ScrollbarState）算，再封顶到轨道 1/4、最小 20px；位置按比例重映射。
-//! - 拖滑块用同一套几何换算（#228），滑块一直贴着指针。
+//! - Shows only while **a person is scrolling** (wheel over the terminal, viewport off the bottom, pointer within the right-edge 14px), fades out 900ms after they stop;
+//!   "scrolling" from new output while pinned to the bottom doesn't count, otherwise the bar would flash constantly as Claude streams output.
+//! - Show/hide only affects opacity, not hit-testing: with scrollable content it can always be grabbed; alternate buffer / no scrollback: not drawn, not hittable.
+//! - Thumb length is computed like xterm (VS Code ScrollbarState), then capped to 1/4 of the track, min 20px; position remapped proportionally.
+//! - Dragging the thumb uses the same geometry (#228), so the thumb stays under the pointer.
 //!
-//! 为什么单独测：`is_user_scroll` 错了条子闪；`Activity` 的边沿错了是「闪烁 / 永远不藏 / 藏了回不来」；
-//! `cap_slider` 错了是「滚到底了条子还没到底」；`drag_to_line` 错了是拖着拖着滑块离开了指针。
+//! Why test separately: a wrong `is_user_scroll` makes the bar flash; wrong `Activity` edges mean "flicker / never hides / hides and won't come back";
+//! a wrong `cap_slider` means "scrolled to the bottom but the thumb isn't"; a wrong `drag_to_line` means the thumb drifts away from the pointer while dragging.
 
-/// 滚动条（也是命中区）宽度：xterm 6.1 `DEFAULT_SCROLL_BAR_WIDTH`
+/// Scrollbar (and hit area) width: xterm 6.1 `DEFAULT_SCROLL_BAR_WIDTH`
 pub const SCROLLBAR_W: f32 = 14.0;
-/// 右边缘这么宽的一条里就让滚动条显形（#206）
+/// A strip this wide at the right edge makes the scrollbar show (#206)
 pub const GUTTER_PX: f32 = 14.0;
-/// xterm（VS Code ScrollbarState）自己的滑块最小长度，封顶时不能比它还短
+/// xterm's (VS Code ScrollbarState) own minimum thumb length; capping must not go below it
 pub const MIN_SLIDER: f32 = 20.0;
-/// 滑块最长占轨道的比例（#188）
+/// Max fraction of the track the thumb may take (#188)
 pub const MAX_SLIDER_RATIO: f32 = 0.25;
-/// 停手多久开始淡出
+/// How long after the last activity the fade-out starts
 pub const IDLE_MS: f64 = 900.0;
-/// 淡出过渡时长（App.css `.xterm-scrollbar.xterm-visible { transition: opacity 300ms linear }`）
+/// Fade-out transition duration (App.css `.xterm-scrollbar.xterm-visible { transition: opacity 300ms linear }`)
 pub const FADE_MS: f64 = 300.0;
 
-/// 视口不在底部 = 有人在看回滚；贴底的滚动是新输出把视口往下带。
-/// alacritty 里 `viewport_y < base_y` 等价于 `display_offset > 0`
+/// Viewport not at the bottom = someone is reading scrollback; scrolling while pinned is new output carrying the viewport down.
+/// In alacritty `viewport_y < base_y` is equivalent to `display_offset > 0`
 pub fn is_user_scroll(viewport_y: usize, base_y: usize) -> bool {
     viewport_y < base_y
 }
 
-/// 「↓ 回到最新」按钮（#205）：视口离开底部就显示；贴底（含贴底时有新输出）和没有回滚历史都不显示
+/// The 「↓ 回到最新」 (jump to latest) button (#205): shown once the viewport leaves the bottom; hidden when pinned (incl. new output while pinned) or with no scrollback
 pub fn should_show_jump_latest(viewport_y: usize, base_y: usize) -> bool {
     is_user_scroll(viewport_y, base_y)
 }
 
-/// 指针在不在滚动条那一条里。`x` 是指针横坐标，`right` 是终端的右边缘
+/// Whether the pointer is in the scrollbar strip. `x` is the pointer's x coordinate, `right` the terminal's right edge
 pub fn is_in_scrollbar_gutter(x: f32, right: f32) -> bool {
     x > right - GUTTER_PX && x <= right
 }
 
-/// xterm 原本会画的滑块（VS Code `ScrollbarState`）：长度 = max(20, floor(可见/总 × 轨道))，
-/// 顶端 = 已滚行数 × (轨道 - 长度) / (总 - 可见)。`top_line` 是视口第一行在缓冲区里的行号（0 = 最顶）
+/// The thumb xterm would draw (VS Code `ScrollbarState`): length = max(20, floor(visible/total × track)),
+/// top = scrolled rows × (track - length) / (total - visible). `top_line` is the buffer row of the viewport's first row (0 = very top)
 pub fn xterm_slider(track: f32, visible_rows: usize, total_rows: usize, top_line: usize) -> (f32, f32) {
     if track <= 0.0 || total_rows == 0 {
         return (track.max(0.0), 0.0);
@@ -53,8 +53,8 @@ pub fn xterm_slider(track: f32, visible_rows: usize, total_rows: usize, top_line
     (size, top)
 }
 
-/// 把 xterm 算出的滑块（长度 size、顶端 top）封顶到轨道的 max_ratio，并按比例重映射位置：
-/// xterm 的 top ∈ [0, track - size]，截短后映射到 [0, track - capped]，顶贴顶、底贴底。
+/// Caps xterm's thumb (length size, top top) to max_ratio of the track and remaps the position proportionally:
+/// xterm's top ∈ [0, track - size] maps to [0, track - capped] after shortening, top stays at top, bottom at bottom.
 pub fn cap_slider(track: f32, size: f32, top: f32, max_ratio: f32) -> (f32, f32) {
     if track <= 0.0 {
         return (size, top);
@@ -65,12 +65,12 @@ pub fn cap_slider(track: f32, size: f32, top: f32, max_ratio: f32) -> (f32, f32)
     }
     let range = track - size;
     let ratio = if range > 0.0 { top / range } else { 0.0 };
-    // JS Math.round：.5 向正无穷取整
+    // JS Math.round: .5 rounds toward positive infinity
     (cap, (ratio * (track - cap) + 0.5).floor())
 }
 
-/// 拖动滑块时，指针位置 → 视口第一行该是缓冲区第几行（#228）。滑块顶可移动范围 [0, 轨道 - 滑块] 线性映射到
-/// [0, base_y]。`grab_offset`：按下时指针在滑块内的位置，拖动中不变，滑块才会贴着指针而不是把顶端跳到指针处。
+/// While dragging the thumb, pointer position → which buffer row the viewport's first row should be (#228). The thumb top's range [0, track - thumb] maps linearly to
+/// [0, base_y]. `grab_offset`: the pointer's position within the thumb at press time, constant during the drag, so the thumb stays under the pointer instead of its top jumping to it.
 pub fn drag_to_line(track_top: f32, track_h: f32, slider: f32, grab_offset: f32, pointer_y: f32, base_y: usize) -> usize {
     let range = track_h - slider;
     if range <= 0.0 || base_y == 0 {
@@ -80,24 +80,24 @@ pub fn drag_to_line(track_top: f32, track_h: f32, slider: f32, grab_offset: f32,
     ((pos / range) * base_y as f32 + 0.5).floor() as usize
 }
 
-/// 边沿触发的活动计时：ping → 显形；停手 IDLE_MS 后淡出（FADE_MS 线性）。时间由调用方传（毫秒）
+/// Edge-triggered activity timer: ping → show; fade out IDLE_MS after the last ping (linear over FADE_MS). The caller passes the time (ms)
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Activity {
     last_ping: Option<f64>,
 }
 
 impl Activity {
-    /// 返回 true = 这一下是从隐藏变成显形（边沿）
+    /// Returns true = this ping turned it from hidden to shown (an edge)
     pub fn ping(&mut self, now: f64) -> bool {
         let edge = !self.active(now);
         self.last_ping = Some(now);
         edge
     }
-    /// 还在「显形」期（不含淡出）
+    /// Still in the "shown" phase (excluding the fade-out)
     pub fn active(&self, now: f64) -> bool {
         self.last_ping.map(|t| now - t < IDLE_MS).unwrap_or(false)
     }
-    /// 当前透明度：显形期 1，淡出期线性降到 0
+    /// Current opacity: 1 while shown, falling linearly to 0 during the fade-out
     pub fn opacity(&self, now: f64) -> f32 {
         let Some(t) = self.last_ping else { return 0.0 };
         let since = now - t - IDLE_MS;
@@ -109,7 +109,7 @@ impl Activity {
             (1.0 - since / FADE_MS) as f32
         }
     }
-    /// 什么时候需要下一帧（淡出还没完就要继续画）
+    /// Whether another frame is needed (keep drawing until the fade-out finishes)
     pub fn animating(&self, now: f64) -> bool {
         self.last_ping.map(|t| now - t < IDLE_MS + FADE_MS).unwrap_or(false)
     }
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn cap_slider_vectors() {
-        // 轨道 400，上限 1/4 = 100，最小 20（向量照搬 scripts/test-terminal-scrollbar.ts）
+        // Track 400, cap 1/4 = 100, min 20 (vectors copied from scripts/test-terminal-scrollbar.ts)
         let q = MAX_SLIDER_RATIO;
         assert_eq!(cap_slider(400.0, 60.0, 170.0, q), (60.0, 170.0), "本来就短于上限：原样");
         assert_eq!(cap_slider(400.0, 100.0, 150.0, q), (100.0, 150.0), "等于上限：原样");
@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn xterm_slider_geometry() {
-        // 可见 40 行、总 4040 行、轨道 400：长度 floor(40/4040×400)=3 → 夹到最小 20
+        // 40 visible rows, 4040 total, track 400: length floor(40/4040×400)=3 → clamped to min 20
         assert_eq!(xterm_slider(400.0, 40, 4040, 0), (20.0, 0.0), "在最顶");
         assert_eq!(xterm_slider(400.0, 40, 4040, 4000), (20.0, 380.0), "在最底");
         assert_eq!(xterm_slider(400.0, 40, 80, 20), (200.0, 100.0), "一半历史、居中");
@@ -186,14 +186,14 @@ mod tests {
 
     #[test]
     fn drag_follows_pointer() {
-        // 轨道顶 100、高 400，滑块封顶后 100 高，可移动 300；base_y 3000
+        // Track top 100, height 400, thumb 100 high after capping, 300 of travel; base_y 3000
         let d = |grab: f32, y: f32| drag_to_line(100.0, 400.0, 100.0, grab, y, 3000);
         assert_eq!(d(50.0, 100.0 + 150.0 + 50.0), 1500, "按下不动：还在原来那行");
         assert_eq!(d(50.0, 900.0), 3000, "拖到轨道最下面之外：夹到最后一行");
         assert_eq!(d(50.0, 0.0), 0, "拖到轨道上面之外：夹到第 0 行");
         assert_eq!(drag_to_line(100.0, 400.0, 100.0, 10.0, 300.0, 0), 0, "没有可滚内容：恒为 0");
         assert_eq!(drag_to_line(100.0, 400.0, 400.0, 10.0, 300.0, 3000), 0, "滑块和轨道一样长：0，不除以零");
-        // 滑块贴着指针：拖到任意位置后，按这行重新算出来的（封顶后的）滑块顶 = 指针 - 偏移，误差不超过 1px
+        // Thumb stays under the pointer: after dragging anywhere, the (capped) thumb top recomputed from this row = pointer - offset, within 1px
         let grab = 30.0;
         for top in (100..=400).step_by(7) {
             let line = drag_to_line(100.0, 400.0, 100.0, grab, top as f32 + grab, 3000);

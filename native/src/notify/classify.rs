@@ -1,8 +1,8 @@
-//! 分类（纯函数，#215 第 1、2 节）：hook 事件 / 状态文件变化 → `Signal`，以及两路来源的主从。
+//! Classification (pure functions, #215 sections 1, 2): hook events / state-file changes → `Signal`, plus which of the two sources wins.
 //!
-//! 为什么单独测：分错了在 UI 上就是「等回答被当成等审批、绕过默认关闭的开关弹出来」（#215 问题 4）、
-//! 「同一次等待弹两遍」（问题 5）、「任务跑完没提醒 / 后台任务还在跑就提醒完成」。
-//! Claude Code 以后改 hook 字段时，这里的用例钉住当前字段，兜底规则也有用例。
+//! Why test separately: misclassification shows in the UI as "waiting-for-answer treated as waiting-for-approval, popping up past a switch that is off by default" (#215 problem 4),
+//! "the same wait notified twice" (problem 5), "no alert when a task finishes / 'done' alert while background tasks are still running".
+//! When Claude Code changes hook fields later, these cases pin the current fields, and the fallback rules have cases too.
 
 use std::collections::HashSet;
 
@@ -10,10 +10,10 @@ use serde_json::Value;
 
 use super::model::{Kind, Signal};
 
-/// 横幅 / 通知中心正文的最长字数（照 对标产品 截 180 字左右）
+/// Max characters of banner / Notification Center body text (cut at about 180 like the reference product)
 pub const MESSAGE_MAX_CHARS: usize = 180;
 
-/// 压平空白、截到 `MESSAGE_MAX_CHARS` 个字符（超了加 …）
+/// Collapses whitespace and cuts to `MESSAGE_MAX_CHARS` characters (appending … when longer)
 pub fn truncate_message(s: &str) -> String {
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= MESSAGE_MAX_CHARS {
@@ -24,17 +24,17 @@ pub fn truncate_message(s: &str) -> String {
     t
 }
 
-/// hook 的一行 JSON → (会话 id, 信号)。认不出 / 不该通知的返回 None。
+/// One hook JSON line → (session id, signal). Unrecognized / not worth notifying returns None.
 ///
-/// | 事件 | 结果 |
+/// | Event | Result |
 /// |---|---|
 /// | Notification + notification_type=permission_prompt | NeedsPermission |
-/// | Notification + idle_prompt / elicitation_dialog / 其他需要输入的 | NeedsInput |
-/// | Notification + auth_success | None（不是要你处理的事） |
-/// | Notification 没有 notification_type（老版本） | 按文本：含 permission → NeedsPermission，否则 NeedsInput |
-/// | Stop，stop_hook_active 为假、没有后台任务 | TurnComplete（正文 last_assistant_message） |
-/// | Stop，还有后台任务 / stop_hook_active | None（Stop hook 在后台任务没清空时不算「完成」） |
-/// | StopFailure，或 Stop 带 error | Error |
+/// | Notification + idle_prompt / elicitation_dialog / other input-needed types | NeedsInput |
+/// | Notification + auth_success | None (nothing for you to handle) |
+/// | Notification without notification_type (old versions) | By text: contains permission → NeedsPermission, else NeedsInput |
+/// | Stop, stop_hook_active false, no background tasks | TurnComplete (body last_assistant_message) |
+/// | Stop, background tasks remain / stop_hook_active | None (a Stop hook doesn't count as "done" while background tasks remain) |
+/// | StopFailure, or Stop with error | Error |
 /// | UserPromptSubmit / SessionEnd | Clear |
 pub fn classify_hook_event(v: &Value) -> Option<(String, Signal)> {
     let str_of = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
@@ -71,7 +71,7 @@ pub fn classify_hook_event(v: &Value) -> Option<(String, Signal)> {
     Some((sid.to_string(), signal))
 }
 
-/// 状态文件（`~/.claude/sessions/<pid>.json` 合并进会话列表的 status / waiting_for）
+/// State file (status / waiting_for from `~/.claude/sessions/<pid>.json`, merged into the session list)
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct RunStatus {
     pub status: String,
@@ -89,12 +89,12 @@ impl RunStatus {
     }
 }
 
-/// 同一个会话前后两次的运行状态 → 信号。`None` = 这个会话没在跑（没有状态文件）。
+/// Two consecutive run states of the same session → signal. `None` = the session isn't running (no state file).
 ///
-/// - 进入等待（或等待类型变了）→ Notify（waitingFor=user 是等回答，其余是等审批，同 Tauri 版）
-/// - 离开等待（包括进程没了）→ Resolved
-/// - busy → idle → Notify TurnComplete（没有正文：状态文件里没有 Claude 的原话）
-/// - 第一次看到（prev = None）只认等待；busy / idle 不算「完成」
+/// - Entering a wait (or the wait type changed) → Notify (waitingFor=user means waiting for an answer, anything else for approval, as in the Tauri version)
+/// - Leaving a wait (including the process going away) → Resolved
+/// - busy → idle → Notify TurnComplete (no body: the state file doesn't have Claude's words)
+/// - First sighting (prev = None) only counts waits; busy / idle doesn't count as "done"
 pub fn classify_status_change(prev: Option<&RunStatus>, now: Option<&RunStatus>) -> Option<Signal> {
     fn waiting(s: Option<&RunStatus>) -> Option<&RunStatus> {
         s.filter(|s| s.status == "waiting")
@@ -113,7 +113,7 @@ pub fn classify_status_change(prev: Option<&RunStatus>, now: Option<&RunStatus>)
     }
 }
 
-/// 两路来源各自管的范围：等待类（审批 / 回答）和结束类（完成 / 出错）
+/// The scopes each source covers: waiting (approval / answer) and finished (done / error)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Category {
     Waiting,
@@ -128,25 +128,25 @@ pub fn category(sig: &Signal) -> Option<Category> {
     }
 }
 
-/// 主从（#215 第 1 节）：某个会话在某一类上收到过 hook，这一类就以 hook 为准，
-/// 状态文件那路对它只用来「清除」（Resolved / Clear 永远放行），不再产生通知。
+/// Primary vs secondary (#215 section 1): once a session has received a hook in a category, the hook is authoritative for that category,
+/// and the state-file source is only used to "clear" it (Resolved / Clear always pass), producing no more notifications.
 ///
-/// 按类分开而不是整个会话一刀切：用户全局 settings 里现在只装了 Notification hook（Tauri 版的「安装 hook」），
-/// 没有 Stop —— 整会话一刀切的话，装了旧 hook 的会话就永远收不到「已完成」。
+/// Split per category rather than per whole session: users' global settings currently only have the Notification hook (the Tauri version's 「安装 hook」 (install hook)),
+/// no Stop — with a whole-session switch, sessions with the old hook would never get 「已完成」 (done).
 #[derive(Default, Debug)]
 pub struct Arbiter {
     hook_seen: HashSet<(String, Category)>,
 }
 
 impl Arbiter {
-    /// 收到一条 hook 信号时调
+    /// Called when a hook signal arrives
     pub fn note_hook(&mut self, session_id: &str, sig: &Signal) {
         if let Some(c) = category(sig) {
             self.hook_seen.insert((session_id.to_string(), c));
         }
     }
 
-    /// 状态文件这路的信号要不要放行
+    /// Whether a signal from the state-file source is let through
     pub fn allow_status(&self, session_id: &str, sig: &Signal) -> bool {
         match category(sig) {
             Some(c) => !self.hook_seen.contains(&(session_id.to_string(), c)),
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn old_notification_without_type_falls_back_to_text() {
-        // #215 问题 4：Tauri 版把 hook 来的一律当等审批，还绕过了默认关闭的「等待回答」开关
+        // #215 problem 4: the Tauri version treated everything from hooks as waiting for approval, bypassing the off-by-default 「等待回答」 (waiting for answer) switch
         let v = json!({"hook_event_name":"Notification","session_id":"s","message":"Claude needs your permission to use Write"});
         assert_eq!(classify_hook_event(&v).unwrap().1, notify(Kind::NeedsPermission, "Claude needs your permission to use Write"));
         let v = json!({"hook_event_name":"Notification","session_id":"s","message":"Claude is waiting for your input"});
