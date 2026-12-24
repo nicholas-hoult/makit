@@ -431,6 +431,16 @@ pub fn replace_container(node: LayoutNode, id: &str, f: &mut dyn FnMut(Container
     }
 }
 
+/// The pane that sits in the window's top-left corner: the maximized one when there is one, otherwise the leaf reached by always
+/// taking the first child (the left of a left/right split, the top of a top/bottom split). With the sidebar collapsed its tab strip
+/// shares the top row with the traffic lights and the titlebar buttons, so it leaves room for them (#365).
+pub fn corner_container(ws: &WorkspaceState) -> &str {
+    match ws.maximized_container_id.as_deref() {
+        Some(id) if find_container(&ws.root, id).is_some() => id,
+        _ => first_container_id(&ws.root),
+    }
+}
+
 fn first_container_id(node: &LayoutNode) -> &str {
     match node {
         LayoutNode::Container(c) => &c.id,
@@ -1179,6 +1189,20 @@ mod tests {
         let mut ws = WorkspaceState { root, active_container_id: active.into(), maximized_container_id: max.map(String::from) };
         normalize(&mut ws);
         ws.maximized_container_id
+    }
+
+    /// Why this is tested: with the sidebar collapsed only this pane's tab strip makes room for the traffic lights (#365). Picking the
+    /// wrong one puts the lights over another pane's first tab, or leaves a gap in a pane that is not in the corner at all.
+    #[test]
+    fn corner_container_is_the_top_left_leaf_or_the_maximized_one() {
+        let ws = |root: LayoutNode, max: Option<&str>| WorkspaceState { root, active_container_id: "C2".into(), maximized_container_id: max.map(String::from) };
+        assert_eq!(corner_container(&ws(container("C1", &["t1"]), None)), "C1", "one pane");
+        let lr = LayoutNode::Split(SplitNode { dir: Dir::V, ratio: 0.5, a: Box::new(two_pane()), b: Box::new(container("C3", &["t3"])) });
+        assert_eq!(corner_container(&ws(lr.clone(), None)), "C1", "left column split top/bottom: its top pane, not the active one");
+        let right_first = LayoutNode::Split(SplitNode { dir: Dir::H, ratio: 0.5, a: Box::new(LayoutNode::Split(SplitNode { dir: Dir::V, ratio: 0.5, a: Box::new(container("C4", &["t4"])), b: Box::new(container("C5", &["t5"])) })), b: Box::new(container("C6", &["t6"])) });
+        assert_eq!(corner_container(&ws(right_first, None)), "C4", "top row split left/right: its left pane");
+        assert_eq!(corner_container(&ws(lr.clone(), Some("C3"))), "C3", "a maximized pane fills the window, so it is in the corner");
+        assert_eq!(corner_container(&ws(lr, Some("gone"))), "C1", "a stale maximized id falls back to the tree");
     }
 
     // ---- scripts/test-workspace-invariant.ts ----

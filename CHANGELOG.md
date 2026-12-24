@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- With the sidebar collapsed, the tabs move up into the top row: the bar that only held the traffic lights and the buttons is gone, the top row of panes shows its tabs next to them, and the window gains a row of space. The update pill moves next to the buttons (#365)
+
 ## [0.2.46] - 2026-12-24
 
 ### Fixed

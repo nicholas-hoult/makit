@@ -5,10 +5,10 @@
 //!
 //! ```text
 //! Sidebar expanded:  | width = sidebar width + 2px divider | (only above the sidebar); the workspace goes up to the window's top edge (#350)
-//! Sidebar collapsed: | full width, left part for the traffic lights and buttons, the right part is plain background |
-//!          ↑ absolutely positioned from x=78: [collapse sidebar button][bell slot][dev instance name tag]
+//! Sidebar collapsed: | only a corner block: traffic lights, [collapse sidebar button][bell slot][dev name tag][update pill] | (#365);
+//!                    the workspace goes up to the top edge and the top-left pane's tab strip starts after the block
 //! ```
-//! The "project · branch" title that used to be centred on the right half and the update pill in the top-right: the title is gone, the update pill moves with the bar (right end of the bar above the sidebar / of the full-width bar when collapsed).
+//! The "project · branch" title that used to be centred on the right half and the update pill in the top-right: the title is gone, the update pill sits at the right end of the bar above the sidebar, or at the end of the corner block when collapsed.
 //! - Dragging the window: the window is created with `is_movable: false`, so the native title strip no longer drags it (otherwise, with the workspace up at the top edge, dragging a tab in the top row of panes
 //!   would drag the whole window, #350). Only a press on this bar dragged past a threshold hands the current mouse event to `performWindowDragWithEvent:` (GPUI's
 //!   `start_window_move` is a no-op on mac)
@@ -31,8 +31,6 @@ use crate::state::AppState;
 use crate::theme::ActiveTheme;
 
 pub const TITLEBAR_H: f32 = 32.0;
-/// With the sidebar collapsed, the left segment is only as wide as the traffic lights
-pub const TRAFFIC_LIGHTS_W: f32 = 78.0;
 /// Left edge of the button group. The green light's right edge is at about 70; the icon is centred in a 20px button box, so its left is about +3; 78 gives about 11px of gap (68 too close, 84 too far)
 pub const CONTROLS_LEFT: f32 = 78.0;
 /// Titlebar icon buttons are 20×22 (24×22 in the TS version; tightened between icons since #238)
@@ -144,6 +142,9 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
     let hot = cx.try_global::<TitlebarResizerHot>().map(|h| h.0).unwrap_or(false);
     let bell = crate::notify::bell(cx);
     let _fullscreen = window.is_fullscreen(); // In fullscreen the TS only drops the `.tab` decoration line; the workspace has no such line here, so nothing to change
+    if collapsed {
+        return render_corner(&t, bell, cx);
+    }
 
     div()
         .id("app-titlebar")
@@ -151,10 +152,8 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
         .flex()
         .flex_none()
         .h(px(TITLEBAR_H))
-        // Expanded: only the strip above the sidebar (the workspace goes all the way up, #350). Collapsed: the whole width, so the
-        // traffic lights and the buttons are not drawn over a card.
-        .when(collapsed, |d| d.w_full())
-        .when(!collapsed, |d| d.w(gpui::px(sidebar_w + 2.0)))
+        // Only the strip above the sidebar (the workspace goes all the way up, #350); collapsed is `render_corner`
+        .w(gpui::px(sidebar_w + 2.0))
         .on_click(|ev: &ClickEvent, window, _| {
             if ev.click_count() == 2 {
                 window.titlebar_double_click();
@@ -179,78 +178,15 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
             div()
                 .flex_none()
                 .h_full()
-                .w(if collapsed { px(TRAFFIC_LIGHTS_W) } else { gpui::px(sidebar_w) })
+                .w(gpui::px(sidebar_w))
                 .bg(t.bg_soft),
         )
-        .when(!collapsed, |d| d.child(div().flex_none().w(px(2.0)).h_full().when(hot, |d| d.bg(t.accent))))
-        // Collapsed: the rest of the bar is just chrome. The "project · branch" title that used to be centred here is gone (#350): the
-        // tab strip and the sidebar already say it.
-        .when(collapsed, |d| d.child(div().flex_1().min_w_0().h_full().bg(t.bg_soft)))
-        // dev instance (dev.sh passes MAKIT_APP_NAME): a loud name tag next to the buttons, so a dev window is never mistaken for the real one (#242)
+        .child(div().flex_none().w(px(2.0)).h_full().when(hot, |d| d.bg(t.accent)))
         .when(crate::app::is_dev_instance(), |d| {
-            d.child(
-                div().absolute().left(px(BELL_LEFT + ICON_BTN_W + 14.0)).top_0().h(px(TITLEBAR_H)).flex().items_center().child(
-                    div()
-                        .flex_none()
-                        .px(px(6.0))
-                        .rounded(px(4.0))
-                        .bg(t.warning)
-                        .text_color(t.bg)
-                        .text_size(px(11.0))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .child(crate::app::app_name()),
-                ),
-            )
+            d.child(div().absolute().left(px(BELL_LEFT + ICON_BTN_W + 14.0)).top_0().h(px(TITLEBAR_H)).flex().items_center().child(dev_tag(&t)))
         })
         // Update pill (#200): right end of the titlebar, only while a newer release is waiting
-        .when_some(crate::update::available(cx), |d, release| {
-            let busy = matches!(crate::update::status(cx), crate::update::Status::Installing(_));
-            let label: gpui::SharedString = if busy { tr!("update.pill_installing").into() } else { ts!("update.pill", version = release.version.clone()).into() };
-            let tip = ts!("update.pill_tip", version = release.version.clone());
-            let theme = t.clone();
-            d.child(
-                div()
-                    .absolute()
-                    .right(px(10.0))
-                    .top_0()
-                    .h(px(TITLEBAR_H))
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .id("update-pill")
-                            .px(px(9.0))
-                            .h(px(20.0))
-                            .flex()
-                            .items_center()
-                            .rounded_full()
-                            .bg(theme.accent)
-                            .text_color(theme.accent_fg)
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .when(!busy, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
-                            .tooltip(crate::tooltip::tip(tip))
-                            .child(label)
-                            .on_click(move |ev: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                if busy {
-                                    return;
-                                }
-                                let release = release.clone();
-                                crate::overlays::show_context_menu(ev.position(), window, cx, move |_| {
-                                    let (r_install, r_notes, r_skip) = (release.clone(), release.clone(), release.clone());
-                                    vec![
-                                        crate::overlays::MenuItem::header(ts!("update.menu.title", version = release.version.clone())),
-                                        crate::overlays::MenuItem::action(tr!("update.menu.install"), move |_, cx| crate::update::install(r_install.clone(), cx)),
-                                        crate::overlays::MenuItem::action(tr!("update.menu.notes"), move |_, cx| cx.open_url(&r_notes.page_url)),
-                                        crate::overlays::MenuItem::separator(),
-                                        crate::overlays::MenuItem::action(tr!("update.menu.skip"), move |_, cx| crate::update::skip(&r_skip.version, cx)),
-                                    ]
-                                });
-                            }),
-                    ),
-            )
-        })
+        .when_some(update_pill(&t, cx), |d, pill| d.child(div().absolute().right(px(10.0)).top_0().h(px(TITLEBAR_H)).flex().items_center().child(pill)))
         // Button group: absolutely positioned, visible with the sidebar expanded or collapsed
         .child(
             div()
@@ -272,6 +208,132 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
                 .child(bell),
         )
         .into_any_element()
+}
+
+/// Width (window px) of the collapsed-sidebar corner block -- traffic lights, buttons, update pill -- as drawn last frame. The pane in
+/// the top-left corner starts its tab strip after it (#365); 0 while the sidebar is expanded.
+#[derive(Default, Clone, Copy)]
+pub struct CornerInset(pub f32);
+impl Global for CornerInset {}
+
+/// Gap between the last thing in the corner block and the first tab (design px)
+const CORNER_TRAILING_GAP: f32 = 6.0;
+
+/// Sidebar collapsed (#365): no full-width bar any more. The traffic lights, the buttons and the update pill sit in a block in the
+/// top-left corner, over the top-left pane's tab strip, which starts after it; the rest of the top row is the panes' own tab strips.
+/// Dragging the block moves the window, like the empty part of a tab strip does (#350).
+fn render_corner(t: &crate::theme::Theme, bell: AnyElement, cx: &mut App) -> AnyElement {
+    div()
+        .id("app-titlebar")
+        .absolute()
+        .top_0()
+        .left_0()
+        .h(px(TITLEBAR_H))
+        .flex()
+        .items_center()
+        .on_click(|ev: &ClickEvent, window, _| {
+            if ev.click_count() == 2 {
+                window.titlebar_double_click();
+            }
+        })
+        .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| {
+            cx.set_global(WindowDragArm { down: Some((f32::from(ev.position.x), f32::from(ev.position.y))), native: current_native_event() });
+        })
+        .on_mouse_move(|ev: &MouseMoveEvent, _, cx| {
+            let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.down) else { return };
+            if ev.pressed_button != Some(MouseButton::Left) {
+                cx.set_global(WindowDragArm::default());
+            } else if window_drag_started(down, (f32::from(ev.position.x), f32::from(ev.position.y))) {
+                let arm = std::mem::take(cx.global_mut::<WindowDragArm>());
+                start_window_drag(arm.native);
+            }
+        })
+        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm::default()))
+        .child(div().flex_none().w(px(CONTROLS_LEFT)).h_full())
+        .child(
+            icon_button("titlebar-sidebar-toggle", "icons/titlebar-sidebar-toggle.svg", 14.0, cx)
+                .tooltip(crate::tooltip::tip(ts!("titlebar.collapse_sidebar")))
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    window.dispatch_action(Box::new(app_act::ToggleSidebar), cx);
+                }),
+        )
+        .child(bell)
+        .when(crate::app::is_dev_instance(), |d| d.child(div().flex_none().ml(px(8.0)).child(dev_tag(t))))
+        .when_some(update_pill(t, cx), |d, pill| d.child(div().flex_none().ml(px(8.0)).child(pill)))
+        .child(div().flex_none().w(px(CORNER_TRAILING_GAP)).h_full())
+        // Measure the block for the corner pane's tab strip. A change is seen one frame late, so ask for that frame
+        .child(
+            gpui::canvas(
+                |b, window, cx| {
+                    let w = f32::from(b.size.width);
+                    if cx.try_global::<CornerInset>().map(|c| c.0) != Some(w) {
+                        cx.set_global(CornerInset(w));
+                        window.refresh();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .into_any_element()
+}
+
+/// dev instance (dev.sh passes MAKIT_APP_NAME): a loud name tag next to the buttons, so a dev window is never mistaken for the real one (#242)
+fn dev_tag(t: &crate::theme::Theme) -> gpui::Div {
+    div()
+        .flex_none()
+        .px(px(6.0))
+        .rounded(px(4.0))
+        .bg(t.warning)
+        .text_color(t.bg)
+        .text_size(px(11.0))
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(crate::app::app_name())
+}
+
+/// The update pill (#200), only while a newer release is waiting.
+fn update_pill(t: &crate::theme::Theme, cx: &App) -> Option<AnyElement> {
+    let release = crate::update::available(cx)?;
+    let busy = matches!(crate::update::status(cx), crate::update::Status::Installing(_));
+    let label: gpui::SharedString = if busy { tr!("update.pill_installing").into() } else { ts!("update.pill", version = release.version.clone()).into() };
+    let tip = ts!("update.pill_tip", version = release.version.clone());
+    let theme = t.clone();
+    Some(
+        div()
+            .id("update-pill")
+            .px(px(9.0))
+            .h(px(20.0))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(theme.accent)
+            .text_color(theme.accent_fg)
+            .text_size(px(11.0))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .when(!busy, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
+            .tooltip(crate::tooltip::tip(tip))
+            .child(label)
+            .on_click(move |ev: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                if busy {
+                    return;
+                }
+                let release = release.clone();
+                crate::overlays::show_context_menu(ev.position(), window, cx, move |_| {
+                    let (r_install, r_notes, r_skip) = (release.clone(), release.clone(), release.clone());
+                    vec![
+                        crate::overlays::MenuItem::header(ts!("update.menu.title", version = release.version.clone())),
+                        crate::overlays::MenuItem::action(tr!("update.menu.install"), move |_, cx| crate::update::install(r_install.clone(), cx)),
+                        crate::overlays::MenuItem::action(tr!("update.menu.notes"), move |_, cx| cx.open_url(&r_notes.page_url)),
+                        crate::overlays::MenuItem::separator(),
+                        crate::overlays::MenuItem::action(tr!("update.menu.skip"), move |_, cx| crate::update::skip(&r_skip.version, cx)),
+                    ]
+                });
+            })
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]

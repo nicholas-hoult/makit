@@ -206,17 +206,11 @@ impl Render for Root {
                         .child(ts!("app.load_failed", error = e)),
                 )
             })
-            // Collapsed sidebar: a full-width titlebar over the workspace (the traffic lights must not sit on a card).
+            // Collapsed sidebar: the workspace runs all the way to the top too, and the titlebar is only a block in the top-left corner,
+            // drawn over the corner pane's tab strip, which starts after it (#365).
             // Expanded: the titlebar is only the strip above the sidebar and the workspace runs all the way to the top (#350).
             .child(if collapsed {
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(titlebar)
-                    .child(div().flex_1().min_h_0().w_full().child(self.workspace.clone()))
+                div().relative().flex().flex_1().min_h_0().w_full().child(div().size_full().child(self.workspace.clone())).child(titlebar)
             } else {
                 div()
                     .flex()

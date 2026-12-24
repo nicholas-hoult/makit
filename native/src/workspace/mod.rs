@@ -996,6 +996,18 @@ impl WorkspaceView {
         let handle = handle.clone();
         let drop_idx = self.tab_drop.as_ref().filter(|(cid, _)| *cid == c.id).map(|(_, i)| *i);
         let len = c.tabs.len();
+        // Sidebar collapsed: the top-left pane's tabs start after the corner block (traffic lights + titlebar buttons) that sits over
+        // the left end of its strip (#365). Both widths are window px; the card's own left edge is taken off
+        let corner_pad = {
+            let s = self.state.read(cx);
+            if s.prefs.sidebar.collapsed && model::corner_container(&s.workspace.state) == c.id {
+                let inset = cx.try_global::<titlebar::CornerInset>().map(|i| i.0).unwrap_or(0.0);
+                let left = self.pane_bounds.borrow().get(&c.id).map(|b| f32::from(b.origin.x)).unwrap_or(0.0);
+                (inset - left).max(0.0)
+            } else {
+                0.0
+            }
+        };
         let tabs: Vec<AnyElement> = c
             .tabs
             .iter()
@@ -1248,7 +1260,7 @@ impl WorkspaceView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .pl(px(TAB_INSET / 2.0))
+                    .map(|d| if corner_pad > 0.0 { d.pl(gpui::px(corner_pad)) } else { d.pl(px(TAB_INSET / 2.0)) })
                     .overflow_x_scroll()
                     .track_scroll(&handle)
                     .children(tabs),
