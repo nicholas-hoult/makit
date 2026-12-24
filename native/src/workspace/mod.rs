@@ -1,27 +1,27 @@
-//! 工作区视图：把 `AppState.workspace`（递归分割树，纯逻辑在 model.rs）画出来，并持有每个标签的终端实体。
+//! Workspace view: draws `AppState.workspace` (a recursive split tree, pure logic in model.rs) and owns each tab's terminal entity.
 //!
-//! 对照源：`WorkspaceView.tsx`（布局 / 分割线 / 拖放）、`ContainerView.tsx`（标签条 / 欢迎卡）、
-//! `App.tsx`（标题栏、闪牌、⌘数字 / ⌥⌘ 导航、右键菜单）、App.css 同名段落（尺寸 / 颜色 / 动画全照它的数值）。
+//! Sources: `WorkspaceView.tsx` (layout / dividers / drag and drop), `ContainerView.tsx` (tab strip / welcome card),
+//! `App.tsx` (titlebar, flash, ⌘digit / ⌥⌘ navigation, context menus), and the matching App.css sections (sizes / colours / animations all use its numbers).
 //!
-//! | 文件 | 内容 |
+//! | File | Contents |
 //! |---|---|
-//! | `model.rs` | 递归分割树 + useWorkspace 的各个 handler（纯逻辑） |
-//! | `drop.rs` | 落点四区、插入线、路径引号（纯逻辑） |
-//! | `flash.rs` | pane 闪牌的图标套 / 名字 / 关键帧（纯逻辑） |
-//! | `labels.rs` | 标题栏文字、标签标题、状态点（纯逻辑） |
-//! | `splitter.rs` | 分割线 ratio、命中区；`PaneResizing` 全局（给终端包的行列分离接口） |
-//! | `welcome.rs` | 欢迎卡（键位读单一快捷键表） |
-//! | `titlebar.rs` | 自绘标题栏（铃铛 / 侧栏分隔线的挂点） |
-//! | `dnd.rs` | 拖拽载荷（`TabDrag` / `SessionDrag`）+ 拖动影子 |
-//! | `menu.rs` | 右键菜单的临时最小实现（等 D 包的通用组件） |
-//! | `selftest.rs` | 无人值守自检 `MAKIT_NATIVE_SELFTEST=workspace` |
+//! | `model.rs` | Recursive split tree + the useWorkspace handlers (pure logic) |
+//! | `drop.rs` | Four drop zones, insertion marker, path quoting (pure logic) |
+//! | `flash.rs` | Pane flash icon sets / name / keyframes (pure logic) |
+//! | `labels.rs` | Titlebar text, tab titles, status dots (pure logic) |
+//! | `splitter.rs` | Divider ratio, hit area; the `PaneResizing` global (the deferred-reflow hook for the terminal package) |
+//! | `welcome.rs` | Welcome card (keys read from the single shortcut table) |
+//! | `titlebar.rs` | Custom-drawn titlebar (mount points for the bell / sidebar divider) |
+//! | `dnd.rs` | Drag payloads (`TabDrag` / `SessionDrag`) + drag preview |
+//! | `menu.rs` | Temporary minimal context menu (until package D's shared component) |
+//! | `selftest.rs` | Unattended self-test `MAKIT_NATIVE_SELFTEST=workspace` |
 //!
-//! 约定：
-//! - 改树一律 `state.update(cx, |s, cx| { s.workspace.xxx(..); s.workspace_changed(cx) })`，
-//!   这个视图 observe 了 AppState，会自己重画、自己把焦点给当前标签的终端。
-//! - 关标签返回的 tab id 必须交给 `shutdown_tabs` 杀终端（模型不碰终端）。
-//! - 布局用 flex 按 ratio 等比排（和 TS 的绝对定位等价：RESIZER_PX = 0），分割线是叠在 split 上的 10px 抓取盒。
-//!   最大化时只画那一个 container；别的 container 的终端实体留在 `terminals` 里不销毁（= TS 的 display:none 保活）。
+//! Conventions:
+//! - Every tree change goes through `state.update(cx, |s, cx| { s.workspace.xxx(..); s.workspace_changed(cx) })`;
+//!   this view observes AppState, so it redraws and gives focus to the current tab's terminal by itself.
+//! - Tab ids returned by closing tabs must go to `shutdown_tabs` to kill their terminals (the model never touches terminals).
+//! - Layout uses flex sized by ratio (equivalent to the TS absolute positioning with RESIZER_PX = 0); a divider is a 10px grab box over the split.
+//!   When maximized only that one container is drawn; the other containers' terminal entities stay in `terminals` (= the TS display:none keep-alive).
 
 pub mod dnd;
 pub mod drop;
@@ -61,7 +61,6 @@ use model::{
 };
 use splitter::{drag_ratio, PaneResizing, HIT_PX};
 
-/// 标签条高度（`.container-tab-bar { flex: 0 0 28px }`）
 /// Tab strip height. 32 = the titlebar height; the tab pills sit TAB_INSET inside it on every side (#348)
 pub const TAB_BAR_H: f32 = 32.0;
 /// Pane card texture: rim opacity (neutral / focused pane, accent) and the header strip's lift over the body colour.
@@ -86,7 +85,7 @@ struct Term {
     _subs: Vec<Subscription>,
 }
 
-/// 拖分割线时 on_drag 的载荷（只用来让 GPUI 进入拖拽状态、保持光标）
+/// on_drag payload while dragging a divider (only there to put GPUI into drag state and keep the cursor)
 #[derive(Clone)]
 struct SplitDrag {
     id: String,
@@ -103,7 +102,7 @@ struct Flash {
     container_id: String,
     icon: Option<&'static str>,
     name: String,
-    /// 这是第几个 pane（1–9，对应 ⌥⌘N）；超过 9 个没有数字键，不显示提示
+    /// Which pane this is (1–9, for ⌥⌘N); beyond 9 there is no digit key, so no hint is shown
     number: Option<usize>,
     seq: u64,
 }
@@ -118,33 +117,33 @@ pub struct WorkspaceView {
     state: Entity<AppState>,
     terminals: HashMap<String, Term>,
     focus: FocusHandle,
-    /// 上次把焦点给了哪个标签：当前标签变了才重新给（不和侧栏 / 浮层抢焦点）
+    /// Which tab last got focus: only refocus when the current tab changes (don't steal focus from the sidebar / overlays)
     focused_tab: Option<String>,
     _observe: Subscription,
     activation_sub: Option<Subscription>,
-    /// 工作区的实际尺寸（⌥⌘方向键按真实比例算几何位置，同 TS 读 `.workspace-view` 的 clientWidth / Height）
+    /// Actual workspace size (⌥⌘arrow computes geometry at real proportions, like TS reading `.workspace-view`'s clientWidth / Height)
     size: Rc<Cell<Size<Pixels>>>,
     split_drag: Option<SplitDragStart>,
     hover_split: Option<String>,
-    /// 拖到哪个 pane 的哪一侧（落点浮层）
+    /// Which side of which pane is being dragged over (drop overlay)
     hover_drop: Option<(String, Dir, Side)>,
-    /// 标签拖到哪个 container 的第几个位置（插入线）
+    /// Which container and position a tab is being dragged to (insertion marker)
     tab_drop: Option<(String, usize)>,
     dragging_tab: Option<String>,
     flash: Option<Flash>,
     flash_seq: u64,
-    /// 每个 container 的标签条滚动 + 上次滚到的 active 标签（active 变了才滚）
+    /// Per container: tab strip scroll + the active tab last scrolled to (scroll only when active changes)
     tab_scroll: HashMap<String, (ScrollHandle, String)>,
-    /// pane / tab 右键菜单要用 D 包的通用组件（`overlays::show_context_menu`），它的 build 闭包
-    /// 只给 `&App`，没有 `cx.entity()` 可拿——自己留一份弱引用
+    /// Pane / tab context menus use package D's shared component (`overlays::show_context_menu`), whose build closure
+    /// only gets `&App`, with no `cx.entity()` available, so we keep our own weak reference
     self_weak: WeakEntity<Self>,
-    /// 每个 pane 上一帧的窗口坐标矩形（⌘F 搜索条贴当前 pane 的右上角）
+    /// Each pane's window-space rectangle from the last frame (the ⌘F search bar sticks to the current pane's top right)
     pane_bounds: Rc<RefCell<HashMap<String, gpui::Bounds<Pixels>>>>,
-    /// 启动目录不在的标签各自带一个恢复选择器（#239），挂在那块 pane 的底部
+    /// Each tab whose start directory is missing gets its own recovery picker (#239), mounted at the bottom of that pane
     recover_pickers: HashMap<String, (Entity<crate::overlays::recover::RecoverPicker>, Subscription)>,
-    /// 可重排视图（#231）：每个「绑定了会话」的标签一个，开关关掉 / 会话解绑时拆掉
+    /// Reflow views (#231): one per tab "bound to a session", torn down when the switch is turned off / the session is unbound
     hybrids: HashMap<String, Entity<crate::transcript_view::hybrid::HybridView>>,
-    /// 欢迎卡「查看全部快捷键」有没有被点开过（#256 A4）。不持久化：每次重开都从折叠开始，对新用户更合适
+    /// Whether the welcome card's 「查看全部快捷键」 (show all shortcuts) was expanded (#256 A4). Not persisted: starts collapsed each launch, better for new users
     shortcuts_expanded: bool,
 }
 
@@ -190,7 +189,7 @@ impl WorkspaceView {
         self.shutdown_tabs(&closed, cx);
     }
 
-    /// 杀掉这些标签的终端（关标签 / 关 pane 之后调）
+    /// Kill these tabs' terminals (called after closing tabs / panes)
     pub fn shutdown_tabs(&mut self, ids: &[String], cx: &mut Context<Self>) {
         for id in ids {
             self.recover_pickers.remove(id);
@@ -201,7 +200,7 @@ impl WorkspaceView {
         }
     }
 
-    /// 启动目录不在：给这个标签出恢复选择器（#239）。同一个标签已经有就把焦点给它
+    /// Start directory missing: show a recovery picker for this tab (#239). If the tab already has one, focus it
     pub fn show_recover(&mut self, tab_id: String, cwd: String, session_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((p, _)) = self.recover_pickers.get(&tab_id) {
             window.focus(&p.read(cx).focus_handle());
@@ -215,7 +214,7 @@ impl WorkspaceView {
         let sub = cx.subscribe_in(&picker, window, move |this: &mut Self, _, ev: &crate::overlays::recover::RecoverEvent, _, cx| match ev {
             crate::overlays::recover::RecoverEvent::Close => {
                 this.recover_pickers.remove(&tid);
-                // 焦点还给终端：清掉「上次给过谁」，下一帧 sync_focus 重新给
+                // Give focus back to the terminal: clear "who had it last" so sync_focus gives it again next frame
                 this.focused_tab = None;
                 cx.notify();
             }
@@ -224,8 +223,8 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    /// 按「全局开关 + 这个标签有没有绑定会话」决定要不要给它一个可重排视图（#231 TRD §17）：
-    /// 开关开着且绑定了会话 → 有（会话 id 变了就重建，读新会话的文件）；否则拆掉并让终端回到整块画
+    /// Decide from "global switch + whether this tab is bound to a session" whether it gets a reflow view (#231 TRD §17):
+    /// switch on and bound to a session -> yes (rebuilt on session id change, reading the new session's file); otherwise torn down, terminal draws whole again
     fn sync_hybrid(&mut self, tab_id: &str, cx: &mut Context<Self>) {
         let want = {
             let s = self.state.read(cx);
@@ -249,13 +248,13 @@ impl WorkspaceView {
         }
     }
 
-    /// 自检用：这个标签的恢复选择器 (选项数, 选中项, 忙)
-    /// 自检：欢迎卡「查看全部快捷键」的折叠状态（#256 A4）
+    /// For self-test: this tab's recovery picker (option count, selected item, busy)
+    /// Self-test: collapsed state of the welcome card's 「查看全部快捷键」 (show all shortcuts) (#256 A4)
     pub fn debug_shortcuts_expanded(&self) -> bool {
         self.shortcuts_expanded
     }
 
-    /// 自检：点一下「查看全部快捷键」/「收起快捷键」
+    /// Self-test: click 「查看全部快捷键」 (show all shortcuts) / 「收起快捷键」 (hide shortcuts)
     pub fn debug_toggle_shortcuts(&mut self, cx: &mut Context<Self>) {
         self.shortcuts_expanded = !self.shortcuts_expanded;
         cx.notify();
@@ -291,7 +290,7 @@ impl WorkspaceView {
         collect_containers(&self.state.read(cx).workspace.state.root).len()
     }
 
-    // ---- 动作（根视图把全局 action 转发到这里）----
+    // ---- Actions (the root view forwards global actions here) ----
 
     pub fn new_tab(&mut self, cx: &mut Context<Self>) {
         let cid = self.active_container_id(cx);
@@ -313,7 +312,7 @@ impl WorkspaceView {
         self.close_tab(&cid, &tid, cx);
     }
 
-    /// 关标签的唯一入口（⌘W / × / 右键「关闭」/ 终端退出）：先杀掉会话记下的逃出进程组的子进程，再关（#171 同形）
+    /// Sole entry for closing a tab (⌘W / × / menu 「关闭」 (Close) / terminal exit): first kill the session's recorded escaped-process-group children, then close (as #171)
     pub fn close_tab(&mut self, cid: &str, tid: &str, cx: &mut Context<Self>) {
         self.kill_escaped_children(tid, cx);
         self.update_ws(cx, |w| w.close_tab(cid, tid));
@@ -442,7 +441,7 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    /// 批量关（关闭其他 / 关闭右侧）：倒序关，中间态不让 active 在剩下的标签之间来回跳
+    /// Close in bulk (close others / close to the right): close in reverse order so active doesn't bounce between the remaining tabs midway
     fn close_tabs(&mut self, cid: &str, tids: &[String], cx: &mut Context<Self>) {
         for tid in tids.iter().rev() {
             self.close_tab(cid, tid, cx);
@@ -475,7 +474,7 @@ impl WorkspaceView {
         });
     }
 
-    /// ⌥⌘1–9：第 n 个 pane，并闪牌
+    /// ⌥⌘1–9: the n-th pane, with a flash
     pub fn focus_nth_pane(&mut self, n: usize, cx: &mut Context<Self>) {
         let Some(id) = self.state.read(cx).workspace.nth_container(n) else { return };
         self.update_ws(cx, |w| {
@@ -485,7 +484,7 @@ impl WorkspaceView {
         self.flash_container(&id, cx);
     }
 
-    /// ⌥⌘方向键：几何方向切 pane（按工作区真实尺寸算），并闪牌；只有 1 个 pane 时不动
+    /// ⌥⌘arrow: switch pane by geometric direction (using the real workspace size), with a flash; does nothing with only 1 pane
     pub fn focus_pane_dir(&mut self, dir: Direction, cx: &mut Context<Self>) {
         if self.pane_count(cx) <= 1 {
             return;
@@ -526,7 +525,7 @@ impl WorkspaceView {
         }
     }
 
-    /// 目标 pane 中央浮出「图标 + 名字」的牌，0.7s 淡出；连续触发直接替换。E 通知包「从通知跳转」也调它
+    /// An "icon + name" card pops up mid-pane, fading out over `FLASH_MS` (0.85s); repeated triggers replace it. Also called by notification package E's "jump from notification"
     pub fn flash_container(&mut self, cid: &str, cx: &mut Context<Self>) {
         let (icon, name, number) = {
             let s = self.state.read(cx);
@@ -555,7 +554,7 @@ impl WorkspaceView {
         .detach();
     }
 
-    // ---- 终端 ----
+    // ---- Terminals ----
 
     fn ensure_terminal(&mut self, c: &ContainerNode, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = c.tabs.iter().find(|t| t.id == c.active_tab_id) else { return };
@@ -580,14 +579,14 @@ impl WorkspaceView {
         let tid_input = tab_id.clone();
         let tid_resume = tab_id.clone();
         let sub = cx.subscribe_in(&view, window, move |_: &mut Self, _, ev: &TerminalEvent, window, cx| match ev {
-            // 进程退出不关标签（同 Tauri）：终端里已经写了「[进程已退出]」，留着能看 claude 最后的输出，用户自己 ⌘W 关
+            // Exit doesn't close the tab (as Tauri): the terminal shows 「[进程已退出]」 ([process exited]); claude's last output stays readable, user closes with ⌘W
             TerminalEvent::Exited => cx.notify(),
             TerminalEvent::TitleChanged => cx.notify(),
             // Enter in a terminal whose process has exited: run it again in place (#287). Capacity-checked like a
             // fresh open (#D-2106): needs `window` for the confirm dialog, hence `subscribe_in` and not `subscribe`
             TerminalEvent::ResumeRequested => crate::overlays::session_ops::resume_known_tab(&tid_resume, window, cx),
         });
-        // 启动目录：不在了 → D 的恢复对话框；按会话起始目录校正了 → 写回标签的 cwd
+        // Start directory: missing -> package D's recovery dialog; corrected from the session's start directory -> write it back to the tab's cwd
         let spawn_sub = cx.subscribe_in(&view, window, move |this: &mut Self, _, ev: &TerminalSpawnEvent, window, cx| match ev {
             TerminalSpawnEvent::CwdMissing(dir) => crate::overlays::recover::cwd_missing(&tid, dir, window, cx),
             TerminalSpawnEvent::CwdCorrected(dir) => this.state.update(cx, |s, cx| {
@@ -595,15 +594,15 @@ impl WorkspaceView {
                 s.workspace_changed(cx);
             }),
         });
-        // 在某个会话的终端里打字 = 看过它的通知（E）。会话 id 按标签**现在**的绑定查：
-        // shell / 新建标签里手动起的 claude 是后绑上的，终端启动时的 spec 里没有它
+        // Typing in a session's terminal = having seen its notifications (E). The session id is looked up from the tab's **current** binding:
+        // a claude started by hand in a shell / new tab is bound later and is not in the spec the terminal started with
         let input_sub = cx.subscribe(&view, move |this: &mut Self, _, ev: &UserInput, cx| {
             let bound = this.state.read(cx).workspace.locate_tab(&tid_input).and_then(|(_, t)| t.session_id.clone());
             if let Some(sid) = bound.or_else(|| ev.session_id.clone()) {
                 crate::notify::Notifier::global(cx).update(cx, |n, cx| n.mark_session_read(&sid, cx));
             }
         });
-        // 搜索进度 → D 的搜索条计数
+        // Search progress -> package D's search bar count
         let search_sub = cx.subscribe(&view, |_, _, ev: &SearchResults, cx| {
             crate::overlays::search_bar::report_progress(Some(crate::overlays::search_count::SearchProgress { index: ev.index, count: ev.count }), cx);
         });
@@ -630,12 +629,12 @@ impl WorkspaceView {
         tab_title(tab, tab.session_id.as_deref().and_then(|id| s.session(id)))
     }
 
-    // ---- 拖放 ----
+    // ---- Drag and drop ----
 
     fn on_tab_bar_drop(&mut self, cid: &str, d: &TabDrag, cx: &mut Context<Self>) {
         let idx = self.tab_drop.take().filter(|(c, _)| c == cid).map(|(_, i)| i);
         if d.container_id == cid {
-            // 同 container 内重排；没落在某个标签上（idx 为空）就不动
+            // Reorder within the same container; if not dropped on a tab (idx is None), do nothing
             if let Some(i) = idx {
                 let tid = d.tab_id.clone();
                 self.update_ws(cx, |w| {
@@ -679,9 +678,9 @@ impl WorkspaceView {
         self.hover_drop.take().filter(|(c, _, _)| c == cid).map(|(_, d, s)| (d, s))
     }
 
-    /// Finder 拖文件进来：在这个 pane 当前标签的命令行里插路径（不分屏），然后焦点跟过去。
-    /// 走 `insert_paths`（= 粘贴语义，按程序状态决定括号粘贴），不走 IME 上屏那条路——
-    /// 文件名可以带换行，裸写进 PTY 的话那个换行就是回车，会把半截命令直接执行掉（#226 修）
+    /// Files dragged in from Finder: insert the paths into the command line of this pane's current tab (no split), then move focus there.
+    /// Goes through `insert_paths` (= paste semantics, bracketed paste depending on program state), not the IME commit path:
+    /// file names can contain newlines, and written raw into the PTY a newline is Enter, running a half-typed command (#226 fix)
     fn on_files_drop(&mut self, cid: &str, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         if paths.paths().is_empty() {
             return;
@@ -694,10 +693,10 @@ impl WorkspaceView {
         view.read(cx).focus_handle(cx).focus(window);
     }
 
-    // ---- 右键菜单 ----
+    // ---- Context menus ----
 
-    /// D 包的通用右键菜单组件（Esc 关、点外面关、关掉后焦点还回去，都是它管）。
-    /// build 闭包每次弹菜单只给 `&App`，没有 `cx.entity()`，用 `self_weak` 代替
+    /// Package D's shared context menu component (closing on Esc, closing on outside click, returning focus afterwards are all its job).
+    /// Each time a menu opens the build closure only gets `&App`, with no `cx.entity()`, so `self_weak` stands in
     fn menu_items(&self, target: &MenuTarget, cx: &App) -> Vec<crate::overlays::MenuItem> {
         use crate::overlays::{show_toast, toast, MenuItem as OM};
         let w = self.self_weak.clone();
@@ -713,7 +712,7 @@ impl WorkspaceView {
                     OM::action(tr!("workspace.menu.split_down"), move |_, cx| drop(w2.update(cx, |v, cx| v.split_container(&c2, Dir::H, cx)))),
                     OM::action(tr!("workspace.menu.new_terminal"), move |_, cx| drop(w3.update(cx, |v, cx| v.new_shell_in(&c3, cx)))),
                     OM::separator(),
-                    // 明确写「当前」：这个菜单是在 pane 上右键弹的，没有「某个 tab」可指
+                    // Say 「当前」 (current) explicitly: this menu comes from a right-click on the pane, so there is no particular tab to point at
                     OM::action(tr!("workspace.menu.close_current"), move |_, cx| drop(w4.update(cx, |v, cx| v.close_tab(&c4, &tid, cx)))).disabled(tid_empty),
                 ]
             }
@@ -723,7 +722,7 @@ impl WorkspaceView {
                 let others = tabs_to_close(&c.tabs, tid, CloseScope::Others);
                 let right = tabs_to_close(&c.tabs, tid, CloseScope::Right);
                 let meta = tab.session_id.as_deref().and_then(|id| s.session(id));
-                // 会话的真实 cwd 优先：用户可能在终端里 cd 走了
+                // Prefer the session's real cwd: the user may have cd'd elsewhere in the terminal
                 let cwd = meta
                     .map(|m| if !m.last_cwd.is_empty() { m.last_cwd.clone() } else { m.cwd.clone() })
                     .filter(|p| !p.is_empty())
@@ -784,7 +783,7 @@ impl WorkspaceView {
                     OM::action(tr!("workspace.menu.close_others"), close_others).disabled(others.is_empty()),
                     OM::action(tr!("workspace.menu.close_right"), close_right).disabled(right.is_empty()),
                     OM::separator(),
-                    // 只有一个 tab 时禁用：拆出去还是「一个 pane 一个 tab」，而且源 container 会先被摘掉
+                    // Disabled with only one tab: moving it out still gives "one pane, one tab", and the source container would be removed first
                     OM::action(tr!("workspace.menu.move_right"), mv(Dir::V)).disabled(single),
                     OM::action(tr!("workspace.menu.move_down"), mv(Dir::H)).disabled(single),
                     OM::separator(),
@@ -807,7 +806,7 @@ impl WorkspaceView {
         }
     }
 
-    // ---- 渲染 ----
+    // ---- Rendering ----
 
     fn render_node(&mut self, node: &LayoutNode, maximized: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match node {
@@ -843,8 +842,8 @@ impl WorkspaceView {
             Dir::V => (wash(div().absolute().top_0().left_0().h_full().w(relative(ra))), wash(div().absolute().top_0().right_0().h_full().w(relative(rb)))),
             Dir::H => (wash(div().absolute().top_0().left_0().w_full().h(relative(ra))), wash(div().absolute().bottom_0().left_0().w_full().h(relative(rb)))),
         });
-        // 抓取盒：左右分时 10px 宽、从标签条下面开始（TS 里标签条 z-index 高过分割线，标签条那一截点不到分割线）；
-        // 上下分时只有边界上方 5px（下方 5px 被下面 pane 的标签条盖住，同 TS）
+        // Grab box: for a left/right split, 10px wide, starting below the tab strip (in TS the tab strip's z-index is above the divider, so that stretch can't be grabbed);
+        // for a top/bottom split, only the 5px above the boundary (the 5px below is covered by the lower pane's tab strip, as in TS)
         let half = (HIT_PX / 2.0) as f32;
         let handle = match dir {
             Dir::V => div().absolute().top(px(TAB_BAR_H + PANE_GAP / 2.0)).bottom_0().left(relative(ra)).ml(px(-half)).w(px(HIT_PX as f32)).cursor_ew_resize(),
@@ -913,7 +912,7 @@ impl WorkspaceView {
 
     fn end_split_drag(&mut self, cx: &mut Context<Self>) {
         if self.split_drag.take().is_some() {
-            // 松手：终端把延后的列数重排立即做掉（#203，见 splitter::PaneResizing）
+            // Released: terminals run their deferred column reflow right away (#203, see splitter::PaneResizing)
             cx.set_global(PaneResizing(false));
             for t in self.terminals.values() {
                 t.view.update(cx, |v, cx| v.flush_resize(cx));
@@ -987,7 +986,7 @@ impl WorkspaceView {
             None => c.active_tab_id.clone(),
         };
         let (handle, last) = self.tab_scroll.entry(c.id.clone()).or_insert_with(|| (ScrollHandle::new(), String::new()));
-        // active 标签溢出到视野外时滚回来（只在 active 或它的标题变了的时候滚，不跟用户手动横滚抢）
+        // Scroll the active tab back into view when it overflows (only when active or its title changes, so we don't fight the user's manual horizontal scroll)
         if *last != scroll_key {
             if let Some(i) = active_idx {
                 handle.scroll_to_item(i);
@@ -1071,7 +1070,7 @@ impl WorkspaceView {
                                     .tooltip(crate::tooltip::tip(tr!("workspace.tooltip.locate")))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                         cx.stop_propagation();
-                                        // 先切到这个标签，再让侧栏定位「当前会话」（B 包的 RevealActive）
+                                        // Switch to this tab first, then have the sidebar reveal the current session (package B's RevealActive)
                                         this.update_ws(cx, |w| {
                                             w.tab_click(&cid, &tid);
                                             vec![]
@@ -1133,7 +1132,7 @@ impl WorkspaceView {
                     .on_mouse_down(MouseButton::Right, {
                         let (cid, tid) = (cid.clone(), tid.clone());
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            // 拦住：冒到 pane 上弹的是 pane 菜单，那个菜单的「关闭」关的是 active tab
+                            // Stop here: bubbling to the pane would open the pane menu, whose 「关闭」 (Close) closes the active tab
                             cx.stop_propagation();
                             let (weak, target) = (this.self_weak.clone(), MenuTarget::Tab { cid: cid.clone(), tid: tid.clone() });
                             crate::overlays::show_context_menu(ev.position, window, cx, move |cx| {
@@ -1255,7 +1254,7 @@ impl WorkspaceView {
                     .children(tabs),
             )
             .child(actions)
-            // 空白处双击新建 shell（标签 / 按钮上的点击已经 stop_propagation）
+            // Double-click on empty space opens a new shell (clicks on tabs / buttons already stop_propagation)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 if ev.click_count() == 2 {
                     this.new_shell_in(&c5, cx);
@@ -1273,7 +1272,7 @@ impl WorkspaceView {
             .on_drag_move({
                 let cid = c.id.clone();
                 cx.listener(move |this, ev: &DragMoveEvent<TabDrag>, _, cx| {
-                    // 拖出标签条：插入线收掉
+                    // Dragged out of the tab strip: remove the insertion marker
                     if !ev.bounds.contains(&ev.event.position) && this.tab_drop.as_ref().is_some_and(|(c, _)| *c == cid) {
                         this.tab_drop = None;
                         cx.notify();
@@ -1379,7 +1378,7 @@ impl WorkspaceView {
                 }
             }))
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.on_files_drop(&c5, paths, window, cx)))
-            // 右键：落在终端里归终端菜单（A / D 包），这里只管没有终端的空 pane（欢迎卡）
+            // Right-click: inside a terminal it's the terminal menu's job (packages A / D); here we only handle an empty pane with no terminal (welcome card)
             .when(c.tabs.is_empty(), |d| {
                 d.on_mouse_down(
                     MouseButton::Right,
@@ -1410,36 +1409,36 @@ impl WorkspaceView {
             .into_any_element()
     }
 
-    /// 把焦点还给当前标签的终端（侧栏 Esc 用；B 侧栏包加的）：清掉「上次给过谁」，下一帧 sync_focus 重新给
-    /// 当前标签的终端（没开过 / 空工作区为 None）
+    /// Give focus back to the current tab's terminal (used by sidebar Esc; added by sidebar package B): clear "who had it last" so sync_focus gives it again next frame
+    /// The current tab's terminal (None if never opened / empty workspace)
     pub fn active_terminal(&self, cx: &App) -> Option<Entity<TerminalView>> {
         let id = self.state.read(cx).workspace.active_tab()?.id.clone();
         self.terminals.get(&id).map(|t| t.view.clone())
     }
 
-    /// 随便哪个标签的终端（不要求是当前 active 的）。目录丢失的通知要写进**那一个**面板，不是当前 pane
+    /// The terminal of any tab (not necessarily the active one). A missing-directory notice must be written into **that** panel, not the current pane
     pub fn terminal_for_tab(&self, tab_id: &str) -> Option<Entity<TerminalView>> {
         self.terminals.get(tab_id).map(|t| t.view.clone())
     }
 
-    /// 往绑着这个会话的终端里写（本机会话接口，#299）。会话没有在 makit 的标签里开着就报错，不写到别处
+    /// Write into the terminal bound to this session (local session interface, #299). Errors if the session isn't open in a makit tab; never writes elsewhere
     pub fn write_to_session(&self, session_id: &str, bytes: Vec<u8>, cx: &mut Context<Self>) -> Result<(), String> {
         let tab_id = self.state.read(cx).workspace.tab_of_session(session_id).ok_or("session not open in makit")?;
         let view = self.terminals.get(&tab_id).map(|t| t.view.clone()).ok_or("session not open in makit")?;
         view.update(cx, |v, _| v.write_remote(bytes));
-        // 看得出哪次输入不是自己在键盘上敲的
+        // Make it visible which input was not typed on this keyboard
         crate::overlays::show_toast(ts!("link.toast.remote_input"), crate::overlays::toast::REMOTE_INPUT, cx);
         Ok(())
     }
 
-    /// 绑着这个会话的终端的屏幕快照（本机会话接口，#299）
+    /// Screen snapshot of the terminal bound to this session (local session interface, #299)
     pub fn screen_of_session(&self, session_id: &str, cx: &mut Context<Self>) -> Result<makit_core::link::Screen, String> {
         let tab_id = self.state.read(cx).workspace.tab_of_session(session_id).ok_or("session not open in makit")?;
         let view = self.terminals.get(&tab_id).map(|t| t.view.clone()).ok_or("session not open in makit")?;
         Ok(view.read(cx).screen_snapshot())
     }
 
-    /// 当前 pane 上一帧的窗口坐标矩形
+    /// The current pane's window-space rectangle from the last frame
     pub fn active_pane_bounds(&self, cx: &App) -> Option<gpui::Bounds<Pixels>> {
         let cid = self.state.read(cx).workspace.state.active_container_id.clone();
         self.pane_bounds.borrow().get(&cid).copied()
@@ -1450,12 +1449,12 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    /// 当前标签变了就把焦点给它的终端；窗口里谁都没焦点时也要给（否则快捷键全失灵，见下）
+    /// When the current tab changes, focus its terminal; also do so when nothing in the window has focus (otherwise all shortcuts break, see below)
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.state.read(cx).workspace.active_tab().map(|t| t.id.clone());
-        // 「谁都没焦点」必须补：GPUI 没有焦点时按键 / action 派发到 dispatch 树的根节点，而根视图的 on_action
-        // 挂在它下面一层的 div 上，冒泡够不着 —— 空工作区启动（active 是 None，和初值相同）时 ⌘T ⌘D 全都没反应。
-        // 有焦点（在侧栏 / 浮层里）时不抢
+        // "Nothing has focus" must be handled: with no focus GPUI dispatches keys / actions to the root of the dispatch tree, but the root view's
+        // on_action sits on a div one level below, out of bubbling reach; on an empty-workspace start (active None, same as the initial value) ⌘T ⌘D did nothing.
+        // Don't steal focus when something has it (sidebar / overlay)
         if active == self.focused_tab && window.focused(cx).is_some() {
             return;
         }
@@ -1463,7 +1462,7 @@ impl WorkspaceView {
             Some(t) => t.view.read(cx).focus_handle(cx).focus(window),
             None => self.focus.focus(window),
         }
-        // 切标签：⌘F 搜索条还开着的话，计数不能停在上一个终端（同 Tauri，切 tab 清空搜索状态）
+        // Tab switch: if the ⌘F search bar is still open, its count must not stay on the previous terminal (same as Tauri: switching tabs clears search state)
         if active != self.focused_tab && self.focused_tab.is_some() {
             crate::overlays::search_bar::report_progress(None, cx);
         }
@@ -1477,9 +1476,9 @@ fn render_status_icon(st: crate::sidebar::groups::RunState, theme: &Theme) -> An
     div().ml(px(2.0)).flex().items_center().child(status_icon::render(st, 11., theme)).into_any_element()
 }
 
-/// 闪牌（#201 加强版）：目标 pane 整圈边框闪一下强调色，正中一张牌——大图标「弹出」（先冲过头再回弹）、
-/// 卡片外圈光晕向外扩散并淡掉、右下角提示 ⌥⌘N。全是一次性动画，只在 `FLASH_MS` 内逐帧重绘，结束后零开销。
-/// 图标放在固定大小的格子里，弹出时只变字号，不引起卡片尺寸抖动
+/// Flash (#201, enhanced): the target pane's whole border flashes the accent colour, with a card in the middle: a big icon that "pops" (overshoots then
+/// bounces back), a halo spreading out and fading, a ⌥⌘N hint at the bottom right. One-shot animations, redrawn per frame only within `FLASH_MS`, zero cost after.
+/// The icon sits in a fixed-size cell and only its font size changes while popping, so the card size doesn't jitter
 fn render_flash(f: &Flash, theme: &Theme) -> AnyElement {
     const ICON_PX: f32 = 30.0;
     const TILE: f32 = 56.0;
@@ -1567,20 +1566,20 @@ impl Focusable for WorkspaceView {
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.activation_sub.is_none() {
-            // 窗口聚焦与否决定 active 标签顶线是不是 accent（TS 的 body.window-focused）
+            // Window focus decides whether the active tab's top line is accent (TS's body.window-focused)
             self.activation_sub = Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
         }
-        // 拖拽结束（落下 / 取消 / 拖出窗口）后清掉所有拖拽中的状态：外部拖拽不一定有明确的结束事件（#175）
+        // After a drag ends (dropped / cancelled / dragged out of the window), clear all in-drag state: external drags don't always send a clear end event (#175)
         if !cx.has_active_drag() && (self.hover_drop.is_some() || self.tab_drop.is_some() || self.dragging_tab.is_some()) {
             self.hover_drop = None;
             self.tab_drop = None;
             self.dragging_tab = None;
         }
         let ws = self.state.read(cx).workspace.state.clone();
-        // 最大化时只画那一个 container（省掉隐藏 pane 的布局 / 绘制开销），但其余 pane 当前标签的终端照样要跑：
-        // 不然重启后只有最大化的那个 pane 会恢复，其它 pane 里的 resume 标签不起进程、没有状态也没有通知（#226 修）。
-        // 没被真实画出来的那些（本帧不会走 TerminalElement::prepaint → layout()）兜底按默认尺寸 spawn，
-        // 等真的被看见时第一次 layout 会立即校正
+        // When maximized only that one container is drawn (saving layout / paint for hidden panes), but the other panes' current-tab terminals must still run:
+        // otherwise after a restart only the maximized pane resumes, and resume tabs in other panes start no process, have no status and no notifications (#226 fix).
+        // Those not actually drawn (they won't go through TerminalElement::prepaint -> layout() this frame) fall back to spawning at a default size;
+        // the first layout once they're really visible corrects it right away
         for c in collect_containers(&ws.root) {
             self.ensure_terminal(c, window, cx);
             let hidden = ws.maximized_container_id.as_deref().is_some_and(|max_id| max_id != c.id);
@@ -1594,7 +1593,7 @@ impl Render for WorkspaceView {
             Some(c) => self.render_container(c, window, cx),
             None => self.render_node(&ws.root, false, window, cx),
         };
-        // 被关掉 / 已不在树上的标签的终端（比如别处改了树）一并收掉
+        // Also clean up terminals of tabs that were closed / are no longer in the tree (e.g. the tree was changed elsewhere)
         let alive = model::collect_all_tab_ids(&ws.root);
         let dead: Vec<String> = self.terminals.keys().filter(|k| !alive.contains(k)).cloned().collect();
         self.shutdown_tabs(&dead, cx);
@@ -1623,7 +1622,7 @@ impl Render for WorkspaceView {
     }
 }
 
-/// 根视图把工作区 action 全部转发过来（action 在 actions::workspace 里声明）
+/// The root view forwards all workspace actions here (the actions are declared in actions::workspace)
 pub fn register_actions<V: 'static>(el: gpui::Stateful<gpui::Div>, ws: Entity<WorkspaceView>, cx: &mut Context<V>) -> gpui::Stateful<gpui::Div> {
     let _ = cx;
     macro_rules! fwd {

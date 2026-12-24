@@ -1,14 +1,14 @@
-//! 设置页的快捷键参考表：**读 `actions::keymap()` 这张唯一的表**（修 #224「两份快捷键表」），
-//! 这里只负责展示：键位写法转成 ⌘⇧ 符号、按轴分组、同一个 action 的几个键并成一行、
-//! ⌘1…⌘9 这种连号并成「⌘1–⌘9」。
+//! Shortcut reference table on the settings page: **reads the single table `actions::keymap()`** (fixes #224 "two shortcut tables");
+//! this file only does display: key notation turned into ⌘⇧ symbols, grouping by axis, several keys of one action merged into one row,
+//! and runs like ⌘1…⌘9 collapsed into "⌘1–⌘9".
 //!
-//! 为什么单独测：改键位时只改 keymap，设置页自动跟上 —— 前提是这里的分组规则把每一条都放进了
-//! 某个组（漏了就是「设置里查不到这个键」），测试逐条核对覆盖。
+//! Why test this separately: changing a binding means changing only the keymap and the settings page follows, provided the grouping
+//! rules here put every entry into some group (a miss means "this key can't be found in settings"); the tests check coverage entry by entry.
 
 use crate::ts;
 use crate::actions::{Owner, Shortcut};
 
-/// GPUI 键位写法 → 显示（`alt-cmd-left` → `⌥⌘←`，修饰键按 Tauri 版设置页的写法 ⌃⌥⌘⇧ 排：⌘⇧D、⌥⌘←、⌃⇧Tab）
+/// GPUI key notation -> display (`alt-cmd-left` -> `⌥⌘←`; modifiers ordered ⌃⌥⌘⇧ like the Tauri version's settings page: ⌘⇧D, ⌥⌘←, ⌃⇧Tab)
 pub fn format_keys(keys: &str) -> String {
     let (mut ctrl, mut alt, mut shift, mut cmd) = (false, false, false, false);
     let mut rest = keys;
@@ -16,7 +16,7 @@ pub fn format_keys(keys: &str) -> String {
         let before = rest;
         for (m, flag) in [("ctrl-", &mut ctrl), ("alt-", &mut alt), ("shift-", &mut shift), ("cmd-", &mut cmd)] {
             if let Some(r) = rest.strip_prefix(m) {
-                // 「cmd--」：剥掉 cmd- 之后剩下的 "-" 就是键本身
+                // "cmd--": the "-" left after stripping cmd- is the key itself
                 if !r.is_empty() {
                     *flag = true;
                     rest = r;
@@ -42,7 +42,7 @@ pub fn format_keys(keys: &str) -> String {
         "space" => "Space".into(),
         "home" => "Home".into(),
         "end" => "End".into(),
-        // macOS 报的是移位后的字符：展示照 Tauri 版写成 ⇧ + 原键
+        // macOS reports the shifted character: display it like the Tauri version, as ⇧ + the base key
         "{" => {
             shift = true;
             "[".into()
@@ -68,7 +68,7 @@ pub fn format_keys(keys: &str) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShortcutRow {
-    /// 显示用的键（已格式化）。`range` 为真时是 [首, 尾]
+    /// Keys for display (already formatted). When `range` is true this is [first, last]
     pub keys: Vec<String>,
     pub desc: String,
     pub range: bool,
@@ -80,7 +80,7 @@ pub struct ShortcutGroup {
     pub rows: Vec<ShortcutRow>,
 }
 
-/// 分组顺序（照 Tauri 版设置页的五组，加一组「终端」）
+/// Group order (the Tauri version settings page's five groups, plus a "terminal" group)
 pub const GROUP_TITLES: [&str; 6] = [
     "shortcut.group.search",
     "shortcut.group.tab",
@@ -90,14 +90,14 @@ pub const GROUP_TITLES: [&str; 6] = [
     "shortcut.group.panel",
 ];
 
-/// 输入框的编辑键不是 makit 的快捷键，不展示（浮层的单行输入框、侧栏搜索框）
+/// Text-field editing keys are not makit shortcuts and are not listed (overlay single-line inputs, the sidebar search box)
 pub fn is_listed(s: &Shortcut) -> bool {
     !matches!(s.context, Some("TextInput") | Some("SidebarSearch"))
 }
 
-/// 一条快捷键归哪一组（GROUP_TITLES 的下标）
+/// Which group a shortcut belongs to (index into GROUP_TITLES)
 pub fn group_of(s: &Shortcut) -> usize {
-    // 字号是全局键（context None），但归「终端」组
+    // Font size keys are global (context None) but belong to the "terminal" group
     if s.owner == Owner::Terminal {
         return 4;
     }
@@ -110,7 +110,7 @@ pub fn group_of(s: &Shortcut) -> usize {
     if name.starts_with("workspace::") {
         return if name.contains("Split") || name.contains("FocusPane") || name.contains("Maximize") { 2 } else { 1 };
     }
-    // ⌘⇧F 聚焦侧栏搜索：Tauri 版把它和 ⌘K / ⌘F 放在「搜索」一组
+    // ⌘⇧F focuses the sidebar search: the Tauri version put it in the "search" group with ⌘K / ⌘F
     if name.contains("Search") || name.contains("Find") {
         return 0;
     }
@@ -120,9 +120,9 @@ pub fn group_of(s: &Shortcut) -> usize {
     0
 }
 
-/// 整张表 → 分组展示
+/// Whole table -> grouped display
 pub fn shortcut_groups(km: &[Shortcut]) -> Vec<ShortcutGroup> {
-    // 每组：(行, 这一行对应 km 里哪一条的 action)
+    // Per group: (row, index of the km entry whose action this row is for)
     let mut groups: Vec<Vec<(ShortcutRow, usize)>> = vec![Vec::new(); GROUP_TITLES.len()];
     for (i, s) in km.iter().enumerate().filter(|(_, s)| is_listed(s)) {
         let rows = &mut groups[group_of(s)];
@@ -143,9 +143,9 @@ pub fn shortcut_groups(km: &[Shortcut]) -> Vec<ShortcutGroup> {
         .collect()
 }
 
-/// 「⌘1 第 1 个标签」…「⌘9 第 9 个标签」这种连号并成一行「⌘1–⌘9 第 N 个标签」
+/// Runs like "⌘1 第 1 个标签" (tab 1) … "⌘9 第 9 个标签" (tab 9) collapse into one row "⌘1–⌘9 第 N 个标签" (tab N)
 fn collapse_numbered(rows: Vec<ShortcutRow>) -> Vec<ShortcutRow> {
-    // 单键、以数字 d 结尾、说明里含 d 的行 → (去掉数字的键前缀, 数字换成 N 的说明, d)
+    // A row with a single key ending in digit d whose description contains d -> (key prefix without the digit, description with the digit as N, d)
     fn numbered(r: &ShortcutRow) -> Option<(String, String, u32)> {
         let [k] = r.keys.as_slice() else { return None };
         let d = k.chars().last()?.to_digit(10)?;
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(format_keys("alt-cmd-left"), "⌥⌘←");
         assert_eq!(format_keys("alt-cmd-enter"), "⌥⌘↩");
         assert_eq!(format_keys("ctrl-shift-tab"), "⌃⇧Tab");
-        // macOS 报的是移位后的字符（actions 里按 cmd-} 绑定），展示照 Tauri 版写成 ⇧ + 原键
+        // macOS reports the shifted character (actions binds cmd-}); display it like the Tauri version, as ⇧ + the base key
         assert_eq!(format_keys("cmd-}"), "⌘⇧]");
         assert_eq!(format_keys("cmd-{"), "⌘⇧[");
         assert_eq!(format_keys("cmd-+"), "⌘⇧=");
@@ -204,8 +204,8 @@ mod tests {
         assert_eq!(groups.iter().map(|g| g.title).collect::<Vec<_>>(), GROUP_TITLES.to_vec());
         for s in km.iter().filter(|s| is_listed(s)) {
             let shown = format_keys(s.keys);
-            // 同一个键在不同面板里含义不同（↓ = 侧栏下一条 / 通知下一条 / ⌘K 下一项），各占一行；
-            // 要核对的是：这一条落在**它自己 action 那一行**里，正好一次。行按 action 合并，说明取该 action 第一条的
+            // The same key means different things in different panels (↓ = next sidebar item / next notification / next ⌘K item), one row each;
+            // what we check: this entry lands in **its own action's row**, exactly once. Rows merge by action; the description is the action's first entry's
             let desc = ts!(km.iter().find(|k| is_listed(k) && k.action.partial_eq(s.action.as_ref())).unwrap().desc);
             let hits: usize = groups
                 .iter()
@@ -213,7 +213,7 @@ mod tests {
                 .filter(|r| r.desc == desc || r.range)
                 .filter(|r| {
                     if r.range {
-                        // 连号行：首尾之间的都算
+                        // Range row: anything between first and last counts
                         let (a, b) = (&r.keys[0], &r.keys[1]);
                         let (pa, pb) = (&a[..a.len() - 1], &b[..b.len() - 1]);
                         pa == pb && shown.starts_with(pa) && shown.len() == a.len() && shown.as_str() >= a.as_str() && shown.as_str() <= b.as_str()
@@ -240,7 +240,7 @@ mod tests {
         let pane = rows("shortcut.group.pane");
         assert!(pane.iter().any(|r| r.range && r.keys == ["⌥⌘1", "⌥⌘9"]));
         assert!(pane.iter().any(|r| r.keys == ["⌘D"]), "左右分屏归 pane 轴");
-        // 最大化有对标的 ⌘⇧↩ 和老键 ⌥⌘↩ 两个别名，同一行并列展示
+        // Maximize has two aliases, the reference terminal's ⌘⇧↩ and the old ⌥⌘↩, shown side by side in one row
         assert!(pane.iter().any(|r| r.keys.contains(&"⌥⌘↩".to_string()) && r.keys.contains(&"⌘⇧↩".to_string())));
         let search = rows("shortcut.group.search");
         for k in ["⌘K", "⌘F", "⌘⇧F", "⌘I", "⌘R", "⌘,"] {

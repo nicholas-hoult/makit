@@ -1,18 +1,18 @@
-//! pane 落点闪牌（⌥⌘方向键 / ⌥⌘数字 / 从通知跳转）：目标 pane 中央浮出「图标 + 名字」的药丸，0.7s 淡出。
+//! Pane landing flash (⌥⌘arrow / ⌥⌘digit / jump from a notification): an "icon + name" pill pops up in the middle of the target pane, fading out over `FLASH_MS` (0.85s).
 //!
-//! 照搬 `src/paneIcons.ts`（图标套）和 `App.tsx` 的 `flashContainer`：
-//! - 图标**按 pane 序号固定**（序号就是 ⌥⌘N 的 N-1）：第 1 个 pane 永远是这套里的第 1 个图标；
-//!   超过 9 个 pane 没有对应的数字键，图标留空（宁可不给，也不给一个和 ⌥⌘N 对不上的）；「不显示」那套同理
-//! - 名字取 active 标签的完整标题，没有就是 "pane"
-//! - 连续触发直接替换（不排队）
+//! Ported from `src/paneIcons.ts` (icon sets) and `flashContainer` in `App.tsx`:
+//! - The icon is **fixed by pane index** (the index is the N-1 of ⌥⌘N): the first pane always gets the set's first icon;
+//!   beyond 9 panes there is no digit key, so no icon (better none than one that does not match ⌥⌘N); same for the "none" set
+//! - The name is the active tab's full title, or "pane" if there is none
+//! - Repeated triggers replace the current flash (no queue)
 //!
-//! 为什么单独测：序号和图标一旦错位，图标就从「pane 的身份」退化成装饰噪点，而且是静默错的。
+//! Why test this separately: once index and icon drift apart, the icon degrades from "the pane's identity" to decorative noise, silently.
 
-/// 一套 pane 图标（九个同类，对应 ⌥⌘1–⌥⌘9）
+/// One set of pane icons (nine of a kind, for ⌥⌘1–⌥⌘9)
 pub struct PaneIconSet {
     pub id: &'static str,
     pub name: &'static str,
-    /// 空数组 = 不显示图标
+    /// Empty array = no icons
     pub icons: &'static [&'static str],
 }
 
@@ -94,20 +94,20 @@ pub const MAX_BADGE_UNITS: usize = 9;
 /// bright variants so the nine stay apart; the shape already tells them apart, the colour is only a second cue.
 pub const GLYPH_ANSI: [usize; 9] = [2, 6, 5, 3, 1, 4, 10, 13, 12];
 
-/// 闪牌总时长。比 TS 版的 700ms 长一点，给「弹出 → 回弹 → 光晕散开」留够时间（#201）
+/// Total flash duration. A bit longer than the TS version's 700ms, to leave room for "pop -> bounce back -> halo spreads" (#201)
 pub const FLASH_MS: u64 = 850;
 
-/// 按 id 取图标套，未知 id 回退到第一套（灵兽）
+/// Icon set by id; an unknown id falls back to the first set (`code`)
 pub fn pane_icons_for(id: &str) -> &'static [&'static str] {
     PANE_ICON_SETS.iter().find(|s| s.id == id).unwrap_or(&PANE_ICON_SETS[0]).icons
 }
 
-/// 第 `pane_index` 个 pane（从 0 数）的图标
+/// Icon of pane number `pane_index` (counting from 0)
 pub fn flash_icon(set_id: &str, pane_index: usize) -> Option<&'static str> {
     pane_icons_for(set_id).get(pane_index).copied()
 }
 
-/// 牌上的名字：active 标签的标题，空了就是 "pane"
+/// Name on the card: the active tab's title, or "pane" if empty
 pub fn flash_name(active_tab_title: Option<&str>) -> String {
     match active_tab_title.map(str::trim) {
         Some(t) if !t.is_empty() => t.to_string(),
@@ -115,8 +115,8 @@ pub fn flash_name(active_tab_title: Option<&str>) -> String {
     }
 }
 
-/// 整张牌的透明度随时间（0–1）：按键后**立刻**半透明可见，4% 内（约 35ms）到位，65% 前保持，之后淡出。
-/// 旧曲线照 CSS 抄的（10% 才到位，850ms 里就是 85ms 的「慢半拍」），实测用户能感觉到显示延迟（#201）
+/// Opacity of the whole card over time (0–1): half visible **immediately** after the key press, fully in within 4% (~35ms), held until 65%, then fades.
+/// The old curve was copied from the CSS (fully in only at 10%, i.e. 85ms of lag out of 850ms); users could feel the delay (#201)
 pub fn card_opacity(t: f32) -> f32 {
     if t < 0.04 {
         0.5 + 0.5 * (t / 0.04)
@@ -127,12 +127,12 @@ pub fn card_opacity(t: f32) -> f32 {
     }
 }
 
-/// 图标的「弹出」缩放（相对基准大小）：从 0.55 冲到 1.14 左右再回弹到 1.0，前 38% 完成，之后保持 1.0。
-/// GPUI 的 div 没有 transform scale，调用方拿它去乘字号
+/// The icon's "pop" scale (relative to base size): from 0.55 overshooting to about 1.14, then back to 1.0; done in the first 38%, 1.0 after.
+/// GPUI divs have no transform scale, so the caller multiplies the font size by it
 pub fn punch_scale(t: f32) -> f32 {
     const END: f32 = 0.38;
     const FROM: f32 = 0.55;
-    const C1: f32 = 3.5; // easeOutBack 的过冲系数：峰值约 1.14
+    const C1: f32 = 3.5; // easeOutBack overshoot factor: peak about 1.14
     if t >= END {
         return 1.0;
     }
@@ -141,17 +141,17 @@ pub fn punch_scale(t: f32) -> f32 {
     FROM + (1.0 - FROM) * ease
 }
 
-/// 卡片外圈光晕：(扩散半径 px, 透明度 0–1)。从卡片边缘向外扩散并淡掉，前 70% 完成
+/// Halo around the card: (spread radius px, opacity 0–1). Spreads outward from the card edge and fades; done in the first 70%
 pub fn halo(t: f32) -> (f32, f32) {
     const END: f32 = 0.7;
     const MAX_SPREAD: f32 = 34.0;
     const START_ALPHA: f32 = 0.55;
     let p = (t / END).clamp(0.0, 1.0);
-    let out = 1.0 - (1.0 - p) * (1.0 - p); // easeOutQuad：先快后慢地散开
+    let out = 1.0 - (1.0 - p) * (1.0 - p); // easeOutQuad: spreads fast, then slows
     (MAX_SPREAD * out, START_ALPHA * (1.0 - p))
 }
 
-/// 目标 pane 整圈边框强调色闪一下的透明度：开头最亮，约 60% 处淡完
+/// Opacity of the accent-colour flash on the target pane's full border: brightest at the start, gone by about 60%
 pub fn ring_opacity(t: f32) -> f32 {
     const END: f32 = 0.6;
     const START: f32 = 0.9;
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(flash_name(None), "pane");
     }
 
-    /// 为什么要测：按键到牌出现的延迟用户能感觉到。淡入的第一帧就得看得见，且很快到位
+    /// Why test: users can feel the delay from key press to card. The first fade-in frame must already be visible, and fully in quickly
     #[test]
     fn card_is_visible_at_once_and_fully_shown_within_40ms() {
         assert!(card_opacity(0.0) >= 0.5, "第一帧就半透明可见，不是从 0 开始");
@@ -209,8 +209,8 @@ mod tests {
         assert_eq!(card_opacity(1.0), 0.0);
     }
 
-    /// 为什么要测：弹出动画的数值错了，在界面上就是图标一直是 0 号 / 负数字号（消失或崩）、停不回原大小（落点后图标是歪的）、
-    /// 或者光晕一直不散。这些在 GPUI 里没有 CSS 兜底，必须自己守住
+    /// Why test: wrong pop-animation numbers show up as an icon stuck at size 0 / a negative font size (vanishes or crashes), not settling back to
+    /// its size (icon looks off after landing), or a halo that never clears. GPUI has no CSS safety net for these, so we guard them here
     #[test]
     fn punch_overshoots_then_settles_exactly_at_one() {
         assert!(punch_scale(0.0) < 0.7, "从小处弹出");

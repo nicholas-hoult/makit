@@ -1,13 +1,13 @@
-//! 按键 → 写给 PTY 的字节（#221）。
+//! Key press -> bytes written to the PTY (#221).
 //!
-//! 为什么单独测：这张表错一格，界面上的表现是「按了没反应」或「按出乱码」——
-//! 比如方向键在 claude 的全屏界面里（应用光标模式）必须发 `ESC O A` 而不是 `ESC [ A`，
-//! 发错了 claude 的选择菜单就上下不动；Ctrl+C 发错了就停不下正在跑的命令。
-//! 这些只能靠真按键一个个试，所以把映射抽成和 GPUI 无关的纯函数钉在测试里。
+//! Why test this separately: one wrong cell in this table shows up as "the key does nothing" or "the key types garbage";
+//! e.g. in claude's full-screen UI (application cursor mode) arrows must send `ESC O A`, not `ESC [ A`,
+//! or claude's selection menu won't move; a wrong Ctrl+C can't stop a running command.
+//! These can only be checked by pressing real keys one by one, so the mapping is a GPUI-free pure function pinned by tests.
 //!
-//! 约定：返回 `None` 的按键不归终端直接处理 —— 可打印字符交给输入法（中文输入要走
-//! 输入法的上屏回调），⌘ 组合键留给应用快捷键（复制、粘贴、新标签）。
-//! 表参考 Zed `crates/terminal/src/mappings/keys.rs`（gpui 0.2.2 对应的 69e2130）。
+//! Convention: keys that return `None` are not handled by the terminal directly: printable characters go to the IME (Chinese input
+//! goes through the IME commit callback), ⌘ combos are left to app shortcuts (copy, paste, new tab).
+//! The table follows Zed `crates/terminal/src/mappings/keys.rs` (69e2130, matching gpui 0.2.2).
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
@@ -39,7 +39,7 @@ pub fn key_to_bytes(key: &str, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> 
         _ => {}
     }
 
-    // 方向键 / Home / End：没修饰键时看应用光标模式，有修饰键走 xterm 的 `CSI 1;<码> X`
+    // Arrows / Home / End: without modifiers, follow application cursor mode; with modifiers, use xterm's `CSI 1;<code> X`
     let cursor_final = match key {
         "up" => Some('A'),
         "down" => Some('B'),
@@ -57,7 +57,7 @@ pub fn key_to_bytes(key: &str, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> 
         };
     }
 
-    // `CSI <n> ~` 一族
+    // The `CSI <n> ~` family
     let tilde = match key {
         "insert" => Some(2),
         "delete" => Some(3),
@@ -87,7 +87,7 @@ pub fn key_to_bytes(key: &str, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> 
         return Some(if plain { format!("\x1bO{f}") } else { format!("\x1b[1;{}{f}", modifier_code(mods)) }.into_bytes());
     }
 
-    // Ctrl + 字母 / 符号 → 控制字符（caret notation）
+    // Ctrl + letter / symbol -> control character (caret notation)
     if mods.ctrl && !mods.alt {
         let mut chars = key.chars();
         if let (Some(ch), None) = (chars.next(), chars.next()) {
@@ -111,13 +111,13 @@ pub fn key_to_bytes(key: &str, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> 
     None
 }
 
-/// 程序开了鼠标上报（SGR 1006）时，滚轮要编码成鼠标事件发给它，而不是滚我们自己的回看：
-/// `CSI < 64/65 ; 列 ; 行 M`（列、行从 1 起）。不这么做，开了鼠标模式的全屏程序里滚轮没反应
+/// When the program has turned on mouse reporting (SGR 1006), the wheel must be encoded as a mouse event sent to it, not scroll our own
+/// scrollback: `CSI < 64/65 ; col ; row M` (col and row from 1). Otherwise the wheel does nothing in full-screen programs in mouse mode
 pub fn sgr_wheel(up: bool, col: usize, row: usize) -> Vec<u8> {
     format!("\x1b[<{};{};{}M", if up { 64 } else { 65 }, col + 1, row + 1).into_bytes()
 }
 
-/// 鼠标按键（上报给开了鼠标模式的程序用）
+/// Mouse button (for reporting to programs that turned on mouse mode)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseBtn {
     Left,
@@ -127,10 +127,10 @@ pub enum MouseBtn {
     WheelDown,
 }
 
-/// 程序开了鼠标上报（DECSET 1000/1002/1003）时，点击 / 拖动 / 滚轮编码成鼠标事件发给它（claude 全屏界面、vim、htop）。
-/// `sgr`：程序开了 1006（`CSI < b;x;y M/m`，坐标无上限）；否则走 X10 老格式（`CSI M` + 三个 32 起的字节，
-/// 坐标超过 222 编不出来，返回 None）。`motion` = 拖动 / 移动（按键码 +32）。修饰键：Shift 4、Alt 8、Ctrl 16。
-/// 列、行从 0 起传进来，编码时 +1。
+/// When the program has turned on mouse reporting (DECSET 1000/1002/1003), clicks / drags / wheel are encoded as mouse events (claude full-screen UI, vim, htop).
+/// `sgr`: the program turned on 1006 (`CSI < b;x;y M/m`, no coordinate limit); otherwise the old X10 format (`CSI M` + three bytes offset by 32;
+/// coordinates above 222 can't be encoded, returns None). `motion` = drag / move (button code +32). Modifiers: Shift 4, Alt 8, Ctrl 16.
+/// Col and row are passed in from 0 and get +1 when encoded.
 pub fn mouse_report(btn: MouseBtn, pressed: bool, motion: bool, col: usize, row: usize, mods: Mods, sgr: bool) -> Option<Vec<u8>> {
     let mut code: u32 = match btn {
         MouseBtn::Left => 0,
@@ -146,7 +146,7 @@ pub fn mouse_report(btn: MouseBtn, pressed: bool, motion: bool, col: usize, row:
     if sgr {
         return Some(format!("\x1b[<{code};{};{}{}", col + 1, row + 1, if pressed { 'M' } else { 'm' }).into_bytes());
     }
-    // X10：松开统一报 3（不知道是哪个键）
+    // X10: a release always reports 3 (the button is unknown)
     if !pressed {
         code = (code & !0b11) | 3;
     }
@@ -156,7 +156,7 @@ pub fn mouse_report(btn: MouseBtn, pressed: bool, motion: bool, col: usize, row:
     Some(vec![0x1b, b'[', b'M', 32 + code as u8, 33 + col as u8, 33 + row as u8])
 }
 
-/// xterm 修饰键编码：1 + Shift(1) + Alt(2) + Ctrl(4)
+/// xterm modifier encoding: 1 + Shift(1) + Alt(2) + Ctrl(4)
 fn modifier_code(m: Mods) -> u8 {
     1 + m.shift as u8 + 2 * m.alt as u8 + 4 * m.ctrl as u8
 }
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn shift_or_alt_enter_is_meta_enter_for_claude_newline() {
-        // claude 把 ESC CR 当「换行不提交」（它的 /terminal-setup 给 iTerm 配的就是这个）
+        // claude treats ESC CR as "newline without submitting" (it is what its /terminal-setup configures for iTerm)
         assert_eq!(k("enter", SHIFT), Some(b"\x1b\r".to_vec()));
         assert_eq!(k("enter", ALT), Some(b"\x1b\r".to_vec()));
     }
@@ -209,7 +209,7 @@ mod tests {
     fn modified_arrows_use_xterm_modifier_code() {
         assert_eq!(k("up", SHIFT), Some(b"\x1b[1;2A".to_vec()));
         assert_eq!(k("right", CTRL), Some(b"\x1b[1;5C".to_vec()));
-        // ⌥←/→ 按 macOS 习惯跳词（iTerm「Natural Text Editing」同款）
+        // ⌥←/→ jump by word, as is usual on macOS (same as iTerm's "Natural Text Editing")
         assert_eq!(k("left", ALT), Some(b"\x1bb".to_vec()));
         assert_eq!(k("right", ALT), Some(b"\x1bf".to_vec()));
     }
@@ -245,12 +245,12 @@ mod tests {
 
     #[test]
     fn printable_and_cmd_keys_are_not_handled_here() {
-        // 可打印字符交给输入法，否则中文输入法的拼音会被当成英文字母直接发出去
+        // Printable characters go to the IME; otherwise a Chinese IME's pinyin would be sent straight out as Latin letters
         assert_eq!(k("a", NONE), None);
         assert_eq!(k("a", SHIFT), None);
         assert_eq!(k("space", NONE), None);
         assert_eq!(k("a", ALT), None);
-        // ⌘ 组合键留给应用
+        // ⌘ combos are left to the app
         assert_eq!(k("c", CMD), None);
         assert_eq!(k("enter", CMD), None);
     }

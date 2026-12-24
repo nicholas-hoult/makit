@@ -1,7 +1,7 @@
-//! 会话详情面板（照 App.tsx:1667-1688, 2194-2252 + App.css `.detail-*` / `.msg-*`）。
-//! 右侧滑出、占 50vw（最多 720，用户 2026-09-29 反馈原来 70vw/960 太宽），点遮罩 / 「关闭」/ **Esc** 关（#224：Tauri 版没有 Esc）。
-//! 内容是 #231 的阅读视图：`makit_core::transcript` 的 `Item` 列表（claude / codex 同一个视图），
-//! 用 GPUI 的 `list`（变高虚拟列表）只排版看得见的那几条；面板开着时每 300ms 增量读文件，新内容即时出现。
+//! Session detail panel (after App.tsx:1667-1688, 2194-2252 + App.css `.detail-*` / `.msg-*`).
+//! Slides in from the right, 50vw (max 720; user said 2026-09-29 the old 70vw/960 was too wide); closed by backdrop / 「关闭」 (Close) / **Esc** (#224: Tauri had no Esc).
+//! The content is the #231 reading view: the `Item` list from `makit_core::transcript` (one view for claude / codex),
+//! via GPUI's `list` (variable-height virtual list) laying out only visible items; while open the file is read incrementally every 300ms, new content shows at once.
 
 use crate::ts;
 use std::cell::RefCell;
@@ -29,13 +29,13 @@ pub enum DetailEvent {
     Close,
 }
 
-/// 旧 → 新用 `Bottom` 对齐：贴在底部时新内容追加，视图自己跟着走；往上翻过就锚在原位不动，不会被推来推去。
-/// 新 → 旧用 `Top`：新内容出现在最上面
+/// Old -> new uses `Bottom` alignment: while pinned to the bottom, appended content is followed by the view; once scrolled up it stays anchored, not pushed around.
+/// New -> old uses `Top`: new content appears at the top
 fn make_list(reversed: bool) -> ListState {
     ListState::new(0, if reversed { ListAlignment::Top } else { ListAlignment::Bottom }, px(600.0))
 }
 
-/// 实时跟随的轮询间隔（TRD §13.2：≤ 300ms 出现）
+/// Poll interval for live follow (TRD §13.2: shows up within 300ms)
 const POLL_MS: u64 = 300;
 
 enum Load {
@@ -47,19 +47,19 @@ enum Load {
 pub struct DetailView {
     session: SessionMeta,
     load: Load,
-    /// 读取顺序的 Item（新→旧显示时按倒序取）
+    /// Items in read order (taken in reverse when showing new -> old)
     items: Rc<RefCell<Vec<Item>>>,
-    /// 展开的折叠项（Item id）；重排 / 实时追加不丢
+    /// Expanded collapsible items (Item id); kept across relayout / live appends
     expanded: Rc<RefCell<HashSet<String>>>,
-    /// 默认旧 → 新、贴底跟随（像终端）；按钮可切成新 → 旧，不持久化
+    /// Default is old -> new, following the bottom (like a terminal); a button switches to new -> old, not persisted
     reversed: bool,
     list: ListState,
     scrollbar: Entity<crate::scrollbar::Scrollbar>,
     focus: FocusHandle,
     opened: std::time::Instant,
-    /// 后台线程读第一遍文件花的毫秒数
+    /// Milliseconds the background thread spent on the first read of the file
     load_ms: f64,
-    /// 从 ⌘K 内容匹配跳过来时要滚到并高亮的消息（#212）；首次加载完就用掉、清空
+    /// Message to scroll to and highlight when jumping here from a ⌘K content match (#212); consumed and cleared after the first load
     jump_to_item: Option<String>,
     highlighted_item: Option<String>,
 }
@@ -101,7 +101,7 @@ impl DetailView {
             loop {
                 cx.background_executor().timer(Duration::from_millis(POLL_MS)).await;
                 if this.update(cx, |_, _| ()).is_err() {
-                    break; // 面板已关
+                    break; // panel closed
                 }
                 let r = reader.clone();
                 let next = cx.background_executor().spawn(async move { poll(&mut r.lock().unwrap()) }).await;
@@ -114,7 +114,7 @@ impl DetailView {
         })
         .detach();
         let list = make_list(false);
-        // 列表上面垫着 14px 的 padding（见渲染），轨道要和列表视口对齐
+        // The list has 14px of padding above it (see render); the track must line up with the list viewport
         let scrollbar = cx.new(|_| crate::scrollbar::Scrollbar::new(crate::scrollbar::ScrollSource::List(list.clone())).with_inset_top(14.0));
         Self {
             session,
@@ -136,12 +136,12 @@ impl DetailView {
         self.focus.clone()
     }
 
-    /// 自检用：(已读到的 Item 数, 展开的折叠项数)
+    /// For self-test: (number of items read, number of expanded items)
     pub fn debug_state(&self) -> (usize, usize) {
         (self.items.borrow().len(), self.expanded.borrow().len())
     }
 
-    /// 自检用：点开 / 收起第一个工具调用（走和点击同一条 `toggle`），返回有没有找到
+    /// For self-test: expand / collapse the first tool call (through the same `toggle` as a click); returns whether one was found
     pub fn debug_toggle_first_tool(&mut self, cx: &mut Context<Self>) -> bool {
         let id = self.items.borrow().iter().find(|i| matches!(i.kind, makit_core::transcript::ItemKind::ToolCall { .. })).map(|i| i.id.clone());
         match id {
@@ -153,7 +153,7 @@ impl DetailView {
         }
     }
 
-    /// 把一次 poll 的结果并进 Item 列表和 `ListState`
+    /// Merge one poll result into the Item list and the `ListState`
     fn apply(&mut self, p: Poll, initial: bool, cx: &mut Context<Self>) {
         let prev_len = self.items.borrow().len();
         if !initial {
@@ -182,17 +182,17 @@ impl DetailView {
                 if let Some(ix) = ix {
                     self.highlighted_item = Some(id);
                     self.list.scroll_to_reveal_item(ix);
-                    // #212/#D-2146：这一刻 `self.list` 还从没真的量过任何一行的高度（`Load::Loading` 时渲染的是
-                    // 文字，不是这个 list），所以这一下用的是全员同一个估计高度，命中靠后的消息很可能滚过头或不够。
-                    // 等真实渲染量出每行高度后再补几次同样的调用，位置会跟着修正——不是优雅的做法，但不用去啃
-                    // GPUI `ListState` 内部什么时候完成测量这件事
+                    // #212/#D-2146: at this point `self.list` has never actually measured any row (during `Load::Loading` we render
+                    // text, not this list), so this call uses one estimated height for every row, and a hit far down may overshoot or fall short.
+                    // Repeating the same call a few times after real rendering has measured the rows corrects the position. Not elegant, but it
+                    // avoids digging into when GPUI's `ListState` finishes measuring internally
                     let list = self.list.clone();
                     cx.spawn(async move |this, cx| {
                         for delay_ms in [50, 200, 500] {
                             cx.background_executor().timer(std::time::Duration::from_millis(delay_ms)).await;
                             list.scroll_to_reveal_item(ix);
                             if this.update(cx, |_, cx| cx.notify()).is_err() {
-                                break; // 面板已经关了
+                                break; // panel already closed
                             }
                         }
                     })
@@ -207,7 +207,7 @@ impl DetailView {
                 }
             }
         }
-        // 埋点（perf.log）：打开耗时；之后每次并入超过 8ms 的记一笔
+        // Instrumentation (perf.log): time to open; after that, log any merge that takes over 8ms
         let apply_ms = t_apply.elapsed().as_secs_f64() * 1000.0;
         if initial {
             crate::perf::record(serde_json::json!({
@@ -220,7 +220,7 @@ impl DetailView {
         cx.notify();
     }
 
-    /// 点折叠行：翻转展开状态，只让这一项重新量高度
+    /// Click on a collapsible row: flip its expanded state and re-measure only this item
     fn toggle(&mut self, id: &str, cx: &mut Context<Self>) {
         self.scrollbar.update(cx, |s, _| s.content_changed());
         {
@@ -257,12 +257,12 @@ impl Render for DetailView {
                 let toggle: Toggle = Rc::new(move |id, _, cx| {
                     let _ = this.update(cx, |d, cx| d.toggle(id, cx));
                 });
-                // #212：从 ⌘K 内容匹配跳过来时，给命中的那一条垫一层柔和底色
+                // #212: when jumping here from a ⌘K content match, give the matched item a soft background
                 let highlighted = self.highlighted_item.clone();
                 let accent_soft = theme.accent.alpha(0.18);
                 list(self.list.clone(), move |ix, _, _| {
                     let items = items.borrow();
-                    // 列表刚被 reset / splice、渲染还没跟上时，下标可能暂时越界：画个空占位
+                    // Right after a reset / splice, before rendering catches up, the index may be briefly out of range: draw an empty placeholder
                     let Some(item) = items.get(if reversed { items.len().wrapping_sub(1).wrapping_sub(ix) } else { ix }) else {
                         return div().into_any_element();
                     };
@@ -341,7 +341,7 @@ impl Render for DetailView {
                                     .flex_none()
                                     .child(btn(&theme, "detail-order", if self.reversed { ts!("detail.order_desc") } else { ts!("detail.order_asc") }, false).on_click(cx.listener(|this, _, _, cx| {
                                         this.reversed = !this.reversed;
-                                        // 对齐方式在建列表时定死，换排序要重建，并把滚动条指过去
+                                        // Alignment is fixed when the list is built, so changing the order rebuilds it and points the scrollbar at the new one
                                         this.list = make_list(this.reversed);
                                         this.list.reset(this.items.borrow().len());
                                         let src = crate::scrollbar::ScrollSource::List(this.list.clone());
