@@ -1445,6 +1445,7 @@ impl Backend for CoreBackend {
                 "ms": ms.round(),
                 "first": got.created,
                 "evicted": got.evicted,
+                "peer": PEER.with(|p| p.borrow().clone()),
                 "items": reader.len(),
             }));
         }
@@ -1534,7 +1535,36 @@ pub fn subscribe_loop(
 
 // The socket is a unix socket: on other systems the link does not start (see the `not(unix)` `start_at`)
 #[cfg(unix)]
+thread_local! {
+    /// Who is on the other end of the connection this thread is serving, for perf records (#364: which client keeps
+    /// re-reading 20 sessions' transcripts). Set by `handle_conn`; `None` where the platform cannot tell.
+    static PEER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `"<name>(<pid>)"` of the process connected on `stream`, macOS only (`LOCAL_PEERPID` + `proc_name`).
+#[cfg(target_os = "macos")]
+fn peer_of(stream: &UnixStream) -> Option<String> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SOL_LOCAL = 0, LOCAL_PEERPID = 2 (sys/un.h)
+    let rc = unsafe { libc::getsockopt(stream.as_raw_fd(), 0, 2, &mut pid as *mut _ as *mut libc::c_void, &mut len) };
+    if rc != 0 || pid <= 0 {
+        return None;
+    }
+    let mut buf = [0u8; 256];
+    let n = unsafe { libc::proc_name(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+    let name = if n > 0 { String::from_utf8_lossy(&buf[..n as usize]).into_owned() } else { "?".into() };
+    Some(format!("{name}({pid})"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn peer_of(_: &UnixStream) -> Option<String> {
+    None
+}
+
 fn handle_conn(stream: UnixStream, backend: &dyn Backend, stop: &AtomicBool) {
+    PEER.with(|p| *p.borrow_mut() = peer_of(&stream));
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
     let mut line = String::new();
@@ -2154,6 +2184,16 @@ mod tests {
             *b.written.lock().unwrap(),
             vec![("s1".to_string(), b"\x1b[200~line one\nline two\x1b[201~".to_vec()), ("s1".to_string(), b"\r".to_vec())],
         );
+    }
+
+    /// #364: the slow-read perf record names its caller, so the client that keeps re-reading many sessions can be found.
+    /// Wrong = an empty or bogus `peer` and the culprit stays anonymous
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn peer_of_names_the_connected_process() {
+        let (a, _b) = UnixStream::pair().unwrap();
+        let peer = peer_of(&a).expect("a peer on macOS");
+        assert!(peer.ends_with(&format!("({})", std::process::id())), "{peer}");
     }
 
     #[test]
