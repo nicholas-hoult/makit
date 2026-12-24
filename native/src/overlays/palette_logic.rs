@@ -176,9 +176,8 @@ impl PaletteFilter {
     pub fn from_json(v: Option<&Value>) -> Self {
         let mut f = Self::default();
         let Some(o) = v.and_then(|v| v.as_object()) else { return f };
-        if let Some(t) = o.get("type").and_then(|x| x.as_str()) {
-            f.type_ = t.to_string();
-        }
+        // The stored `type` is not read back (#368): the type tabs are not shown (there is only one type), so nobody can see or change it,
+        // and a value carried over from an older version (`all`, `Session`, ...) silently hid every session from search on that machine
         if let Some(p) = o.get("project").and_then(|x| x.as_str()) {
             f.project = p.to_string();
         }
@@ -903,6 +902,17 @@ mod tests {
         assert_eq!(PaletteFilter::from_json(None), PaletteFilter::default());
         let partial: Value = serde_json::from_str(r#"{"time":"bogus","project":3}"#).unwrap();
         assert_eq!(PaletteFilter::from_json(Some(&partial)), PaletteFilter::default(), "坏字段用默认");
+    }
+
+    /// Why this is tested (#368): ⌘K found nothing -- not even titles -- on one machine and worked on another. The filter's `type` was
+    /// read from the state file as is; a value left by an older version filtered out every session, and with the type tabs hidden, the
+    /// filter dot not counting it and "clear filters" keeping it, nothing in the UI could undo it
+    #[test]
+    fn a_stored_type_never_hides_sessions() {
+        for stored in ["all", "Session", "ContentMatch", "Other", ""] {
+            let f = PaletteFilter::from_json(Some(&json!({"type": stored})));
+            assert_eq!(f.type_, PaletteFilter::default().type_, "stored type {stored:?} must read back as all");
+        }
     }
 
     #[test]

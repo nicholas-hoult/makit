@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ⌘K could find nothing at all, not even session titles, on a machine whose saved search filter came from an older version: a hidden "type" value from that version filtered out every session, and nothing in the UI could clear it. It is no longer read back (#368)
 - The local session link's `input` no longer reports "text did not submit" for messages that did go through. It now recognises the new user message by its time instead of by its position in the transcript, which could shift when the link re-read a long session from scratch (#363)
 
 ## [0.2.46] - 2026-12-24
