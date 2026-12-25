@@ -31,6 +31,9 @@ use crate::state::AppState;
 use crate::theme::ActiveTheme;
 
 pub const TITLEBAR_H: f32 = 32.0;
+/// Height of the update pill (#370) and how far it is pushed down from the bar's vertical centre, in design px
+const PILL_H: f32 = 16.0;
+const PILL_NUDGE_DOWN: f32 = 3.0;
 /// Left edge of the button group. The green light's right edge is at about 70; the icon is centred in a 20px button box, so its left is about +3; 78 gives about 11px of gap (68 too close, 84 too far)
 pub const CONTROLS_LEFT: f32 = 78.0;
 /// Titlebar icon buttons are 20×22 (24×22 in the TS version; tightened between icons since #238)
@@ -303,14 +306,17 @@ fn update_pill(t: &crate::theme::Theme, cx: &App) -> Option<AnyElement> {
     Some(
         div()
             .id("update-pill")
-            .px(px(9.0))
-            .h(px(20.0))
+            // Small and nudged down (#370): 16px high instead of 20, and its top edge sits ~9px below the window's top edge
+            // (it was 6px) so it no longer hugs the top of the sidebar / window
+            .mt(px(PILL_NUDGE_DOWN))
+            .px(px(7.0))
+            .h(px(PILL_H))
             .flex()
             .items_center()
             .rounded_full()
             .bg(theme.accent)
             .text_color(theme.accent_fg)
-            .text_size(px(11.0))
+            .text_size(px(10.0))
             .font_weight(gpui::FontWeight::MEDIUM)
             .when(!busy, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
             .tooltip(crate::tooltip::tip(tip))
