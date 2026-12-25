@@ -1,10 +1,10 @@
-//! 终端网格的几何换算（#221）：像素 ↔ 行列、滚轮像素 → 行数。
+//! Geometry conversions for the terminal grid (#221): pixels ↔ rows/columns, wheel pixels → line count.
 //!
-//! 为什么单独测：尺寸算错一行，界面上是 claude 全屏界面最底下那行被裁掉、或输入框
-//! 跑到窗口外；点选换算错一格，选区和复制出来的文字就差一个字符；滚轮累计错了，
-//! 触控板慢慢滑会完全不动（小于一行的增量被丢掉）。
+//! Why test it separately: a size off by one row shows up as the bottom line of claude's full-screen UI being cropped, or the input box
+//! running outside the window; a click conversion off by one cell makes the selection and the copied text differ by one character; a wrong wheel accumulation
+//! makes slow trackpad swipes do nothing at all (increments smaller than one line get dropped).
 
-/// 可用区域能放下多少列 / 行。向下取整；至少 2 列 1 行（PTY 不接受 0）
+/// How many columns / rows fit in the available area. Rounded down; at least 2 columns and 1 row (a PTY doesn't accept 0)
 pub fn grid_size(width: f32, height: f32, cell_w: f32, line_h: f32) -> (u16, u16) {
     if cell_w <= 0.0 || line_h <= 0.0 {
         return (2, 1);
@@ -14,7 +14,7 @@ pub fn grid_size(width: f32, height: f32, cell_w: f32, line_h: f32) -> (u16, u16
     (cols, rows)
 }
 
-/// 相对终端左上角的像素坐标 → (列, 行)，夹在网格范围内
+/// Pixel coordinates relative to the terminal's top-left → (column, row), clamped to the grid
 pub fn point_to_cell(x: f32, y: f32, cell_w: f32, line_h: f32, cols: u16, rows: u16) -> (usize, usize) {
     let cell = |v: f32, size: f32, n: u16| {
         if size <= 0.0 || v <= 0.0 {
@@ -25,8 +25,8 @@ pub fn point_to_cell(x: f32, y: f32, cell_w: f32, line_h: f32, cols: u16, rows: 
     (cell(x, cell_w, cols), cell(y, line_h, rows))
 }
 
-/// 滚轮：把像素增量累计起来，满一行才滚。返回 (要滚的行数, 新的余量)。
-/// 正数 = 往上看历史（和 GPUI 的 delta.y 同号：手指往下滑是正）
+/// Wheel: accumulate pixel deltas and scroll only once a full line is reached. Returns (lines to scroll, new remainder).
+/// Positive = look up into history (same sign as GPUI's delta.y: swiping the finger down is positive)
 pub fn wheel_lines(accum: f32, delta_px: f32, line_h: f32) -> (i32, f32) {
     if line_h <= 0.0 {
         return (0, 0.0);

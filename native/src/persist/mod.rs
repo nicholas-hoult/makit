@@ -1,12 +1,12 @@
-//! 持久化：`~/.claude/makit/native-state.json`。
+//! Persistence: `~/.claude/makit/native-state.json`.
 //!
-//! - 形状在 `state.rs`（`NativeState`）。加字段见那里的规矩。
-//! - 写盘：`Saver` 后台线程防抖 500ms（和 TS 版 `makit-workspace` 的 debounce 一样），
-//!   先写 `.tmp` 再 rename（写到一半被杀也不会留下半个文件）；退出前 `flush()`。
-//! - 首次启动（文件不存在）写出一份默认状态。
+//! - The shape is in `state.rs` (`NativeState`); see the rules there for adding fields.
+//! - Writing: the `Saver` background thread debounces by 500ms (same as the debounce of `makit-workspace` in the TS version),
+//!   writes a temp file first and then renames it (being killed mid-write never leaves half a file); `flush()` before exit.
+//! - On first launch (no file) a default state is written out.
 //!
-//! 谁来调：只有 `state::AppState` 读写它。各功能包要持久化新东西 = 在 `NativeState` 里加字段，
-//! 改完调 `AppState::save_prefs`（见 state/mod.rs）。
+//! Callers: only `state::AppState` reads and writes it. A feature package that needs to persist something new = add a field to `NativeState`,
+//! then call `AppState::save_prefs` after the change (see state/mod.rs).
 
 pub mod state;
 
@@ -22,7 +22,7 @@ pub fn state_path() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".claude").join("makit").join("native-state.json"))
 }
 
-/// 读状态文件。不存在返回 None（= 首次启动）；坏了把它改名成 `.bad` 留证据，按默认状态继续。
+/// Read the state file. A missing file returns None (= first launch); a corrupt one is renamed to `.bad` (`.bad.1`, ... if that exists) as evidence and defaults are used (without the first-run card, #356, #360).
 pub fn load_from(path: &Path) -> Option<NativeState> {
     let bytes = std::fs::read(path).ok()?;
     match serde_json::from_slice::<NativeState>(&bytes) {
@@ -46,7 +46,7 @@ fn bad_path(path: &Path) -> PathBuf {
     (1u32..).map(|n| path.with_extension(format!("json.bad.{n}"))).find(|p| !p.exists()).unwrap_or(first)
 }
 
-/// 原子写：先写临时文件再 rename
+/// Atomic write: write a temp file, then rename
 pub fn save_to(path: &Path, state: &NativeState) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -63,7 +63,7 @@ pub fn save_to(path: &Path, state: &NativeState) -> std::io::Result<()> {
     result
 }
 
-/// 启动时读状态：文件在就用它；不在（首次启动）写出一份默认状态。坏文件的处理见 `load_from`。
+/// Read the state at startup: use the file if present; if absent (first launch) write out a default state. Corrupt files are handled in `load_from`.
 pub fn load_or_default(path: &Path) -> NativeState {
     if let Some(s) = load_from(path) {
         return s;
@@ -80,7 +80,7 @@ enum Msg {
     Flush(mpsc::Sender<()>),
 }
 
-/// 防抖写盘。`save` 只是把最新快照交给后台线程，500ms 内没有新快照才真写；`flush` 立刻写掉并等写完。
+/// Debounced disk writes. `save` only hands the latest snapshot to the background thread, which writes it for real only after 500ms with no newer snapshot; `flush` writes immediately and waits until done.
 #[derive(Clone)]
 pub struct Saver {
     tx: Sender<Msg>,
@@ -125,7 +125,7 @@ impl Saver {
         let _ = self.tx.send(Msg::Save(Box::new(state)));
     }
 
-    /// 退出前调：把还在防抖窗口里的快照立刻写掉（最多等 2 秒）
+    /// Call before exit: write out the snapshot still inside the debounce window right away (waits at most 2 seconds)
     pub fn flush(&self) {
         let (tx, rx) = mpsc::channel();
         if self.tx.send(Msg::Flush(tx)).is_ok() {
@@ -140,7 +140,7 @@ fn write_logged(path: &Path, s: &NativeState) {
     }
 }
 
-/// 防抖、原子写、首启导入只一次：错了是「重启后布局 / 置顶 / 主题没了」或「每次启动都重新导入覆盖掉新设置」。
+/// Debounce, atomic writes, and the defaults being written only on first launch: when wrong it shows up as "layout / pins / theme gone after restart" or "every launch overwrites the new settings with defaults".
 #[cfg(test)]
 mod tests {
     use super::*;

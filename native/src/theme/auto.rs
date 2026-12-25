@@ -1,10 +1,10 @@
-//! 首次启动按系统外观选默认主题（#256 A6）。
+//! Pick the default theme from the system appearance on first launch (#256 A6).
 //!
-//! 规则：**用户没有主动选过主题（`chosen == false`）就一直跟着系统外观**——浅色用 GitHub Light Default，深色用 Embark；
-//! 一旦主动选过（设置里选主题、导入主题）就固定。老用户的状态文件里没有 `chosen`，读出来按「选过」算，外观不会被改。
+//! Rule: **while the user has not explicitly chosen a theme (`chosen == false`) the theme keeps following the system appearance** — GitHub Light Default for light, Embark for dark;
+//! once chosen explicitly (picking a theme in settings, importing a theme) it is fixed. Older state files have no `chosen`; it reads back as "chosen", so their appearance is not changed.
 //!
-//! 为什么单独测：这条规则错了，要么新用户在浅色系统里被一块黑底迎接，要么老用户升级后主题莫名其妙变了。
-//! `MAKIT_APPEARANCE=light|dark` 可以在 dev 里覆盖系统外观复现（不用真去切系统设置）。
+//! Why test it separately: if this rule is wrong, either a new user on a light system is greeted by a black background, or an existing user's theme changes mysteriously after an upgrade.
+//! `MAKIT_APPEARANCE=light|dark` overrides the system appearance in dev for reproduction (no need to flip the real system setting).
 
 use gpui::{App, Entity, WindowAppearance};
 
@@ -12,25 +12,25 @@ use crate::state::AppState;
 
 use super::builtin::DEFAULT_THEME_ID;
 
-/// 系统是浅色外观时的默认主题（可读性测试已通过，最差文字色 3.2:1）
+/// Default theme when the system appearance is light (the readability test passes, worst text color 3.2:1)
 pub const LIGHT_DEFAULT_ID: &str = "github-light-default";
 
-/// 没主动选过时，按系统外观该用哪个内置主题
+/// Which built-in theme to use when none has been explicitly chosen, by system appearance
 pub fn auto_theme_id(dark: bool) -> &'static str {
     if dark { DEFAULT_THEME_ID } else { LIGHT_DEFAULT_ID }
 }
 
-/// 实际生效的主题 id：选过就用保存的，没选过就按系统外观
+/// The theme id actually in effect: the saved one if chosen, otherwise by system appearance
 pub fn effective_theme_id<'a>(chosen: bool, id: &'a str, dark: bool) -> &'a str {
     if chosen { id } else { auto_theme_id(dark) }
 }
 
-/// GPUI 的四种外观（Light / VibrantLight / Dark / VibrantDark）折成「是不是深色」
+/// Fold GPUI's four appearances (Light / VibrantLight / Dark / VibrantDark) into "is it dark"
 pub fn is_dark(a: WindowAppearance) -> bool {
     matches!(a, WindowAppearance::Dark | WindowAppearance::VibrantDark)
 }
 
-/// `MAKIT_APPEARANCE` 的值：`light` / `dark`（忽略大小写和空白），别的都当没设
+/// The value of `MAKIT_APPEARANCE`: `light` / `dark` (case and whitespace ignored); anything else counts as unset
 pub fn parse_override(value: &str) -> Option<bool> {
     match value.trim().to_ascii_lowercase().as_str() {
         "light" => Some(false),
@@ -39,14 +39,14 @@ pub fn parse_override(value: &str) -> Option<bool> {
     }
 }
 
-/// 按当前偏好和系统外观算出该用的主题并换上（启动、系统外观变化、设置里改主题之后都调它）
+/// Compute the theme to use from the current preference and system appearance and apply it (called at startup, on system appearance change, and after a theme change in settings)
 pub fn refresh(state: &Entity<AppState>, cx: &mut App) {
     let t = state.read(cx).prefs.theme.clone();
     let dark = system_is_dark(cx);
     super::set_theme(effective_theme_id(t.chosen, &t.id, dark), &t.imported, cx);
 }
 
-/// 现在系统是不是深色外观（`MAKIT_APPEARANCE` 优先，给 dev 复现用）
+/// Whether the system is in dark appearance right now (`MAKIT_APPEARANCE` takes priority, for reproduction in dev)
 pub fn system_is_dark(cx: &App) -> bool {
     std::env::var("MAKIT_APPEARANCE").ok().and_then(|v| parse_override(&v)).unwrap_or_else(|| is_dark(cx.window_appearance()))
 }
@@ -64,7 +64,7 @@ mod tests {
         assert_eq!(effective_theme_id(false, "", false), LIGHT_DEFAULT_ID);
     }
 
-    /// 为什么要测：选过的主题不能被外观盖掉，否则用户明明选了某个主题，系统一切深浅色它就变了
+    /// Why test it: a chosen theme must not be overridden by the appearance; otherwise a user who picked a theme sees it change whenever the system flips between light and dark
     #[test]
     fn chosen_theme_ignores_the_system_appearance() {
         assert_eq!(effective_theme_id(true, "nord", true), "nord");

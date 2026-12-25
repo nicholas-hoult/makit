@@ -1,8 +1,8 @@
-//! 标题栏文字、标签标题、标签状态点（纯逻辑）。
+//! Titlebar text, tab titles, tab status dots (pure logic).
 //!
-//! 照搬 `App.tsx` 的 `titlebarText` / `stableGetTabTitle` / `stableGetTabStatus`。
-//! 为什么单独测：这三处的回退链（有会话 → 没会话 → shell → kind）各有四五档，
-//! 错一档在 UI 上就是标签 / 标题栏显示成 "resume"、空白或别的会话的名字。
+//! A port of `titlebarText` / `stableGetTabTitle` / `stableGetTabStatus` from `App.tsx`.
+//! Why test it separately: the fallback chain of these three (has a session → no session → shell → kind) has four or five levels each,
+//! and one wrong level shows up in the UI as a tab / titlebar reading "resume", blank, or another session's name.
 
 use makit_core::SessionMeta;
 
@@ -21,7 +21,7 @@ pub fn pane_dir_label(cwd: &str, home: &str) -> String {
     }
 }
 
-/// 路径最后一段（`/a/b/` → `b`），空了就原样返回（同 App.tsx `basename`）
+/// The last path segment (`/a/b/` → `b`); returned unchanged when it comes out empty (same as `basename` in App.tsx)
 pub fn basename(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     match trimmed.rsplit('/').next() {
@@ -30,7 +30,7 @@ pub fn basename(path: &str) -> String {
     }
 }
 
-/// 标题栏：当前 active 标签的「项目名 · 分支」。没有标签是 "makit"；标签没绑会话或查不到 meta 时是 basename(cwd)
+/// Titlebar: "project name · branch" of the active tab. No tab gives "makit"; a tab with no bound session, or whose meta can't be found, gives basename(cwd)
 pub fn titlebar_text(tab: Option<&PaneTab>, meta: Option<&SessionMeta>) -> String {
     let Some(tab) = tab else { return "makit".into() };
     if tab.session_id.is_some() {
@@ -45,7 +45,7 @@ pub fn titlebar_text(tab: Option<&PaneTab>, meta: Option<&SessionMeta>) -> Strin
     basename(&tab.cwd)
 }
 
-/// 标签标题：有 meta 用会话显示名；否则 label；shell 是「basename · shell」；再不然就是 kind
+/// Tab title: with meta, the session's display name; otherwise the label; a shell is "basename · shell"; otherwise the kind
 pub fn tab_title(tab: &PaneTab, meta: Option<&SessionMeta>) -> String {
     if tab.session_id.is_some() {
         if let Some(m) = meta {
@@ -62,7 +62,7 @@ pub fn tab_title(tab: &PaneTab, meta: Option<&SessionMeta>) -> String {
     }
 }
 
-/// 会话在跑时才有状态点；没绑会话 / 没在跑 → None
+/// Only a running session has a status dot; no bound session / not running → None
 pub fn tab_status(tab: &PaneTab, meta: Option<&SessionMeta>) -> Option<RunState> {
     tab.session_id.as_ref()?;
     let m = meta?;
@@ -72,7 +72,7 @@ pub fn tab_status(tab: &PaneTab, meta: Option<&SessionMeta>) -> Option<RunState>
     Some(run_state(true, &m.status, &m.waiting_for))
 }
 
-/// 类型图标（ContainerView `kindIcon`）：resume ↻ / new ✦ / shell $
+/// Kind icon (ContainerView `kindIcon`): resume ↻ / new ✦ / shell $
 pub fn kind_icon(kind: TabKind) -> &'static str {
     match kind {
         TabKind::Resume => "↻",

@@ -1,32 +1,32 @@
-//! 终端调色板（#221）：ANSI 16 色 + xterm 256 色，默认主题同 WebView 版的「VS Code Dark」。
+//! Terminal palette (#221): ANSI 16 colors + xterm 256 colors; the default theme matches the WebView version's "VS Code Dark".
 //!
-//! 为什么单独测：256 色的 6×6×6 立方和灰阶是算出来的，公式错了界面上是颜色整体偏掉
-//! （claude 的代码高亮、diff 红绿全错），肉眼只会觉得「有点怪」，说不出哪里错。
+//! Why test it separately: the 6×6×6 cube and the grayscale ramp of the 256 colors are computed, and a wrong formula shifts all colors in the UI
+//! (claude's code highlighting and diff red/green all wrong); the eye only sees "a bit off" without being able to say where.
 
 pub const BG: u32 = 0x1e1e1e;
 pub const FG: u32 = 0xd4d4d4;
 pub const CURSOR: u32 = 0xaeafad;
 pub const SELECTION: u32 = 0x264f78;
 
-/// ANSI 16 色：black red green yellow blue magenta cyan white，再 bright 同序
+/// ANSI 16 colors: black red green yellow blue magenta cyan white, then the bright variants in the same order
 pub const ANSI: [u32; 16] = [
     0x1e1e1e, 0xf44747, 0x89d185, 0xd7ba7d, 0x569cd6, 0xc586c0, 0x4ec9b0, 0xd4d4d4, //
     0x808080, 0xf14c4c, 0x73c991, 0xe2c08d, 0x6cb6ff, 0xd2a8ff, 0x58d1c9, 0xe5e5e5,
 ];
 
-/// 终端用的一套颜色：从 `Theme` 取（`cx.theme().ansi[..]` 等，同 TS 版 TerminalManager.readTheme），
-/// 每帧 render 时刷新一份，主题一换下一帧就生效。前景 / 背景 / ANSI 16 色用 0xRRGGBB（对比度要算亮度）
+/// The set of colors the terminal uses: taken from `Theme` (`cx.theme().ansi[..]` etc., same as the TS version's TerminalManager.readTheme),
+/// refreshed on every render frame, so a theme change takes effect on the next frame. Foreground / background / the ANSI 16 use 0xRRGGBB (contrast needs luminance)
 #[derive(Clone, Debug, PartialEq)]
 pub struct TermColors {
     pub bg: u32,
     pub fg: u32,
-    /// 光标颜色 = fg（同 TS 版 readTheme 的 `cursor: --fg`）
+    /// Cursor color = fg (same as `cursor: --fg` in the TS version's readTheme)
     pub cursor: u32,
     pub ansi: [u32; 16],
-    /// 选区（半透明，叠在文字下面）：聚焦 / 未聚焦
+    /// Selection (translucent, drawn under the text): focused / unfocused
     pub selection: gpui::Hsla,
     pub selection_inactive: gpui::Hsla,
-    /// ⌘F 命中：全部命中黄、当前命中橙，两级都描边（必须不透明）
+    /// ⌘F matches: all matches yellow, the current match orange, both outlined (must be opaque)
     pub match_bg: u32,
     pub match_border: u32,
     pub active_match_bg: u32,
@@ -55,7 +55,7 @@ impl TermColors {
         }
     }
 
-    /// 256 色下标：前 16 个走主题，其余是固定的 6×6×6 立方和灰阶
+    /// 256-color index: the first 16 go through the theme, the rest are the fixed 6×6×6 cube and grayscale ramp
     pub fn indexed(&self, i: u8) -> u32 {
         if i < 16 { self.ansi[i as usize] } else { indexed(i) }
     }
@@ -78,7 +78,7 @@ impl Default for TermColors {
     }
 }
 
-/// xterm 256 色下标 → 0xRRGGBB
+/// xterm 256-color index → 0xRRGGBB
 pub fn indexed(i: u8) -> u32 {
     let i = i as u32;
     if i < 16 {

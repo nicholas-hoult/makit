@@ -1,18 +1,18 @@
-//! 字号缩放 + ⌘F 搜索计数的纯逻辑（TS 版 `src/fontZoom.ts`、`src/searchCount.ts`）。
+//! Pure logic for font zoom + the ⌘F search count (the TS version's `src/fontZoom.ts` and `src/searchCount.ts`).
 //!
-//! 字号：只作用于当前 pane、不持久化（和 iTerm2 一样，刻意的选择）；改完走同一条 fit 路径同步 PTY（#156，
-//! 不许另开 resize 路径）。按键判定（⌘= / ⌘⇧= / ⌘- / ⌘0，不带 ⌃⌥）由快捷键表管，见 actions/mod.rs。
+//! Font size: applies only to the current pane and is not persisted (a deliberate choice, same as the reference terminal); after a change it goes through the same fit path to sync the PTY (#156,
+//! no separate resize path allowed). Key matching (⌘= / ⌘⇧= / ⌘- / ⌘0, without ⌃⌥) is owned by the shortcut table, see actions/mod.rs.
 //!
-//! 搜索计数：`index` 从 0 起（显示要 +1）；超过高亮上限时 index 为 -1 → 只报总数；count 为 0 显示「无结果」
-//! （这条必须排在 index < 0 之前）；搜索词为空不显示。
+//! Search count: `index` starts at 0 (display adds 1); above the highlight limit index is -1 → report only the total; count 0 shows "no results"
+//! (this check must come before index < 0); an empty search term shows nothing.
 //!
-//! 为什么单独测：边界值（撞上下限返回原值 = 调用方跳过 fit；0/17 这种差一错误）在界面上不显眼，但数字是错的。
+//! Why test it separately: boundary values (hitting a limit returns the input unchanged = the caller skips fit; off-by-one errors like 0/17) aren't obvious in the UI, but the number is wrong.
 
 use crate::ts;
 pub const DEFAULT_FONT_SIZE: f32 = 13.0;
 pub const MIN_FONT_SIZE: f32 = 8.0;
 pub const MAX_FONT_SIZE: f32 = 32.0;
-/// 搜索高亮上限（xterm search addon 的 highlightLimit）：超过它 index 为 -1
+/// Search highlight limit (highlightLimit of the xterm search addon): above it index is -1
 pub const HIGHLIGHT_LIMIT: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub enum Zoom {
     Reset,
 }
 
-/// 当前字号 + 动作 → 新字号（夹到 8–32）。返回值等于 cur 就是撞到边界了，调用方据此跳过 fit
+/// Current font size + action → new font size (clamped to 8–32). A return value equal to cur means a limit was hit, and the caller skips fit accordingly
 pub fn next_font_size(cur: f32, a: Zoom) -> f32 {
     let raw = match a {
         Zoom::In => cur + 1.0,
@@ -32,7 +32,7 @@ pub fn next_font_size(cur: f32, a: Zoom) -> f32 {
     raw.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
 }
 
-/// 「3/17」。`progress` = (index, count)，还没收到过结果传 None
+/// "3/17". `progress` = (index, count); pass None if no result has been received yet
 pub fn format_search_count(term: &str, progress: Option<(i64, usize)>) -> Option<String> {
     if term.trim().is_empty() {
         return None;

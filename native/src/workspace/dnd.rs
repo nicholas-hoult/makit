@@ -1,19 +1,19 @@
-//! 拖拽载荷 + 拖动时跟着鼠标的那块「影子」（`.drag-ghost`）。
+//! Drag payloads + the "ghost" that follows the mouse while dragging (`.drag-ghost`).
 //!
-//! GPUI 的拖放按**载荷类型**匹配（`on_drag(T)` ↔ `on_drop::<T>` / `on_drag_move::<T>`），相当于 TS 版的 MIME：
-//! - `TabDrag`：工作区标签（= `CONTAINER_TAB_MIME`）
-//! - `SessionDrag`：侧栏会话行（= `PANE_SPEC_MIME`）。**B 侧栏包发起拖拽时用它**：
+//! GPUI matches drag and drop by **payload type** (`on_drag(T)` ↔ `on_drop::<T>` / `on_drag_move::<T>`), the equivalent of the TS version's MIME types:
+//! - `TabDrag`: a workspace tab (= `CONTAINER_TAB_MIME`)
+//! - `SessionDrag`: a sidebar session row (= `PANE_SPEC_MIME`). **The sidebar package uses it when starting a drag**:
 //!   `.on_drag(SessionDrag { spec, title }, |d, _, _, cx| workspace::dnd::ghost(&d.title, cx))`
-//! - Finder 拖进来的文件是 GPUI 自带的 `ExternalPaths`
+//! - Files dragged in from Finder are GPUI's built-in `ExternalPaths`
 //!
-//! 只有这三种会被工作区接住（白名单天然成立，见 drop.rs 的 `DragKind`）。
+//! Only these three are accepted by the workspace (so the allowlist holds by construction, see `DragKind` in drop.rs).
 
 use gpui::{div, prelude::*, px, App, BoxShadow, Context, Entity, FontWeight, SharedString, Window, point};
 
 use super::model::TabSpec;
 use crate::theme::ActiveTheme;
 
-/// 拖一个工作区标签
+/// Dragging a workspace tab
 #[derive(Clone, Debug)]
 pub struct TabDrag {
     pub container_id: String,
@@ -21,14 +21,14 @@ pub struct TabDrag {
     pub title: String,
 }
 
-/// 从侧栏拖一个会话进工作区
+/// Dragging a session from the sidebar into the workspace
 #[derive(Clone, Debug)]
 pub struct SessionDrag {
     pub spec: TabSpec,
     pub title: String,
 }
 
-/// 拖动影子：accent 底的小药丸（App.css `.drag-ghost`）
+/// The drag ghost: a small accent-colored pill (App.css `.drag-ghost`)
 pub struct DragGhost {
     title: SharedString,
 }

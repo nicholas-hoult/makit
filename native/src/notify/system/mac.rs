@@ -1,20 +1,20 @@
-//! 系统层：macOS 原生通知框架 `UNUserNotificationCenter`（#215 第 5 节）+ Dock 角标。
+//! System layer: the native macOS notification framework `UNUserNotificationCenter` (#215 section 5) + the Dock badge.
 //!
-//! - 通知 identifier = 会话 id → 同一会话的新横幅自动替换旧的；threadIdentifier = 会话 id → 系统通知中心里按会话叠放
-//! - 点横幅：delegate `didReceiveNotificationResponse` → `SysEvent::Clicked(会话 id)` → 跳到那个标签并标已读
-//! - 前台：delegate `willPresentNotification` 照样显示（要不要发，投递决策已经判过了）
-//! - 撤回：`removeDeliveredNotificationsWithIdentifiers`
-//! - 已完成用 passive 打断级别（不亮屏、不打断专注模式）；声音只在需要处理的横幅上
+//! - Notification identifier = session id → a new banner for the same session replaces the old one; threadIdentifier = session id → stacked per session in the system notification center
+//! - Clicking a banner: delegate `didReceiveNotificationResponse` → `SysEvent::Clicked(session id)` → jump to that tab and mark it read
+//! - Foreground: delegate `willPresentNotification` still shows the banner (whether to send at all was already decided by the delivery logic)
+//! - Withdrawing: `removeDeliveredNotificationsWithIdentifiers`
+//! - "Done" uses the passive interruption level (doesn't light the screen, doesn't break Focus mode); sound is only on banners that need action
 //!
-//! **没有 app 身份时不碰这个框架**：`UNUserNotificationCenter.currentNotificationCenter` 在没有 bundle id 的
-//! 进程里会直接抛 ObjC 异常把进程带走。`cargo run` / 裸二进制就是这种情况 —— 这时只记通知中心 + Dock 角标，
-//! 启动时打一行日志说明。第 0 期实测（#215 TRD）：要 ad-hoc 签名并放在「应用程序」目录才拿得到授权，
-//! 不满足时授权状态是 Denied，设置面板据此提示。
+//! **Without an app identity this framework is never touched**: `UNUserNotificationCenter.currentNotificationCenter` throws an ObjC exception in a process
+//! with no bundle id, which takes the process down. `cargo run` / a bare binary is exactly that case — then only the notification center + Dock badge are recorded,
+//! and one log line explains it at startup. Measured in phase 0 (#215 TRD): authorization is only granted when the app is ad-hoc signed and placed in the Applications folder;
+//! otherwise the authorization status is Denied, and the settings panel hints accordingly.
 //!
-//! 没有退回 notify_rust：它在 mac 上是借别的 app 身份（默认 Finder）发的，点了没反应、撤不回，
-//! 和通知中心对不上，比不发更糟（#215 问题 8 就是这么来的）。
+//! There is no fallback to notify_rust: on macOS it sends under another app's identity (Finder by default), so clicks do nothing, banners can't be withdrawn,
+//! and it disagrees with the notification center — worse than not sending (that is where #215 problem 8 came from).
 //!
-//! 回调在系统的任意线程上来，统一塞进 channel，由 `Notifier` 在主线程上消费。
+//! Callbacks arrive on arbitrary system threads; they are all pushed into a channel and consumed by `Notifier` on the main thread.
 
 use super::{Permission, SysEvent};
 use std::sync::OnceLock;
@@ -54,7 +54,7 @@ define_class!(
             _notification: &UNNotification,
             completion: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
-            // 前台也显示：要不要发在投递决策里已经判过（正看着的不会走到这里）。Sound 只在内容带声音时才响
+            // Show in the foreground too: whether to send was already decided by the delivery logic (a session being watched never gets here). Sound only plays when the content carries one
             completion.call((UNNotificationPresentationOptions::Banner
                 | UNNotificationPresentationOptions::List
                 | UNNotificationPresentationOptions::Sound,));
@@ -76,19 +76,19 @@ impl Delegate {
     }
 }
 
-/// 进程有没有 app 身份（bundle id）。没有就别碰 UNUserNotificationCenter
+/// Whether the process has an app identity (bundle id). Without one, don't touch UNUserNotificationCenter
 pub fn bundle_id() -> Option<String> {
     NSBundle::mainBundle().bundleIdentifier().map(|s| s.to_string())
 }
 
 pub struct System {
     center: Option<Retained<UNUserNotificationCenter>>,
-    /// center 的 delegate 是弱引用，得有人拿着
+    /// The center's delegate is a weak reference, so someone has to hold it
     _delegate: Option<Retained<Delegate>>,
 }
 
 impl System {
-    /// 装 delegate、查一次授权状态（结果经 `tx` 回来）。只在主线程调一次
+    /// Install the delegate and query the authorization status once (the result comes back through `tx`). Call once, on the main thread only
     pub fn start(tx: UnboundedSender<SysEvent>) -> Self {
         let _ = EVENTS.set(tx);
         let Some(bid) = bundle_id() else {
@@ -109,7 +109,7 @@ impl System {
         self.center.is_some()
     }
 
-    /// 查授权状态（异步，结果是 `SysEvent::Permission`）
+    /// Query the authorization status (async; the result is `SysEvent::Permission`)
     pub fn refresh_permission(&self) {
         let Some(center) = &self.center else { return };
         let block = RcBlock::new(|settings: std::ptr::NonNull<UNNotificationSettings>| {
@@ -119,7 +119,7 @@ impl System {
         center.getNotificationSettingsWithCompletionHandler(&block);
     }
 
-    /// 弹系统询问框（没问过时）；结果经 `SysEvent::Permission` 回来
+    /// Show the system permission prompt (when not asked yet); the result comes back through `SysEvent::Permission`
     pub fn request_permission(&self) {
         let Some(center) = &self.center else { return };
         let block = RcBlock::new(|granted: Bool, err: *mut NSError| {
@@ -135,7 +135,7 @@ impl System {
         );
     }
 
-    /// 发一条横幅。identifier = 会话 id（同会话替换）。`passive` = 已完成（不打断）
+    /// Send one banner. identifier = session id (replaces a banner of the same session). `passive` = done (doesn't interrupt)
     pub fn post(&self, id: &str, title: &str, subtitle: &str, body: &str, sound: bool, passive: bool) {
         let Some(center) = &self.center else { return };
         let content = UNMutableNotificationContent::new();
@@ -159,7 +159,7 @@ impl System {
         center.addNotificationRequest_withCompletionHandler(&req, Some(&done));
     }
 
-    /// 撤回已送达的横幅
+    /// Withdraw delivered banners
     pub fn withdraw(&self, ids: &[String]) {
         let Some(center) = &self.center else { return };
         if ids.is_empty() {
@@ -180,7 +180,7 @@ fn map_status(s: UNAuthorizationStatus) -> Permission {
     }
 }
 
-/// Dock 角标（#215：所有未读数；0 = 不显示）。不需要通知授权，裸二进制也有效。只在主线程调
+/// Dock badge (#215: total unread count; 0 = hidden). Needs no notification authorization, works for a bare binary too. Call on the main thread only
 pub fn set_dock_badge(n: usize) {
     let label = (n > 0).then(|| NSString::from_str(&n.to_string()));
     unsafe {

@@ -2,17 +2,17 @@
 
 use crate::ts;
 
-/// 系统通知授权状态（设置面板读这个，D 包）
+/// System notification authorization status (read by the settings panel, package D)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
-    /// 还没查到
+    /// Not queried yet
     Unknown,
-    /// 没问过（第一次要发时会弹询问框）
+    /// Never asked (the prompt appears the first time a banner is to be sent)
     NotDetermined,
-    /// 用户拒绝了，或包没签名 / 不在「应用程序」目录（#215 第 0 期：这两种情况系统直接拒，不弹框）
+    /// The user refused, or the build is unsigned / not in the Applications folder (#215 phase 0: in both cases the system refuses outright, no prompt)
     Denied,
     Granted,
-    /// 没有 app 身份（裸二进制 / cargo run）：原生通知框架用不了，只记通知中心
+    /// No app identity (bare binary / cargo run): the native notification framework is unusable, only the notification center is recorded
     Unavailable,
 }
 
@@ -28,10 +28,10 @@ impl Permission {
     }
 }
 
-/// 系统回调 → Notifier
+/// System callback → Notifier
 #[derive(Clone, Debug, PartialEq)]
 pub enum SysEvent {
-    /// 点了横幅（会话 id）
+    /// A banner was clicked (session id)
     Clicked(String),
     Permission(Permission),
 }

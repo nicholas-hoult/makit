@@ -1,16 +1,16 @@
-//! 中文分词（双击中文按词选，#214）：用 macOS 自带的 `CFStringTokenizer`（按词切，zh 语言）。
+//! Chinese word segmentation (double-click selects a Chinese word, #214): uses macOS's built-in `CFStringTokenizer` (word units, zh locale).
 //!
-//! 取舍：TS 版用 WebKit 的 `Intl.Segmenter("zh", { granularity: "word" })`，底层是系统 ICU 的词典分词。
-//! Rust 这边的候选：
-//! - `jieba-rs`：最成熟的 Rust 中文分词，但要把几 MB 的词典编进二进制（GPUI 版现在整个才 7MB），切法也和现在不一样；
-//! - `CFStringTokenizer`：系统框架，零体积，和 Safari / WebKit 同一套系统词典（`kCFStringTokenizerUnitWord`），
-//!   切法最接近现在的 Tauri 版。core-foundation-sys 已经在依赖树里（GPUI 用它）。
-//! 选后者。非 macOS 平台返回空（= 退回按分隔符选），三端时（#184）再换 ICU4X。
+//! Trade-off: the TS version used WebKit's `Intl.Segmenter("zh", { granularity: "word" })`, which sits on the system ICU dictionary segmenter.
+//! Candidates on the Rust side:
+//! - `jieba-rs`: the most mature Rust Chinese segmenter, but it would put a dictionary of several MB into the binary (the whole GPUI build is only 7MB now), and it cuts differently from today;
+//! - `CFStringTokenizer`: a system framework, zero size, the same system dictionary as WebKit (`kCFStringTokenizerUnitWord`),
+//!   and its cuts are closest to the current Tauri version. core-foundation-sys is already in the dependency tree (GPUI uses it).
+//! The latter is chosen. Non-macOS platforms return empty (= fall back to selecting by delimiters); switch to ICU4X when the three platforms land (#184).
 //!
-//! 为什么单独测：UTF-16 区间 ↔ char 下标换算错了，双击就会选歪一两个字；真分词器的切法不固定，
-//! 测试只要求「选中范围包住所点的字」（同 TS 版的真分词器用例）。
+//! Why test it separately: a wrong UTF-16 range ↔ char index conversion makes a double-click select one or two characters off; a real tokenizer's cuts aren't fixed,
+//! so the tests only require "the selected range covers the clicked character" (same as the TS version's real-tokenizer cases).
 
-/// 返回 (起始 char 下标, 词)
+/// Returns (start char index, word)
 pub fn segment_words(text: &str) -> Vec<(usize, String)> {
     #[cfg(target_os = "macos")]
     {
@@ -39,7 +39,7 @@ mod mac {
 
     pub fn segment(text: &str) -> Vec<(usize, String)> {
         let chars: Vec<char> = text.chars().collect();
-        // UTF-16 下标 → char 下标
+        // UTF-16 index → char index
         let mut char_of_u16 = Vec::with_capacity(text.len() + 1);
         for (i, c) in chars.iter().enumerate() {
             for _ in 0..c.len_utf16() {
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "macos")]
     fn indexes_are_chars_not_utf16() {
-        // emoji 占两个 UTF-16 单位；后面的中文词下标要按 char 算
+        // An emoji takes two UTF-16 units; the index of the Chinese word after it must be counted in chars
         let words = segment_words("😀 中文分词");
         let (i, w) = words.iter().find(|(_, w)| w.contains('中')).expect("中文要切出来");
         assert_eq!(*i, 2, "{words:?}");
