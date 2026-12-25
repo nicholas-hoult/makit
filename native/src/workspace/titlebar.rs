@@ -68,6 +68,27 @@ struct WindowDragArm {
 }
 impl Global for WindowDragArm {}
 
+/// Left button went down on a spot that should drag the window (the bar above the sidebar, the corner block, the empty part of a
+/// pane's tab strip, #350 / #371): remember where, until the pointer has moved far enough or the button is released.
+pub fn arm_window_drag(ev: &MouseDownEvent, cx: &mut App) {
+    cx.set_global(WindowDragArm { down: Some((f32::from(ev.position.x), f32::from(ev.position.y))), native: current_native_event() });
+}
+
+/// Pointer moved: when armed and the pointer has travelled far enough, hand the press to AppKit, which moves the window.
+pub fn track_window_drag(ev: &MouseMoveEvent, cx: &mut App) {
+    let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.down) else { return };
+    if ev.pressed_button != Some(MouseButton::Left) {
+        cx.set_global(WindowDragArm::default());
+    } else if window_drag_started(down, (f32::from(ev.position.x), f32::from(ev.position.y))) {
+        let arm = std::mem::take(cx.global_mut::<WindowDragArm>());
+        start_window_drag(arm.native);
+    }
+}
+
+pub fn disarm_window_drag(cx: &mut App) {
+    cx.set_global(WindowDragArm::default());
+}
+
 /// Has the pointer moved far enough from where it went down to count as dragging?
 pub fn window_drag_started(down: (f32, f32), now: (f32, f32)) -> bool {
     let (dx, dy) = (now.0 - down.0, now.1 - down.1);
@@ -163,19 +184,9 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
             }
         })
         // Dragging the bar moves the window (the native drag is off, see `start_window_drag`)
-        .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| {
-            cx.set_global(WindowDragArm { down: Some((f32::from(ev.position.x), f32::from(ev.position.y))), native: current_native_event() });
-        })
-        .on_mouse_move(|ev: &MouseMoveEvent, _, cx| {
-            let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.down) else { return };
-            if ev.pressed_button != Some(MouseButton::Left) {
-                cx.set_global(WindowDragArm::default());
-            } else if window_drag_started(down, (f32::from(ev.position.x), f32::from(ev.position.y))) {
-                let arm = std::mem::take(cx.global_mut::<WindowDragArm>());
-                start_window_drag(arm.native);
-            }
-        })
-        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm::default()))
+        .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| arm_window_drag(ev, cx))
+        .on_mouse_move(|ev: &MouseMoveEvent, _, cx| track_window_drag(ev, cx))
+        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| disarm_window_drag(cx))
         // Left segment: mirrors the sidebar width and continues the sidebar's right border, so the vertical line runs from y=0
         .child(
             div()
@@ -239,19 +250,9 @@ fn render_corner(t: &crate::theme::Theme, bell: AnyElement, cx: &mut App) -> Any
                 window.titlebar_double_click();
             }
         })
-        .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| {
-            cx.set_global(WindowDragArm { down: Some((f32::from(ev.position.x), f32::from(ev.position.y))), native: current_native_event() });
-        })
-        .on_mouse_move(|ev: &MouseMoveEvent, _, cx| {
-            let Some(down) = cx.try_global::<WindowDragArm>().and_then(|a| a.down) else { return };
-            if ev.pressed_button != Some(MouseButton::Left) {
-                cx.set_global(WindowDragArm::default());
-            } else if window_drag_started(down, (f32::from(ev.position.x), f32::from(ev.position.y))) {
-                let arm = std::mem::take(cx.global_mut::<WindowDragArm>());
-                start_window_drag(arm.native);
-            }
-        })
-        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| cx.set_global(WindowDragArm::default()))
+        .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| arm_window_drag(ev, cx))
+        .on_mouse_move(|ev: &MouseMoveEvent, _, cx| track_window_drag(ev, cx))
+        .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| disarm_window_drag(cx))
         .child(div().flex_none().w(px(CONTROLS_LEFT)).h_full())
         .child(
             icon_button("titlebar-sidebar-toggle", "icons/titlebar-sidebar-toggle.svg", 14.0, cx)

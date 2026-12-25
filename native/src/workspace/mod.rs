@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     canvas, div, point, prelude::*, relative, svg, Animation, AnimationExt, AnyElement, App, BoxShadow, ClickEvent, Context,
     DragMoveEvent, Empty, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight, MouseButton,
-    MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Size, Subscription, Transformation, WeakEntity, Window,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Size, Subscription, Transformation, WeakEntity, Window,
 };
 use crate::ui_scale::px;
 
@@ -1263,9 +1263,22 @@ impl WorkspaceView {
                     .map(|d| if corner_pad > 0.0 { d.pl(gpui::px(corner_pad)) } else { d.pl(px(TAB_INSET / 2.0)) })
                     .overflow_x_scroll()
                     .track_scroll(&handle)
-                    .children(tabs),
+                    .children(tabs)
+                    // Empty space after the last tab drags the window (#371): the window is not natively movable on macOS (#350), so
+                    // without this the top row of panes could not move it. Only this filler arms the drag, so a press on a tab
+                    // or a button never moves the window; it shrinks to nothing when the tabs fill the strip.
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("tabs-fill-{}", c.id)))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .h_full()
+                            .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| titlebar::arm_window_drag(ev, cx)),
+                    ),
             )
             .child(actions)
+            .on_mouse_move(|ev: &MouseMoveEvent, _, cx| titlebar::track_window_drag(ev, cx))
+            .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| titlebar::disarm_window_drag(cx))
             // Double-click on empty space opens a new shell (clicks on tabs / buttons already stop_propagation)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 if ev.click_count() == 2 {
