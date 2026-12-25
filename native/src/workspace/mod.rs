@@ -1141,6 +1141,8 @@ impl WorkspaceView {
                             });
                         })
                     })
+                    // A press on a tab must not arm the strip's window drag (#371); the tab's own drag reorders / splits
+                    .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Right, {
                         let (cid, tid) = (cid.clone(), tid.clone());
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -1190,6 +1192,8 @@ impl WorkspaceView {
                 .py(px(3.0))
                 .rounded(px(4.0))
                 .cursor_pointer()
+                // Same as a tab: a press on a button never starts the strip's window drag (#371)
+                .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                 .hover(|s| s.bg(theme.bg_hover))
                 .tooltip(crate::tooltip::tip(tip))
                 .child(
@@ -1263,20 +1267,13 @@ impl WorkspaceView {
                     .map(|d| if corner_pad > 0.0 { d.pl(gpui::px(corner_pad)) } else { d.pl(px(TAB_INSET / 2.0)) })
                     .overflow_x_scroll()
                     .track_scroll(&handle)
-                    .children(tabs)
-                    // Empty space after the last tab drags the window (#371): the window is not natively movable on macOS (#350), so
-                    // without this the top row of panes could not move it. Only this filler arms the drag, so a press on a tab
-                    // or a button never moves the window; it shrinks to nothing when the tabs fill the strip.
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("tabs-fill-{}", c.id)))
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .h_full()
-                            .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| titlebar::arm_window_drag(ev, cx)),
-                    ),
+                    .children(tabs),
             )
             .child(actions)
+            // Any empty part of the strip (after the last tab, around and between the buttons, the padding) drags the window (#371):
+            // the window is not natively movable on macOS (#350), so without this the top row of panes could not move it. Tabs and
+            // buttons stop the press themselves, so only a press on bare strip arms the drag.
+            .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, _, cx| titlebar::arm_window_drag(ev, cx))
             .on_mouse_move(|ev: &MouseMoveEvent, _, cx| titlebar::track_window_drag(ev, cx))
             .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| titlebar::disarm_window_drag(cx))
             // Double-click on empty space opens a new shell (clicks on tabs / buttons already stop_propagation)
