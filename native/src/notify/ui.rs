@@ -1,7 +1,7 @@
-//! 通知的界面：⌘I 抽屉（NotificationPanel.tsx）、标题栏铃铛（App.tsx:2093-2110）、窗口闪一下（App.css `.app-notify-flash`）。
+//! The notification UI: the ⌘I drawer (NotificationPanel.tsx), the title-bar bell (App.tsx:2093-2110), the window flash (App.css `.app-notify-flash`).
 //!
-//! 尺寸 / 颜色照 App.css 的数值（行号见各处注释），颜色一律走 `cx.theme()`；
-//! `color-mix(in srgb, A p%, B)` 用 `mix(A, B, p)` 算。
+//! Sizes / colors follow the App.css values (line numbers in the comments below); colors always go through `cx.theme()`;
+//! `color-mix(in srgb, A p%, B)` is computed with `mix(A, B, p)`.
 
 use crate::{tr, ts};
 use std::time::{Duration, Instant};
@@ -21,14 +21,14 @@ use crate::theme::{ActiveTheme, Theme};
 use super::center::{Notifier, FLASH_MS};
 use super::model::Kind;
 
-/// `color-mix(in srgb, a p, b)`：p 是 a 的比例
+/// `color-mix(in srgb, a p, b)`: p is the share of a
 pub fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
     let m = |x: f32, y: f32| x * p + y * (1.0 - p);
     Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }.into()
 }
 
-/// 任意宽度的边框（GPUI 只有整数档的 border_N）
+/// A border of any width (GPUI only has integer border_N steps)
 fn border_px(mut d: Div, w: Pixels) -> Div {
     let s = d.style();
     s.border_widths.top = Some(w.into());
@@ -38,8 +38,8 @@ fn border_px(mut d: Div, w: Pixels) -> Div {
     d
 }
 
-/// 行里的状态色：需要处理的用 `attention`（#278，和侧栏的角标/徽标同一个色，不再是 Tauri 版沿用的 --warning）；
-/// #215 新增的已完成用 --accent、出错用 --danger
+/// Status color in a row: those needing action use `attention` (#278, the same color as the sidebar's corner badges / badges, no longer the --warning inherited from the Tauri version);
+/// completed, new in #215, uses --accent and error uses --danger
 pub fn kind_color(kind: Kind, t: &Theme) -> Hsla {
     match kind {
         Kind::NeedsPermission | Kind::NeedsInput => t.attention,
@@ -48,7 +48,7 @@ pub fn kind_color(kind: Kind, t: &Theme) -> Hsla {
     }
 }
 
-/// 根视图里挂一次：抽屉 + 窗口闪一下。都是 deferred 浮层，没打开时什么都不画
+/// Mounted once in the root view: the drawer + the window flash. Both are deferred overlays and draw nothing when not open
 pub fn layer(window: &mut Window, cx: &mut App) -> AnyElement {
     let Some(n) = Notifier::try_global(cx) else { return div().into_any_element() };
     let (open, flash) = {
@@ -61,12 +61,12 @@ pub fn layer(window: &mut Window, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-/// 窗口边框亮一下：1.5px accent 边框、圆角 8，0.55s（App.css:63-76 `window-notify-flash`：0→18% 亮到 1→100% 淡出）
+/// Window border flash: 1.5px accent border, radius 8, 0.55s (App.css:63-76 `window-notify-flash`: 0→18% brightens to 1, →100% fades out)
 fn flash_overlay(seq: u64, cx: &App) -> AnyElement {
     let accent = cx.theme().accent;
     let frame = border_px(div(), px(1.5)).absolute().top_0().left_0().size_full().rounded(px(8.0)).border_color(accent);
     deferred(frame.with_animation(("notify-flash", seq), Animation::new(Duration::from_millis(FLASH_MS)), |el, t| {
-        // CSS ease-out 近似
+        // Approximates CSS ease-out
         let t = 1.0 - (1.0 - t) * (1.0 - t);
         el.opacity(if t < 0.18 { t / 0.18 } else { 1.0 - (t - 0.18) / 0.82 })
     }))
@@ -77,7 +77,7 @@ fn flash_overlay(seq: u64, cx: &App) -> AnyElement {
 fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement {
     let theme = cx.theme().clone();
     let vp = window.viewport_size();
-    // App.css:1512-1529 .notif-drawer：top 40、left = 铃铛的 left（兜底 104）、height 66.67vh、width min(62vw, 680)
+    // App.css:1512-1529 .notif-drawer: top 40, left = the bell's left (fallback 104), height 66.67vh, width min(62vw, 680)
     let width = (vp.width * 0.62).min(px(680.0));
     let height = vp.height * 0.6667;
     let (left, records, selected, unread, focus, scroll, scrollbar) = {
@@ -89,7 +89,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
 
     let header = {
         let btn = |id: &'static str, label: SharedString, dim: bool| {
-            // .notif-drawer-btn：padding 3/9、12px、accent、圆角 4；-dim：fg-muted、0.5（hover 1）
+            // .notif-drawer-btn: padding 3/9, 12px, accent, radius 4; -dim: fg-muted, 0.5 (hover 1)
             div()
                 .id(id)
                 .px(px(9.0))
@@ -129,7 +129,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
     };
 
     let list: AnyElement = if records.is_empty() {
-        // App.css:1573-1596 空状态
+        // App.css:1573-1596 empty state
         div()
             .size_full()
             .flex()
@@ -151,7 +151,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
                 row(n.clone(), i, r, name, project, selected == Some(i), i + 1 == count, now, &theme)
             })
             .collect();
-        // 滚动条是滚动容器的同级、绝对定位（见 scrollbar.rs 文件头）
+        // The scrollbar is a sibling of the scroll container, absolutely positioned (see the head of scrollbar.rs)
         div()
             .relative()
             .flex()
@@ -180,7 +180,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
     let outside = {
         let n = n.clone();
         move |e: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
-            // 点在铃铛上交给铃铛自己的开关（不然这里先关、铃铛再开，等于关不掉）
+            // A click on the bell is left to the bell's own toggle (otherwise this closes first and the bell reopens, so it could never be closed)
             if n.read(cx).bell_bounds.is_some_and(|b| b.contains(&e.position)) {
                 return;
             }
@@ -192,7 +192,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
         .id("notif-drawer")
         .key_context("NotificationCenter")
         .track_focus(&focus)
-        // 键盘：↑↓ 循环、Enter 已读 + 跳转 + 关、Esc 关（清单 G）。焦点在抽屉上，键不会漏进终端
+        // Keyboard: ↑↓ wrap, Enter mark read + jump + close, Esc close (checklist G). Focus is on the drawer, so keys do not leak into the terminal
         .on_action(move |_: &act::SelectNext, w, cx| next(w, cx))
         .on_action(move |_: &act::SelectPrev, w, cx| prev(w, cx))
         .on_action(move |_: &act::Confirm, w, cx| confirm(w, cx))
@@ -217,7 +217,7 @@ fn drawer(n: Entity<Notifier>, window: &mut Window, cx: &mut App) -> AnyElement 
         .font_family(".SystemUIFont")
         .child(header)
         .child(list)
-        // notif-drawer-in：0.15s 从左 16px 滑入 + 淡入
+        // notif-drawer-in: 0.15s slide in from 16px left + fade in
         .with_animation("notif-drawer-in", Animation::new(Duration::from_millis(150)), |el, t| {
             let t = 1.0 - (1.0 - t) * (1.0 - t);
             el.opacity(t).left(px(-16.0 * (1.0 - t)))
@@ -246,7 +246,7 @@ fn row(n: Entity<Notifier>, i: usize, r: &super::book::Record, name: String, pro
         .when(!last, |d| d.border_b_1().border_color(t.border.opacity(0.5)))
         .when(active, |d| d.bg(mix(t.accent, t.bg_soft, 0.26)).hover(|s| s.bg(mix(t.accent, t.bg_soft, 0.34))))
         .when(!active, |d| d.hover(|s| s.bg(t.bg_hover)))
-        // 选中态左侧 2px accent 竖条（CSS 是 inset box-shadow，不挤内容）
+        // Selected state: a 2px accent bar on the left (CSS uses an inset box-shadow, so it does not push content)
         .when(active, |d| d.child(div().absolute().left_0().top_0().bottom_0().w(px(2.0)).bg(t.accent)))
         .child(
             div()
@@ -326,8 +326,8 @@ fn row(n: Entity<Notifier>, i: usize, r: &super::book::Record, name: String, pro
         .into_any_element()
 }
 
-/// 标题栏铃铛（C 包在标题栏里 `.child(crate::notify::bell(cx))`）。App.css:1413-1434、1494-1510：
-/// 24×22、圆角 4、fg-muted、平时 0.5 / 有未读或 hover 时 1；未读只画一个 5px 琥珀点（不显示数字），描一圈 bg-soft
+/// The title-bar bell (package C uses `.child(crate::notify::bell(cx))` in the title bar). App.css:1413-1434, 1494-1510:
+/// 24×22, radius 4, fg-muted, 0.5 normally / 1 when unread or hovered; unread draws only a 5px warning-colored dot (no number), ringed with bg-soft
 pub fn bell(cx: &App) -> AnyElement {
     let Some(n) = Notifier::try_global(cx) else { return div().into_any_element() };
     let theme = cx.theme().clone();
@@ -350,7 +350,7 @@ pub fn bell(cx: &App) -> AnyElement {
         .hover(|s| s.opacity(1.0).bg(theme.bg_hover))
         .child(svg().path("icons/notif-bell.svg").size(px(13.0)).text_color(theme.fg_muted))
         .when(unread > 0, |d| {
-            // 5px 点 + 1.5px bg-soft 描边 = 8px 圆，右上角 top 3 / right 3（按点的外沿对齐）
+            // 5px dot + 1.5px bg-soft ring = an 8px circle, top 3 / right 3 at the top right (aligned to the dot's outer edge)
             d.child(
                 border_px(div(), px(1.5))
                     .absolute()

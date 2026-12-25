@@ -131,8 +131,8 @@ pub fn category(sig: &Signal) -> Option<Category> {
 /// Primary vs secondary (#215 section 1): once a session has received a hook in a category, the hook is authoritative for that category,
 /// and the state-file source is only used to "clear" it (Resolved / Clear always pass), producing no more notifications.
 ///
-/// Split per category rather than per whole session: users' global settings currently only have the Notification hook (the Tauri version's 「安装 hook」 (install hook)),
-/// no Stop — with a whole-session switch, sessions with the old hook would never get 「已完成」 (done).
+/// Split per category rather than per whole session: users' global settings currently only have the Notification hook (the Tauri version's "Install hook" button),
+/// no Stop — with a whole-session switch, sessions with the old hook would never get a "completed" notification.
 #[derive(Default, Debug)]
 pub struct Arbiter {
     hook_seen: HashSet<(String, Category)>,
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn old_notification_without_type_falls_back_to_text() {
-        // #215 problem 4: the Tauri version treated everything from hooks as waiting for approval, bypassing the off-by-default 「等待回答」 (waiting for answer) switch
+        // #215 problem 4: the Tauri version treated everything from hooks as waiting for approval, bypassing the off-by-default "waiting for answer" switch
         let v = json!({"hook_event_name":"Notification","session_id":"s","message":"Claude needs your permission to use Write"});
         assert_eq!(classify_hook_event(&v).unwrap().1, notify(Kind::NeedsPermission, "Claude needs your permission to use Write"));
         let v = json!({"hook_event_name":"Notification","session_id":"s","message":"Claude is waiting for your input"});

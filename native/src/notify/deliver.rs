@@ -1,39 +1,39 @@
-//! 投递决策（纯函数，#215 第 3 节）+ 「正看着」判定（清单 G 节）。
+//! Delivery decision (pure function, #215 section 3) + the "on screen" check (checklist G).
 //!
-//! 为什么单独测：判错了在 UI 上就是「正看着的会话还弹横幅 / 铃铛挂着红点」，
-//! 或反过来「瞥一眼没处理、走开之后再也不提醒」（Tauri 版 flashedRef 那次修的 bug）、
-//! 「最大化挡住的 pane 被当成看得见」、「已完成也叮一声」。
+//! Why this is tested on its own: when wrong, the UI shows "a banner still pops up for the session being watched / the bell keeps a red dot",
+//! or the reverse, "a glance without handling, then walking away, never reminds again" (the bug fixed in the Tauri version's flashedRef),
+//! "a pane hidden by a maximized pane counts as visible", "completion also dings".
 
 use crate::persist::state::NotifyPrefs;
 use crate::workspace::model::{find_container, WorkspaceState};
 
 use super::model::Kind;
 
-/// 一条信号该产生哪些效果
+/// Which effects one signal should produce
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Delivery {
-    /// 进通知中心（每会话一条）
+    /// Goes into the notification center (one per session)
     pub record: bool,
-    /// 记成未读（铃铛点、Dock 角标）
+    /// Recorded as unread (bell dot, Dock badge)
     pub unread: bool,
-    /// 系统横幅
+    /// System banner
     pub banner: bool,
-    /// 横幅带声音
+    /// Banner with sound
     pub sound: bool,
-    /// 窗口闪一下（正看着的会话进入等待）
+    /// Flash the window (a session being watched enters a wait)
     pub flash: bool,
 }
 
-/// `quiet` = 启动时第一次看到的状态（只进通知中心、不弹横幅，清单 G 节「启动后第一次轮询」、#215「重启不补发」）。
-/// `has_body` = 有没有能放进横幅正文的东西（已完成没有 Claude 原话就不弹，不编造，照 对标产品）。
+/// `quiet` = the state seen for the first time at startup (goes into the notification center only, no banner; checklist G "first poll after startup", #215 "no re-send on restart").
+/// `has_body` = whether there is anything that can go in the banner body (a completion without Claude's original words does not pop up, nothing is made up, following the reference product).
 ///
-/// | kind | 正看着 | 没看着 |
+/// | kind | on screen | not on screen |
 /// |---|---|---|
-/// | 审批 / 回答 | 只闪窗口，不进中心 | 中心 + 未读 + 横幅 + 响 |
-/// | 已完成 | 什么都不做 | 中心 + 未读 + 横幅（静音，有正文才弹） |
-/// | 出错 | 中心 + 未读，不弹 | 中心 + 未读 + 横幅 + 响（不受分类开关控制） |
+/// | approval / answer | flash the window only, not into the center | center + unread + banner + sound |
+/// | completed | nothing | center + unread + banner (silent, only if there is a body) |
+/// | error | center + unread, no banner | center + unread + banner + sound (not governed by the per-kind switch) |
 ///
-/// 横幅还受总开关 `system` 管，声音受 `sound` 管。
+/// The banner is also governed by the master switch `system`, the sound by `sound`.
 pub fn deliver(kind: Kind, on_screen: bool, has_body: bool, quiet: bool, p: &NotifyPrefs) -> Delivery {
     let enabled = match kind {
         Kind::NeedsPermission => p.approval,
@@ -56,12 +56,12 @@ pub fn deliver(kind: Kind, on_screen: bool, has_body: bool, quiet: bool, p: &Not
     Delivery { record: true, unread: true, banner, sound: banner && rings && p.sound, flash: false }
 }
 
-/// 「这个会话正摆在眼前」：窗口有焦点 + 是 active pane 的 active tab + 没被别的 pane 的最大化挡住（清单 G 节）
+/// "This session is in front of the user": window focused + it is the active tab of the active pane + not hidden by another pane's maximize (checklist G)
 pub fn is_on_screen(ws: &WorkspaceState, window_active: bool, session_id: &str) -> bool {
     on_screen_session(ws, window_active) == Some(session_id)
 }
 
-/// 眼前那个会话（没有就 None）。窗口聚焦 / 切标签时拿它标已读
+/// The session in front of the user (None if there is none). Used to mark it read on window focus / tab switch
 pub fn on_screen_session(ws: &WorkspaceState, window_active: bool) -> Option<&str> {
     if !window_active {
         return None;
@@ -73,15 +73,15 @@ pub fn on_screen_session(ws: &WorkspaceState, window_active: bool) -> Option<&st
     c.tabs.iter().find(|t| t.id == c.active_tab_id)?.session_id.as_deref()
 }
 
-/// 要发系统横幅时，按当前授权状态怎么办（同 Tauri useNotifications.ts 的 postSystem）
+/// What to do when a system banner is to be sent, given the current permission state (same as postSystem in the Tauri useNotifications.ts)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PostPlan {
-    /// 已授权：直接发
+    /// Authorized: send directly
     Now,
-    /// 没问过 / 还没查到：先弹系统授权框，授权了再补发这一条。系统对未授权的 app 直接丢横幅、不报错，
-    /// 所以不问的话第一条通知就悄悄没了，用户还不知道要去设置里点「请求授权」
+    /// Never asked / not looked up yet: show the system permission dialog first, then send this one after it is granted. The system silently drops banners of unauthorized apps without an error,
+    /// so without asking the first notification would quietly vanish and the user would not know to click "request permission" in settings
     AskThenPost,
-    /// 被拒绝 / 没有 app 身份：发也没用（系统不会再弹框）；通知中心和角标照常
+    /// Denied / no app identity: sending is useless (the system will not prompt again); the notification center and badge work as usual
     Skip,
 }
 
@@ -165,7 +165,7 @@ mod tests {
     fn container(id: &str, tabs: Vec<PaneTab>, active: &str) -> LayoutNode {
         LayoutNode::Container(ContainerNode { id: id.into(), tabs, active_tab_id: active.into(), tab_history: vec![] })
     }
-    /// 左 c1（t1=s1 active, t2=s2），右 c2（t3=s3）
+    /// Left c1 (t1=s1 active, t2=s2), right c2 (t3=s3)
     fn ws(active: &str, max: Option<&str>) -> WorkspaceState {
         WorkspaceState {
             root: LayoutNode::Split(SplitNode {

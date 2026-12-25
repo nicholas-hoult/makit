@@ -1,8 +1,8 @@
-//! 首次打开 / 还没有任何会话时，欢迎卡顶部那块提示（#197）：告诉用户是「还没装 Claude Code / Codex」还是「装了但还没用过」，
-//! 以及下一步做什么。
+//! The hint at the top of the welcome card on first open / when there are no sessions yet (#197): tells the user whether "Claude Code / Codex is not installed" or "installed but never used",
+//! and what to do next.
 //!
-//! 为什么单独测：这块文字错了，用户第一眼就被误导——明明装了却说没找到（以为 makit 坏了），或没装却让人去「新建会话」。
-//! 另外**不能说「没安装」**：我们只能检测到命令在不在常见位置、会话目录在不在，检测不到不等于没装（可能装在 shell 配置的路径里）。
+//! Why this is tested on its own: wrong text here misleads the user at first glance — saying nothing was found although it is installed (they think makit is broken), or telling them to "new session" when it is not installed.
+//! Also **it must not say "not installed"**: we can only detect whether the command is in common locations and whether the session directory exists; not detecting it does not mean not installed (it may be in a path set by the shell config).
 
 use crate::ts;
 use makit_core::environment::{ErrKind, ToolPresence};
@@ -10,9 +10,9 @@ use makit_core::environment::{ErrKind, ToolPresence};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmptyHint {
     pub title: String,
-    /// 说明，每条一段
+    /// Explanation, one paragraph per entry
     pub lines: Vec<String>,
-    /// 检测结果一行：「Claude Code：已检测到　Codex：没检测到」
+    /// One line of detection results, e.g. "Claude Code: detected  Codex: not detected  OpenCode: not detected" (labels per locale)
     pub status: String,
 }
 
@@ -20,13 +20,13 @@ fn mark(found: bool) -> String {
     if found { ts!("hint.detected") } else { ts!("hint.not_detected") }
 }
 
-/// 没加载完、或已经有会话 → 不显示。`new_tab_key` 是「新建终端」的键帽文字（从快捷键表取，不写死）
+/// Not shown when not yet loaded or when there are already sessions. `new_tab_key` is the keycap text of "new terminal" (taken from the shortcut table, not hard-coded)
 pub fn empty_hint(tools: &ToolPresence, session_count: usize, loaded: bool, new_tab_key: &str) -> Option<EmptyHint> {
     if !loaded || session_count > 0 {
         return None;
     }
     let status = format!("Claude Code：{}　Codex：{}　OpenCode：{}", mark(tools.claude()), mark(tools.codex()), mark(tools.opencode()));
-    // 读不了最优先：这时「没有会话」是误导（#256 B1）。原因不明时只说「读取失败」，不断言是权限
+    // Unreadable takes top priority: "no sessions" would be misleading then (#256 B1). When the cause is unknown only say "read failed", do not assert it is permissions
     let unreadable = tools.unreadable_dirs();
     if !unreadable.is_empty() {
         let lines = unreadable
@@ -61,8 +61,8 @@ mod unreadable_tests {
     use super::*;
     use makit_core::environment::{DirState, ErrKind};
 
-    /// 为什么要测（#256 B1）：目录读不了时，如果界面说「没有会话」，用户会以为自己没有会话，
-    /// 而不是知道是系统拒绝了读取、该去查权限
+    /// Why this is tested (#256 B1): if the directory is unreadable and the UI says "no sessions", the user will think they have none,
+    /// instead of knowing the system refused the read and they should check permissions
     #[test]
     fn unreadable_dir_is_explained_not_called_empty() {
         let t = ToolPresence { claude_dir: DirState::Unreadable(ErrKind::PermissionDenied), ..Default::default() };

@@ -375,7 +375,7 @@ pub fn clamp_tab_index(tabs: &[PaneTab], pinned: bool, idx: usize) -> usize {
     if pinned { idx.min(pinned_count) } else { idx.clamp(pinned_count, tabs.len()) }
 }
 
-/// Which tabs 「关闭其他」 (Close others) / 「关闭右侧」 (Close to the right) closes (display order). The anchor is **the right-clicked tab**; empty if the anchor is not found.
+/// Which tabs "Close others" / "Close to the right" closes (display order). The anchor is **the right-clicked tab**; empty if the anchor is not found.
 pub fn tabs_to_close(tabs: &[PaneTab], anchor_id: &str, scope: CloseScope) -> Vec<String> {
     let Some(idx) = tabs.iter().position(|t| t.id == anchor_id) else { return Vec::new() };
     match scope {
@@ -385,7 +385,7 @@ pub fn tabs_to_close(tabs: &[PaneTab], anchor_id: &str, scope: CloseScope) -> Ve
     }
 }
 
-/// Order of the 「打开中」 (Open) section: ids of all sessions open in tabs, in on-screen spatial order (a before b), deduplicated
+/// Order of the "Open" section: ids of all sessions open in tabs, in on-screen spatial order (a before b), deduplicated
 pub fn opened_order(ws: &WorkspaceState) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for c in collect_containers(&ws.root) {
@@ -1068,7 +1068,7 @@ impl Workspace {
     }
 
     /// New AI session (claude by default; Codex passes Some("codex")). `text` is the first message (local session API `open`, #299);
-    /// UI entry points such as the sidebar 「新建会话」 (New session) pass `None`. Same for `permission_mode` (#D-2168): only `open` passes it. Returns the tab id
+    /// UI entry points such as the sidebar "New session" pass `None`. Same for `permission_mode` (#D-2168): only `open` passes it. Returns the tab id
     pub fn open_new_session(&mut self, cwd: &str, tool: Option<&str>, text: Option<&str>, permission_mode: Option<&str>) -> String {
         self.open_new_session_with_id(cwd, tool, text, permission_mode, None)
     }

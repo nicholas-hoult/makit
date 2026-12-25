@@ -1,13 +1,13 @@
-//! 通知记录 reducer（纯逻辑，#215 第 4 节）。
+//! Notification record reducer (pure logic, #215 section 4).
 //!
-//! - **每个会话最多一条**，新的替换旧的（照 对标产品「同一 pane 只留最新」）；同一件事没处理之前不重复弹
-//! - **名字不存**：渲染时按 session_id 从会话列表现取（#8：改名后通知里的名字跟着变）
-//! - 已读 / 撤回 / 清除都返回「要撤回哪些系统横幅」，由调用方交给系统通知层
-//! - 持久化只存记录；启动时恢复，但**不补发横幅**（`from_saved` 不产生任何 Effects）
+//! - **At most one record per session**; a new one replaces the old (following the reference product's "one entry per pane, latest only"); the same unhandled event does not pop up again
+//! - **Names are not stored**: looked up from the session list by session_id at render time (#8: a rename shows up in the notification)
+//! - Mark-read / withdraw / clear all return "which system banners to withdraw", for the caller to hand to the system notification layer
+//! - Persistence stores records only; they are restored at startup, but **banners are not re-sent** (`from_saved` produces no Effects)
 //!
-//! 为什么单独测：错了在 UI 上就是「铃铛红点挂着过期的未读」（#215 问题 6）、
-//! 「横幅弹了通知中心却没加 / 时间不更新」（问题 3）、「重启一次弹一串」（问题 2）、
-//! 「已读之后系统通知中心里那条还在」、「升级到 GPUI 版后 Tauri 版的通知记录丢了」。
+//! Why this is tested on its own: when wrong, the UI shows "the bell dot stuck on a stale unread" (#215 problem 6),
+//! "a banner popped up but the center was not updated / its time did not change" (problem 3), "one burst of banners per restart" (problem 2),
+//! "the banner is still in the system notification center after being read", "after upgrading to the GPUI version the Tauri version's notification records are gone".
 
 use std::collections::HashSet;
 
@@ -23,15 +23,15 @@ pub const MAX_RECORDS: usize = 100;
 pub struct Record {
     pub session_id: String,
     pub kind: Kind,
-    /// Claude 的原话（hook 来的才有；状态文件那路为空）
+    /// Claude's own words (only from hooks; empty on the status-file path)
     #[serde(default)]
     pub message: String,
-    /// 毫秒时间戳
+    /// Timestamp in milliseconds
     pub at: i64,
     pub read: bool,
 }
 
-/// 要交给系统通知层的横幅（identifier = 会话 id，同一会话新的自动替换旧的）
+/// A banner to hand to the system notification layer (identifier = session id; a newer one for the same session replaces the old)
 #[derive(Clone, Debug, PartialEq)]
 pub struct Banner {
     pub session_id: String,
@@ -40,33 +40,33 @@ pub struct Banner {
     pub sound: bool,
 }
 
-/// 一次操作的副作用
+/// Side effects of one operation
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Effects {
-    /// 记录变了（要存盘、重画、更新 Dock 角标）
+    /// Records changed (save, redraw, update the Dock badge)
     pub changed: bool,
     pub banner: Option<Banner>,
-    /// 要撤回的系统横幅（会话 id）
+    /// System banners to withdraw (session ids)
     pub withdraw: Vec<String>,
-    /// 窗口闪一下
+    /// Flash the window
     pub flash: bool,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Book {
-    /// 最新在前
+    /// Newest first
     pub records: Vec<Record>,
-    /// 这一轮等待里已经闪过窗口的会话（不持久化）。离开等待 / Clear 时清掉，
-    /// 下次进入等待再闪。**不占记录**：瞥一眼没处理、切走以后照样能正常通知（Tauri 版 flashedRef 的教训）
+    /// Sessions that have already flashed the window during this wait (not persisted). Cleared on leaving the wait / Clear,
+    /// so the next wait can flash again. **Takes no record slot**: a glance without handling, then switching away, still notifies normally (the lesson of the Tauri version's flashedRef)
     flashed: HashSet<String>,
 }
 
 impl Book {
-    /// 从 `NativeState.notifications` 恢复。认新形状（`Record`），也认 Tauri 版 localStorage 导入过来的旧形状
-    /// （`{sessionId, timestamp, isRead, waitingFor, …}`）；同一会话多条只留最新的；坏条目跳过
+    /// Restore from `NativeState.notifications`. Accepts the new shape (`Record`) and the old shape imported from the Tauri version's localStorage
+    /// (`{sessionId, timestamp, isRead, waitingFor, …}`); only the newest entry per session is kept; bad entries are skipped
     pub fn from_saved(values: &[Value]) -> Self {
         let mut all: Vec<Record> = values.iter().filter_map(parse_saved).collect();
-        // 新的在前；同一会话只留最新一条
+        // Newest first; keep only the newest entry per session
         all.sort_by(|a, b| b.at.cmp(&a.at));
         let mut seen = HashSet::new();
         all.retain(|r| seen.insert(r.session_id.clone()));
@@ -86,7 +86,7 @@ impl Book {
         self.records.iter().find(|r| r.session_id == session_id)
     }
 
-    /// 来了一条通知（`d` 是 `deliver` 的结果）
+    /// A notification arrived (`d` is the result of `deliver`)
     pub fn notify(&mut self, session_id: &str, kind: Kind, message: &str, at: i64, d: Delivery) -> Effects {
         let mut e = Effects::default();
         if d.flash && self.flashed.insert(session_id.to_string()) {
@@ -98,7 +98,7 @@ impl Book {
         let idx = self.records.iter().position(|r| r.session_id == session_id);
         if let Some(i) = idx {
             let r = &mut self.records[i];
-            // 同一件事还没处理（未读、同类）：不重复弹，只把正文补上
+            // The same event is still unhandled (unread, same kind): do not pop up again, just fill in the body
             if !r.read && r.kind == kind {
                 if !message.is_empty() && r.message != message {
                     r.message = message.to_string();
@@ -114,13 +114,13 @@ impl Book {
         if d.banner {
             e.banner = Some(Banner { session_id: session_id.into(), kind, message: message.into(), sound: d.sound });
         } else if idx.is_some() {
-            // 旧横幅可能还在系统通知中心里，而新这条不弹 —— 撤掉，免得两边说的不是一件事
+            // The old banner may still be in the system notification center while this new one is not shown: withdraw it so the two do not describe different events
             e.withdraw.push(session_id.into());
         }
         e
     }
 
-    /// 离开等待：需要处理的那条标已读 + 撤回；已完成 / 出错不动
+    /// Left the wait: mark the entry that needs action as read and withdraw it; completed / error are left alone
     pub fn resolve(&mut self, session_id: &str) -> Effects {
         self.flashed.remove(session_id);
         match self.get(session_id) {
@@ -129,13 +129,13 @@ impl Book {
         }
     }
 
-    /// 用户又发了一句 / 会话结束：全部标已读 + 撤回
+    /// The user sent another message / the session ended: mark everything read and withdraw
     pub fn clear_session(&mut self, session_id: &str) -> Effects {
         self.flashed.remove(session_id);
         self.mark_read(session_id)
     }
 
-    /// 看到了（切到这个标签、点横幅、点通知中心那条）
+    /// Seen (switched to this tab, clicked the banner, clicked the entry in the notification center)
     pub fn mark_read(&mut self, session_id: &str) -> Effects {
         let mut e = Effects::default();
         if let Some(r) = self.records.iter_mut().find(|r| r.session_id == session_id && !r.read) {
@@ -156,7 +156,7 @@ impl Book {
         e
     }
 
-    /// 通知中心那条的 ×
+    /// The × on an entry in the notification center
     pub fn remove(&mut self, session_id: &str) -> Effects {
         let mut e = Effects::default();
         if let Some(i) = self.records.iter().position(|r| r.session_id == session_id) {
@@ -177,7 +177,7 @@ impl Book {
     }
 }
 
-/// 一条存档 → Record。新形状直接反序列化；否则按 Tauri 版旧形状读
+/// One saved entry -> Record. The new shape is deserialized directly; otherwise it is read as the Tauri version's old shape
 fn parse_saved(v: &Value) -> Option<Record> {
     if let Ok(r) = serde_json::from_value::<Record>(v.clone()) {
         return Some(r);
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(b.records.iter().map(|r| r.session_id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
         assert_eq!(b.unread_count(), 2);
 
-        // 同一会话换了一类：替换旧的、挪到最前、再弹一次（identifier 相同，系统里旧横幅被替换）
+        // Same session, different kind: replace the old one, move it to the front, pop up again (same identifier, so the old banner is replaced in the system)
         let e = b.notify("a", Kind::TurnComplete, "好了", 3000, LOUD);
         assert_eq!(b.records.len(), 2);
         assert_eq!(b.records[0], Record { session_id: "a".into(), kind: Kind::TurnComplete, message: "好了".into(), at: 3000, read: false });
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn same_unread_event_does_not_ring_twice() {
-        // #215 问题 3 + 清单 G「同一 session 有未读时不重复添加」：hook 和状态文件各报一次同一件事
+        // #215 problem 3 + checklist G "no duplicate when the same session has an unread": hook and status file each report the same event once
         let mut b = Book::default();
         b.notify("a", Kind::NeedsPermission, "", 1000, LOUD);
         let e = b.notify("a", Kind::NeedsPermission, "Claude needs your permission to use Bash", 1500, LOUD);
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn read_record_is_replaced_by_a_new_event() {
-        // 清单 G「重启后已读的 session 允许再次触发通知」：已读的不挡新的
+        // Checklist G "a session read before the restart may trigger notifications again": a read entry does not block a new one
         let mut b = Book::default();
         b.notify("a", Kind::NeedsPermission, "", 1000, LOUD);
         b.mark_read("a");
@@ -250,7 +250,7 @@ mod tests {
     fn quiet_delivery_records_without_banner_and_withdraws_stale_one() {
         let mut b = Book::default();
         b.notify("a", Kind::NeedsPermission, "", 1000, LOUD);
-        // 旧横幅还在系统通知中心，新的一条不弹横幅（比如总开关关了）→ 撤回旧横幅，免得两边对不上
+        // The old banner is still in the system notification center and the new one shows no banner (e.g. the master switch is off) -> withdraw the old banner so the two do not disagree
         let e = b.notify("a", Kind::TurnComplete, "", 2000, QUIET);
         assert_eq!(e.banner, None);
         assert_eq!(e.withdraw, ["a"]);
@@ -264,10 +264,10 @@ mod tests {
         assert!(e.flash && !e.changed && e.banner.is_none());
         assert!(b.records.is_empty(), "正看着：不进中心");
         assert!(!b.notify("a", Kind::NeedsPermission, "", 1100, FLASH).flash, "同一轮等待只闪一次");
-        // 切走了、它还在等：照样正常通知（Tauri 版 flashedRef 修的那个单向门）
+        // Switched away while it is still waiting: notify as usual (the one-way gate that the Tauri version's flashedRef fixed)
         let e = b.notify("a", Kind::NeedsPermission, "", 1200, LOUD);
         assert!(e.banner.is_some());
-        // 离开等待后，下一轮等待重新能闪
+        // After leaving the wait, the next wait can flash again
         b.resolve("a");
         assert!(b.notify("a", Kind::NeedsPermission, "", 1300, FLASH).flash);
         b.clear_session("a");
@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(back.records, b.records, "往返");
         assert_eq!(back.unread_count(), 1);
 
-        // Tauri 版 localStorage 里的旧形状：每次等待一条、带名字快照；同一会话可能多条
+        // Old shape in the Tauri version's localStorage: one entry per wait, with a name snapshot; one session may have several
         let old = vec![
             json!({"id":"a-3","sessionId":"a","sessionName":"旧名字","projectLabel":"p","timestamp":3000,"isRead":false,"kind":"waiting","source":"hook"}),
             json!({"id":"b-2","sessionId":"b","sessionName":"x","projectLabel":"","timestamp":2000,"isRead":true,"kind":"waiting","waitingFor":"user"}),

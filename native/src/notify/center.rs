@@ -1,14 +1,14 @@
-//! `Notifier`：通知的运行时（GPUI 实体，挂成全局 `GlobalNotifier`）。把纯逻辑串起来：
+//! `Notifier`: the notification runtime (a GPUI entity, mounted as the global `GlobalNotifier`). It wires the pure logic together:
 //!
 //! ```text
-//! hook 行 ──classify_hook_event──┐
-//!                                ├─ Arbiter（按类主从）─ deliver（在屏？开关？）─ Book（记录 reducer）─ Effects
-//! 会话列表 status ─classify_status_change─┘                                                     │
-//!   横幅 / 撤回 → system（UNUserNotificationCenter） · Dock 角标 · 存盘（prefs.notifications） · 闪窗口 ◄─┘
+//! hook line ──classify_hook_event──┐
+//!                                ├─ Arbiter (primary/secondary per kind) ─ deliver (on screen? switches?) ─ Book (record reducer) ─ Effects
+//! session list status ─classify_status_change─┘                                                                              │
+//!   banner / withdraw -> system (UNUserNotificationCenter) · Dock badge · save (prefs.notifications) · flash window ◄─┘
 //! ```
 //!
-//! 已读时机（#215 第 4 节）：窗口聚焦时 active tab 就是它（切标签、窗口回到前台）；点横幅；点通知中心那条；
-//! 在终端里打字（A 包调 `mark_session_read`）。
+//! When things get marked read (#215 section 4): when the window is focused and the active tab is that session (tab switch, window back to front); on clicking the banner; on clicking the entry in the notification center;
+//! on typing in the terminal (package A calls `mark_session_read`).
 
 use crate::tr;
 use std::collections::{HashMap, HashSet};
@@ -27,15 +27,15 @@ use super::deliver::{self, deliver, is_on_screen, on_screen_session};
 use super::model::{Kind, Signal};
 use super::system::{set_dock_badge, Permission, SysEvent, System};
 
-/// 窗口闪一下的时长（App.css `window-notify-flash 0.55s`）
+/// Duration of the window flash (App.css `window-notify-flash 0.55s`)
 pub const FLASH_MS: u64 = 550;
 
-/// Notifier 发给别的包的事件（`cx.subscribe(&notifier, …)`）
+/// Events the Notifier sends to other packages (`cx.subscribe(&notifier, …)`)
 #[derive(Clone, Debug, PartialEq)]
 pub enum NotifyEvent {
-    /// 跳转时会话已在某个标签里：已经切过去了，请 C 包在这个 pane 上闪落点牌（Tauri 版 `flashContainer`）
+    /// On jump the session was already in a tab and has been switched to: ask package C to flash the landing marker on that pane (the Tauri version's `flashContainer`)
     FlashPane { container_id: String },
-    /// 跳转时会话不在任何标签里：请 B 包在侧栏里定位它（Tauri 版 `revealSidebarSession`）。只定位，不打开
+    /// On jump the session is in no tab: ask package B to locate it in the sidebar (the Tauri version's `revealSidebarSession`). Locate only, do not open
     RevealSession { session_id: String },
 }
 
@@ -49,30 +49,30 @@ pub struct Notifier {
     state: Entity<AppState>,
     pub book: Book,
     arbiter: Arbiter,
-    /// 上一次看到的运行状态（状态文件那路做差分）
+    /// Last seen running status (the status-file path diffs against it)
     status_prev: HashMap<String, RunStatus>,
-    /// 还没做过第一次状态观察：第一次看到的等待只进中心、不弹（清单 G「启动后第一次轮询」）
+    /// Whether the first status observation has been made: a wait seen on the first observation only goes into the center, no banner (checklist G "first poll after startup")
     status_baseline: bool,
     pub window_active: bool,
     pub permission: Permission,
     system: System,
-    /// 授权框还开着时来的横幅：授权后补发（只留最新一条，同会话本来就是替换）
+    /// Banner that arrived while the permission dialog is still open: re-sent after authorization (only the newest is kept; the same session replaces anyway)
     pending_banner: Option<Banner>,
     last_badge: Option<usize>,
 
-    // ---- 抽屉 ----
+    // ---- Drawer ----
     pub open: bool,
-    /// 键盘高亮的行（book.records 的下标）
+    /// Keyboard-highlighted row (index into book.records)
     pub selected: Option<usize>,
-    /// 铃铛在窗口里的位置（C 包的标题栏里画铃铛时记下；抽屉的 left 对齐它，清单 A「按铃铛的 left 定位抽屉」）
+    /// Position of the bell in the window (recorded when package C draws the bell in the title bar; the drawer's left aligns to it, checklist A "position the drawer at the bell's left")
     pub bell_bounds: Option<Bounds<Pixels>>,
     pub focus: FocusHandle,
     restore_focus: Option<FocusHandle>,
-    /// 列表滚动（键盘移动时把高亮行滚进视野）
+    /// List scrolling (scrolls the highlighted row into view on keyboard moves)
     pub scroll: ScrollHandle,
     pub scrollbar: Entity<crate::scrollbar::Scrollbar>,
 
-    // ---- 窗口闪一下 ----
+    // ---- Window flash ----
     pub flash_seq: u64,
     pub flash_until: Option<Instant>,
 }
@@ -87,7 +87,7 @@ fn now_ms() -> i64 {
 }
 
 impl Notifier {
-    /// 建实体、挂全局、起 hook 服务和系统通知层。在 `AppState::init` 之后、开窗口之前调
+    /// Create the entity, mount the global, start the hook server and the system notification layer. Call after `AppState::init` and before opening the window
     pub fn init(state: Entity<AppState>, cx: &mut App) -> Entity<Self> {
         let (sys_tx, mut sys_rx) = unbounded::<SysEvent>();
         let (hook_tx, mut hook_rx) = unbounded::<String>();
@@ -158,7 +158,7 @@ impl Notifier {
         self.book.unread_count()
     }
 
-    // ---------- 来源 ----------
+    // ---------- Sources ----------
 
     fn on_hook_line(&mut self, line: &str, cx: &mut Context<Self>) {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -170,7 +170,7 @@ impl Notifier {
         }
     }
 
-    /// 会话列表变了：对比运行状态，产生等待 / 离开等待 / 一轮跑完
+    /// The session list changed: diff the running status to produce wait / leave wait / turn finished
     fn on_sessions_changed(&mut self, cx: &mut Context<Self>) {
         let (loaded, now) = {
             let s = self.state.read(cx);
@@ -200,13 +200,13 @@ impl Notifier {
     fn on_sys_event(&mut self, ev: SysEvent, cx: &mut Context<Self>) {
         match ev {
             SysEvent::Clicked(sid) => {
-                // 点横幅：跳过去 + 已读（#215 问题 8：Tauri 版点了没反应）
+                // Banner clicked: jump there + mark read (#215 problem 8: in the Tauri version the click did nothing)
                 cx.activate(true);
                 self.navigate(&sid, cx);
             }
             SysEvent::Permission(p) => {
                 self.permission = p;
-                // 授权框刚被点掉：授权了就补发等着的那条；拒绝了就丢掉
+                // The permission dialog was just dismissed: if granted, send the pending banner; if refused, drop it
                 if let Some(b) = self.pending_banner.take() {
                     if p == Permission::Granted {
                         self.post_banner(&b, cx);
@@ -237,7 +237,7 @@ impl Notifier {
         self.apply(e, cx);
     }
 
-    // ---------- 效果 ----------
+    // ---------- Effects ----------
 
     fn apply(&mut self, e: Effects, cx: &mut Context<Self>) {
         if e.flash {
@@ -264,7 +264,7 @@ impl Notifier {
         }
     }
 
-    /// 窗口边框亮一下（清单 A「窗口闪一下提醒」，App.css `.app-notify-flash`）
+    /// Light up the window border (checklist A "window flash reminder", App.css `.app-notify-flash`)
     pub fn flash_window(&mut self, cx: &mut Context<Self>) {
         self.flash_seq += 1;
         self.flash_until = Some(Instant::now() + Duration::from_millis(FLASH_MS));
@@ -282,8 +282,8 @@ impl Notifier {
         .detach();
     }
 
-    /// 横幅文案：标题「Claude 等待审批」（清单 G）；没有原话时正文「会话名 — 项目名」（清单 G），
-    /// 有原话时它进副标题、原话当正文（#215，照 对标产品）。名字发的时候现取（#8）
+    /// Banner text: title "Claude <kind label>" (checklist G); with no original words the body is "session name — project name" (checklist G),
+    /// with original words they go in the subtitle and the words become the body (#215, following the reference product). The name is looked up at send time (#8)
     pub fn banner_text(&self, b: &Banner, cx: &App) -> (String, String, String) {
         let title = format!("Claude {}", b.kind.label());
         let (name, project) = self.names(&b.session_id, cx);
@@ -300,7 +300,7 @@ impl Notifier {
         match deliver::plan_post(self.permission) {
             deliver::PostPlan::Now => self.system.post(&b.session_id, &title, &subtitle, &body, b.sound, b.kind == Kind::TurnComplete),
             deliver::PostPlan::AskThenPost => {
-                // 已经有一条在等授权框：只换成最新的，不重复弹框
+                // One is already waiting for the permission dialog: just replace it with the newest, do not prompt again
                 if self.pending_banner.replace(b.clone()).is_none() {
                     self.system.request_permission();
                 }
@@ -309,7 +309,7 @@ impl Notifier {
         }
     }
 
-    /// 会话名 + 项目名，现取（#8）。会话不在列表里：名字用 id 前 8 位，项目名留空（同 Tauri 版兜底）
+    /// Session name + project name, looked up on demand (#8). If the session is not in the list: the name is the first 8 chars of the id and the project name is empty (same fallback as the Tauri version)
     pub fn names(&self, sid: &str, cx: &App) -> (String, String) {
         match self.state.read(cx).session(sid) {
             Some(m) => (
@@ -320,9 +320,9 @@ impl Notifier {
         }
     }
 
-    // ---------- 已读 / 跳转 ----------
+    // ---------- Mark read / jump ----------
 
-    /// 窗口聚焦时正摆在眼前的会话标已读（切标签 / 窗口回到前台，#215 问题 6）
+    /// Mark the session in front of the user as read when the window is focused (tab switch / window back to front, #215 problem 6)
     fn read_what_is_on_screen(&mut self, cx: &mut Context<Self>) {
         let sid = on_screen_session(&self.state.read(cx).workspace.state, self.window_active).map(String::from);
         if let Some(sid) = sid {
@@ -331,7 +331,7 @@ impl Notifier {
         }
     }
 
-    /// 窗口焦点变了（`attach_window` 挂的观察者调）
+    /// The window focus changed (called by the observer that `attach_window` installs)
     pub fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.window_active == active {
             return;
@@ -342,7 +342,7 @@ impl Notifier {
         }
     }
 
-    /// 给 A 包：用户在这个终端里打字了 = 看到了（#215）
+    /// For package A: the user typed in this terminal = they saw it (#215)
     pub fn mark_session_read(&mut self, sid: &str, cx: &mut Context<Self>) {
         let e = self.book.mark_read(sid);
         self.apply(e, cx);
@@ -363,8 +363,8 @@ impl Notifier {
         self.apply(e, cx);
     }
 
-    /// 跳到这个会话（清单 G「跳转」）：标已读；已经在某个标签里 → 切过去并闪牌，不动侧栏；
-    /// 不在任何标签里 → 侧栏定位。只定位，不打开会话
+    /// Jump to this session (checklist G "jump"): mark read; if it is already in a tab -> switch there and flash the marker, leave the sidebar alone;
+    /// if it is in no tab -> locate in the sidebar. Locate only, do not open the session
     pub fn navigate(&mut self, sid: &str, cx: &mut Context<Self>) {
         let e = self.book.mark_read(sid);
         self.apply(e, cx);
@@ -384,7 +384,7 @@ impl Notifier {
             }
             None => {
                 if self.state.read(cx).session(sid).is_none() {
-                    // #215 问题 7：Tauri 版这里静默失败。会话可能已归档 / 列表还没加载
+                    // #215 problem 7: the Tauri version failed silently here. The session may be archived / the list not loaded yet
                     log::info!(target: "notify", "jump: session {sid} is not in the list (archived or not loaded yet)");
                 }
                 cx.emit(NotifyEvent::RevealSession { session_id: sid.to_string() });
@@ -392,7 +392,7 @@ impl Notifier {
         }
     }
 
-    // ---------- 授权（给 D 包设置面板） ----------
+    // ---------- Permission (for package D's settings panel) ----------
 
     pub fn request_permission(&self) {
         self.system.request_permission();
@@ -402,7 +402,7 @@ impl Notifier {
         self.system.refresh_permission();
     }
 
-    /// 设置面板「发送测试通知」：受总开关控制（#215 问题 13）。返回是否真的交给了系统
+    /// Settings panel "send test notification": governed by the master switch (#215 problem 13). Returns whether it was actually handed to the system
     pub fn send_test(&self, cx: &App) -> bool {
         if !self.state.read(cx).prefs.notify.system || !self.system.available() {
             return false;
@@ -411,9 +411,9 @@ impl Notifier {
         true
     }
 
-    // ---------- 抽屉 ----------
+    // ---------- Drawer ----------
 
-    /// 打开时默认高亮第一条未读，全部已读时高亮第一条（清单 G）
+    /// On open, highlight the first unread by default; when all are read, highlight the first row (checklist G)
     fn initial_selection(&self) -> Option<usize> {
         if self.book.records.is_empty() {
             return None;
@@ -440,7 +440,7 @@ impl Notifier {
         }
         self.open = true;
         self.selected = self.initial_selection();
-        // 记下原来的焦点（通常是终端），关的时候还回去（Tauri 版 useRestoreFocusOnClose）
+        // Remember the previous focus (usually the terminal) and restore it on close (the Tauri version's useRestoreFocusOnClose)
         self.restore_focus = window.focused(cx).filter(|f| *f != self.focus);
         self.focus.focus(window);
         cx.notify();
@@ -457,7 +457,7 @@ impl Notifier {
         cx.notify();
     }
 
-    /// ↑↓ 循环移动
+    /// Up / down move, wrapping around
     pub fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
         let n = self.book.records.len() as isize;
         if n == 0 {
@@ -470,7 +470,7 @@ impl Notifier {
         cx.notify();
     }
 
-    /// Enter / 点一行：标已读、跳转、关抽屉
+    /// Enter / click a row: mark read, jump, close the drawer
     pub fn activate_row(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sid) = self.book.records.get(idx).map(|r| r.session_id.clone()) else { return };
         self.close(window, cx);
@@ -478,12 +478,12 @@ impl Notifier {
     }
 }
 
-/// hook 服务。**两个版本同时开时，谁后启动 hook 就给谁**（用户 2026-09-27 拍板，和现在行为一致）：
-/// `makit_core::hook::start` 绑定前先删掉旧的 `~/.claude/makit/hook.sock`，于是后启动的一方拿到新 socket，
-/// 先启动的一方还挂在已经被 unlink 的旧 inode 上，再也收不到连接（不报错）—— 它那边只剩状态文件兜底
-/// （等待照样能通知，只是分不清审批 / 回答的原话、收不到 Stop）。
+/// Hook server. **When both versions are open, whichever starts later gets the hook** (decided 2026-09-27, same as the current behavior):
+/// `makit_core::hook::start` removes the old `~/.claude/makit/hook.sock` before binding, so the later starter gets the new socket,
+/// while the earlier starter stays attached to the unlinked old inode and never receives a connection again (no error) — only the status file is left as its fallback
+/// (waits still notify, but it cannot tell the original words of approval / answer and never receives Stop).
 ///
-/// `MAKIT_NATIVE_NO_HOOK=1` 时不起（跑测试实例又不想抢 hook 时用；假 HOME 下 socket 本来就在假目录里，不会抢）。
+/// Not started when `MAKIT_NATIVE_NO_HOOK=1` (for test instances that must not steal the hook; under a fake HOME the socket is in the fake directory anyway and steals nothing).
 fn start_hook_server(tx: futures::channel::mpsc::UnboundedSender<String>) {
     if std::env::var_os("MAKIT_NATIVE_NO_HOOK").is_some() {
         log::info!(target: "notify", "MAKIT_NATIVE_NO_HOOK: hook server not started, relying on state files only");

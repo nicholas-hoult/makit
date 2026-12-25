@@ -1,24 +1,24 @@
-//! 通知的数据形状（纯数据，#215 第 2 节「四类通知」）。
+//! The data shapes of notifications (pure data, #215 section 2 "four kinds of notifications").
 
 use crate::ts;
 use serde::{Deserialize, Serialize};
 
-/// 通知分四类（#215）。「长时间没动静」并入 `NeedsInput`
+/// Notifications come in four kinds (#215). "No activity for a long time" is folded into `NeedsInput`
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// 等待审批（Notification + permission_prompt；状态文件 waiting + waitingFor≠user）
+    /// Waiting for approval (Notification + permission_prompt; status file waiting + waitingFor≠user)
     NeedsPermission,
-    /// 等待回答（Notification + idle_prompt 等；状态文件 waiting + waitingFor=user）
+    /// Waiting for an answer (Notification + idle_prompt etc.; status file waiting + waitingFor=user)
     NeedsInput,
-    /// 已完成（Stop 且没有后台任务；状态文件 busy → idle）
+    /// Completed (Stop with no background tasks; status file busy -> idle)
     TurnComplete,
-    /// 出错（StopFailure / 带 error 的事件）
+    /// Error (StopFailure / events carrying an error)
     Error,
 }
 
 impl Kind {
-    /// 通知中心行里、横幅标题里的叫法。前两个和 Tauri 版一字不差（清单 G 节）
+    /// The name used in notification center rows and banner titles. The first two are word-for-word the same as the Tauri version (checklist G)
     pub fn label(self) -> String {
         match self {
             Kind::NeedsPermission => ts!("status.waiting_approval"),
@@ -28,19 +28,19 @@ impl Kind {
         }
     }
 
-    /// 需要你去处理的（审批 / 回答）：只有这两类响铃、会话离开等待时撤回
+    /// Needs the user to act (approval / answer): only these two kinds ring, and they are withdrawn when the session leaves the wait
     pub fn needs_action(self) -> bool {
         matches!(self, Kind::NeedsPermission | Kind::NeedsInput)
     }
 }
 
-/// 一个来源（hook / 状态文件）对某个会话说的一件事
+/// One thing a source (hook / status file) says about a session
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
-    /// 产生一条通知。`message` 是 Claude 的原话（可能为空，状态文件那路永远为空）
+    /// Produce a notification. `message` is Claude's original words (may be empty; always empty on the status-file path)
     Notify { kind: Kind, message: String },
-    /// 离开等待（在终端里批准 / 回答了）：「需要处理」那条标已读 + 撤回横幅；已完成 / 出错不动
+    /// Left the wait (approved / answered in the terminal): mark the "needs action" entry read and withdraw its banner; completed / error are left alone
     Resolved,
-    /// 用户又发了一句 / 会话结束：这个会话的通知全部标已读 + 撤回
+    /// The user sent another message / the session ended: mark all of this session's notifications read and withdraw
     Clear,
 }

@@ -254,7 +254,7 @@ pub struct PaletteItem {
     pub matched_item_id: Option<String>,
 }
 
-/// `PaletteItem.group`'s label for content-match rows (i18n: 内容匹配 / Content matches)
+/// `PaletteItem.group`'s label for content-match rows (i18n: "Content matches")
 pub fn content_match_group() -> String {
     ts!("palette.content_match_group")
 }
@@ -304,7 +304,7 @@ pub fn sort_sessions<'a>(mut list: Vec<&'a SessionMeta>, key: SortKey, pinned: &
 /// The stopped / archived groups hold at most 30 items each
 pub const GROUP_CAP: usize = 30;
 
-/// App.tsx `paletteItems`: group order 等待回答 (waiting for answer) → 等待审批 (waiting for approval) → 进行中 (busy) → 空闲 (idle) → 已停止 (stopped, ≤30) → 已归档 (archived, ≤30).
+/// App.tsx `paletteItems`: group order waiting for answer → waiting for approval → busy → idle → stopped (≤30) → archived (≤30).
 /// The group name is also the persistence key for the collapsed state.
 pub fn build_items(sessions: &[SessionMeta], pinned: &[String], sort: SortKey) -> Vec<PaletteItem> {
     // #308: "waiting" + "input needed" is Claude Code sitting at its prompt, not a real dialog — settle it
@@ -603,7 +603,7 @@ mod tests {
             with("stop", |m| m.running = false),
             with("arch", |m| {
                 m.archived = true;
-                m.running = true; // archived goes only into 「已归档」 (archived) even if running
+                m.running = true; // archived goes only into the archived group even if running
             }),
             with("idle", |m| {
                 m.running = true;
@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn build_items_settles_input_needed_to_idle() {
         // #308: claude writes waiting_for = "input needed" at the end of every turn; it is not a real permission / question dialog,
-        // so the ⌘K palette must use the same rule as the sidebar and the write gate, and must not be the one place still showing 「等待」 (waiting)
+        // so the ⌘K palette must use the same rule as the sidebar and the write gate, and must not be the one place still showing "waiting"
         let s = vec![with("x", |m| {
             m.running = true;
             m.status = "waiting".into();
