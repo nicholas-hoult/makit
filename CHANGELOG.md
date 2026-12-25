@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.49] - 2026-12-26
+
+### Fixed
+
+- The Windows package of 0.2.48 could not be built (a diagnostic added for the local session link was missing its Unix-only guard), so 0.2.48 shipped for macOS only. 0.2.49 carries the same changes with the build fixed, for both macOS and Windows. Nothing changes for macOS users compared with 0.2.48.
+
 ## [0.2.48] - 2026-12-25
 
 ### Fixed
