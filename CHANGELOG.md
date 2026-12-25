@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.48] - 2026-12-25
+
+### Fixed
+
+- The top of the window could not be dragged: the window is not natively movable on macOS (so dragging a tab never moves it), and only the bar above the sidebar and the small top-left corner block started a window drag. Now any empty part of a pane's tab strip (after the last tab, around and between the buttons, the padding) drags the window. Pressing a tab or a button still does what it did before, and double-clicking empty space still opens a new shell.
+
+### Changed
+
+- The update pill in the top-left is smaller (16 px high, 10 px text instead of 20 / 11), and the sidebar-collapse button, the notification bell, the dev name tag and the pill now share one centre line with the traffic lights instead of sitting about 2 px lower; the two icons are slightly bigger (16 px / 15 px).
+- The local session link's slow `transcript-poll` performance record now names the process that called it (`peer`), to find out which client is driving the slow reads.
+- Code comments in the native app are now English throughout (no behaviour change).
+
 ## [0.2.47] - 2026-12-25
 
 ### Changed
