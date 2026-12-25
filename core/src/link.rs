@@ -1445,7 +1445,7 @@ impl Backend for CoreBackend {
                 "ms": ms.round(),
                 "first": got.created,
                 "evicted": got.evicted,
-                "peer": PEER.with(|p| p.borrow().clone()),
+                "peer": current_peer(),
                 "items": reader.len(),
             }));
         }
@@ -1558,11 +1558,23 @@ fn peer_of(stream: &UnixStream) -> Option<String> {
     Some(format!("{name}({pid})"))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn peer_of(_: &UnixStream) -> Option<String> {
     None
 }
 
+/// The peer recorded for the connection this thread is serving (see `PEER`); `None` where there is no socket link (Windows).
+#[cfg(unix)]
+fn current_peer() -> Option<String> {
+    PEER.with(|p| p.borrow().clone())
+}
+
+#[cfg(not(unix))]
+fn current_peer() -> Option<String> {
+    None
+}
+
+#[cfg(unix)]
 fn handle_conn(stream: UnixStream, backend: &dyn Backend, stop: &AtomicBool) {
     PEER.with(|p| *p.borrow_mut() = peer_of(&stream));
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
