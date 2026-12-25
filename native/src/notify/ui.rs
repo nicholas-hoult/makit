@@ -348,7 +348,7 @@ pub fn bell(cx: &App) -> AnyElement {
         .cursor_pointer()
         .opacity(if unread > 0 { 1.0 } else { 0.5 })
         .hover(|s| s.opacity(1.0).bg(theme.bg_hover))
-        .child(svg().path("icons/notif-bell.svg").size(px(13.0)).text_color(theme.fg_muted))
+        .child(svg().path("icons/notif-bell.svg").size(px(15.0)).text_color(theme.fg_muted))
         .when(unread > 0, |d| {
             // 5px dot + 1.5px bg-soft ring = an 8px circle, top 3 / right 3 at the top right (aligned to the dot's outer edge)
             d.child(

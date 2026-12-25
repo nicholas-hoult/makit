@@ -31,14 +31,16 @@ use crate::state::AppState;
 use crate::theme::ActiveTheme;
 
 pub const TITLEBAR_H: f32 = 32.0;
-/// Height of the update pill (#370) and how far it is pushed down from the bar's vertical centre, in design px
+/// Height of the update pill (#370), design px
 const PILL_H: f32 = 16.0;
-const PILL_NUDGE_DOWN: f32 = 3.0;
-/// Left edge of the button group. The green light's right edge is at about 70; the icon is centred in a 20px button box, so its left is about +3; 78 gives about 11px of gap (68 too close, 84 too far)
+/// Height of the row that holds the titlebar's buttons / name tag / update pill (#370). Its centre line (14) is the traffic lights'
+/// centre, so everything in the row lines up with the red / yellow / green dots; centring in the full 32px bar put them ~2px lower.
+const CONTROLS_H: f32 = 28.0;
+/// Left edge of the button group. The green light's right edge is at about 70; the icon is centred in a 22px button box, so its left is about +3; 78 gives about 11px of gap (68 too close, 84 too far)
 pub const CONTROLS_LEFT: f32 = 78.0;
-/// Titlebar icon buttons are 20×22 (24×22 in the TS version; tightened between icons since #238)
-pub const ICON_BTN_W: f32 = 20.0;
-pub const ICON_BTN_H: f32 = 22.0;
+/// Titlebar icon buttons are 22×24 (24×22 in the TS version; tightened between icons since #238; 20×22 until #370 made the icons 16px)
+pub const ICON_BTN_W: f32 = 22.0;
+pub const ICON_BTN_H: f32 = 24.0;
 /// Gap between two icon buttons (0: they touch, each button's own padding separates the icons)
 pub const ICON_BTN_GAP: f32 = 0.0;
 /// Left edge of the bell button (window coordinates): right of the collapse button + the gap
@@ -197,22 +199,22 @@ pub fn render_titlebar(state: &Entity<AppState>, window: &mut Window, cx: &mut A
         )
         .child(div().flex_none().w(px(2.0)).h_full().when(hot, |d| d.bg(t.accent)))
         .when(crate::app::is_dev_instance(), |d| {
-            d.child(div().absolute().left(px(BELL_LEFT + ICON_BTN_W + 14.0)).top_0().h(px(TITLEBAR_H)).flex().items_center().child(dev_tag(&t)))
+            d.child(div().absolute().left(px(BELL_LEFT + ICON_BTN_W + 14.0)).top_0().h(px(CONTROLS_H)).flex().items_center().child(dev_tag(&t)))
         })
         // Update pill (#200): right end of the titlebar, only while a newer release is waiting
-        .when_some(update_pill(&t, cx), |d, pill| d.child(div().absolute().right(px(10.0)).top_0().h(px(TITLEBAR_H)).flex().items_center().child(pill)))
+        .when_some(update_pill(&t, cx), |d, pill| d.child(div().absolute().right(px(10.0)).top_0().h(px(CONTROLS_H)).flex().items_center().child(pill)))
         // Button group: absolutely positioned, visible with the sidebar expanded or collapsed
         .child(
             div()
                 .absolute()
                 .left(px(CONTROLS_LEFT))
                 .top_0()
-                .h(px(TITLEBAR_H))
+                .h(px(CONTROLS_H))
                 .flex()
                 .items_center()
                 .gap(px(ICON_BTN_GAP))
                 .child(
-                    icon_button("titlebar-sidebar-toggle", "icons/titlebar-sidebar-toggle.svg", 14.0, cx)
+                    icon_button("titlebar-sidebar-toggle", "icons/titlebar-sidebar-toggle.svg", 16.0, cx)
                         .tooltip(crate::tooltip::tip(ts!("titlebar.collapse_sidebar")))
                         .on_click(|_, window, cx| {
                             cx.stop_propagation();
@@ -242,7 +244,7 @@ fn render_corner(t: &crate::theme::Theme, bell: AnyElement, cx: &mut App) -> Any
         .absolute()
         .top_0()
         .left_0()
-        .h(px(TITLEBAR_H))
+        .h(px(CONTROLS_H))
         .flex()
         .items_center()
         .on_click(|ev: &ClickEvent, window, _| {
@@ -255,7 +257,7 @@ fn render_corner(t: &crate::theme::Theme, bell: AnyElement, cx: &mut App) -> Any
         .on_mouse_up(MouseButton::Left, |_: &MouseUpEvent, _, cx| disarm_window_drag(cx))
         .child(div().flex_none().w(px(CONTROLS_LEFT)).h_full())
         .child(
-            icon_button("titlebar-sidebar-toggle", "icons/titlebar-sidebar-toggle.svg", 14.0, cx)
+            icon_button("titlebar-sidebar-toggle", "icons/titlebar-sidebar-toggle.svg", 16.0, cx)
                 .tooltip(crate::tooltip::tip(ts!("titlebar.collapse_sidebar")))
                 .on_click(|_, window, cx| {
                     cx.stop_propagation();
@@ -307,9 +309,7 @@ fn update_pill(t: &crate::theme::Theme, cx: &App) -> Option<AnyElement> {
     Some(
         div()
             .id("update-pill")
-            // Small and nudged down (#370): 16px high instead of 20, and its top edge sits ~9px below the window's top edge
-            // (it was 6px) so it no longer hugs the top of the sidebar / window
-            .mt(px(PILL_NUDGE_DOWN))
+            // Smaller (#370): 16px high instead of 20, so it no longer fills the bar up to the window's top edge
             .px(px(7.0))
             .h(px(PILL_H))
             .flex()
