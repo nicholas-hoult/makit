@@ -1,16 +1,16 @@
-//! PTY 启动：cwd 校正 / cwd 闸 / 目录降级、环境变量、shell 集成（ZDOTDIR → OSC 7），以及 OSC 7 的字节流扫描。
-//! 对应 Tauri 版 `src-tauri/src/pty.rs` 的 `pty_spawn`；纯逻辑都在 core 的 `pty_prep`，这里只负责拼起来。
+//! PTY startup: cwd correction / cwd gate / directory fallback, environment variables, shell integration (ZDOTDIR -> OSC 7), and the OSC 7 byte-stream scan.
+//! Counterpart of the Tauri version's `pty_spawn` in `src-tauri/src/pty.rs`; the pure logic lives in core's `pty_prep`, this file only wires it together.
 //!
-//! 对齐清单不变量 17 / 20：
-//! - 登录 shell（`$SHELL -l`，默认 /bin/zsh）；TERM=xterm-256color，LANG=LC_ALL=en_US.UTF-8；
-//!   `MAKIT_PTY_ID=<标签 id>`（关标签按它扫逃逸进程，#3）；zsh 走 ZDOTDIR 集成，chpwd / precmd 两处发 OSC 7。
-//! - `MAKIT_SESSION_ID` 用 `resume_session_id` 解析（Tauri 版按「以 claude -r 开头」去匹配，
-//!   对 `clear && claude -r <id>` 永远匹配不上，#223 同类 bug —— 这里不重蹈）。
-//! - resume 标签在会话起始目录启动（#190）；目录没了的 resume 标签必须拒绝启动（`cwd-missing:`，#173），
-//!   其余标签逐级降级（祖先 → home → `/`）并写一行黄字。
+//! Parity checklist invariants 17 / 20:
+//! - Login shell (`$SHELL -l`, default /bin/zsh); TERM=xterm-256color, LANG=LC_ALL=en_US.UTF-8;
+//!   `MAKIT_PTY_ID=<tab id>` (closing a tab uses it to sweep escaped processes, #3); zsh uses the ZDOTDIR integration, which emits OSC 7 from both chpwd and precmd.
+//! - `MAKIT_SESSION_ID` is parsed with `resume_session_id` (the Tauri version matched on "starts with claude -r",
+//!   which never matches `clear && claude -r <id>`, the same class of bug as #223 -- not repeated here).
+//! - A resume tab starts in the session's original directory (#190); a resume tab whose directory is gone must refuse to start (`cwd-missing:`, #173);
+//!   other tabs fall back level by level (ancestor -> home -> `/`) and print one yellow line.
 //!
-//! 为什么单独测：环境变量和 cwd 决策错了，表现是「resume 找不到会话」「关标签杀不干净」「cd 之后链接指错目录」，
-//! 都要真起一个 shell 才看得出来。
+//! Why this is tested separately: wrong environment variables or cwd decisions show up as "resume can't find the session", "closing a tab doesn't kill everything",
+//! or "links point at the wrong directory after cd", all of which only appear with a real shell running.
 
 use crate::ts;
 use std::collections::HashMap;
@@ -29,19 +29,19 @@ use polling::{Event, PollMode, Poller};
 
 use super::osc::Osc7Scanner;
 
-/// spawn 前的决定
+/// Decisions made before spawning
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpawnPlan {
-    /// 实际在哪个目录起 shell（已展开 `~`、已降级）
+    /// The directory the shell actually starts in (`~` expanded, fallback applied)
     pub cwd: String,
-    /// resume 标签被校正到了会话起始目录（#190）：调用方据此改写持久化的标签记录
+    /// The resume tab was corrected to the session's original directory (#190): the caller rewrites the persisted tab record accordingly
     pub corrected: Option<String>,
-    /// 目录不存在、降级了：原目录（写黄字用）
+    /// The directory did not exist and a fallback was used: the original directory (for the yellow line)
     pub fell_back_from: Option<String>,
 }
 
-/// cwd 校正 → cwd 闸 → 降级。`Err` 是 `cwd-missing:<目录>`（交给恢复对话框，不写红字）。
-/// `allow_fallback`：`Some(false)` = 不许降级（resume 标签），`None` = 老行为（降级），`Some(true)` = 用户刚确认过（重试）
+/// cwd correction -> cwd gate -> fallback. `Err` is `cwd-missing:<dir>` (handed to the recovery dialog, no red text).
+/// `allow_fallback`: `Some(false)` = fallback not allowed (resume tab), `None` = legacy behavior (fall back), `Some(true)` = the user just confirmed (retry)
 pub fn plan_spawn(init_command: Option<&str>, requested_cwd: &str, allow_fallback: Option<bool>) -> Result<SpawnPlan, String> {
     let mut cwd = if requested_cwd.trim().is_empty() { "~".to_string() } else { requested_cwd.to_string() };
     let corrected = pty_prep::resume_cwd_correction(init_command, &cwd);
@@ -57,11 +57,11 @@ pub fn plan_spawn(init_command: Option<&str>, requested_cwd: &str, allow_fallbac
     Ok(SpawnPlan { cwd: resolved, corrected, fell_back_from })
 }
 
-/// 子进程环境变量（在继承的环境之上覆盖）
+/// Child-process environment variables (override the inherited environment)
 pub fn build_env(pty_id: Option<&str>, init_command: Option<&str>, shell: &str, home: Option<&Path>) -> HashMap<String, String> {
     let mut env = HashMap::new();
     env.insert("TERM".into(), "xterm-256color".into());
-    // GUI 启动的子进程可能没有 locale，中文会乱码
+    // A child process started from the GUI may have no locale, and CJK text would come out garbled
     env.insert("LANG".into(), "en_US.UTF-8".into());
     env.insert("LC_ALL".into(), "en_US.UTF-8".into());
     if let Some(id) = pty_id {
@@ -100,14 +100,14 @@ pub fn shell_args() -> Vec<String> {
     if cfg!(unix) { vec!["-l".to_string()] } else { Vec::new() }
 }
 
-/// 降级时写进终端的那行黄字（不经过 PTY，不会被 shell 当命令执行）
+/// The yellow line written into the terminal on fallback (bypasses the PTY, so the shell never runs it as a command)
 pub fn fallback_notice(from: &str, to: &str) -> String {
     format!("\x1b[33m{}\x1b[0m\r\n", ts!("terminal.cwd_missing", from = from, to = to))
 }
 
-/// 启动目录不存在、这个标签不许降级（resume 标签）时写进面板的说明（同 Tauri App.tsx openRecoverDialog）。
-/// 恢复对话框可能被关掉，或者同一时间已经开着别的面板的对话框（一次只弹一个）—— 这一行必须写，
-/// 不然那块面板就是一块没有任何线索的死屏。不写成红字：这不是故障，会话记录没丢，只是丢了「在哪启动」这把钥匙
+/// Notice written into the pane when the start directory is missing and this tab may not fall back (resume tab); same as the Tauri App.tsx openRecoverDialog.
+/// The recovery dialog may be dismissed, or another pane's dialog may already be open (only one at a time) -- this line must be written,
+/// otherwise the pane would be a dead screen with no clue. Not red: this is not a fault, the session record is intact, only the key to "where to start" is lost
 pub fn cwd_missing_notice(cwd: &str) -> String {
     format!("\r\n\x1b[33m{}\x1b[0m\r\n\x1b[2m{}\x1b[0m", ts!("terminal.cwd_missing_title", cwd = cwd), ts!("terminal.cwd_missing_hint"))
 }
@@ -116,8 +116,8 @@ pub fn cwd_missing_notice(cwd: &str) -> String {
 mod scanning {
     use super::*;
 
-    /// 包在 alacritty 的 tty 外面：读出来的字节先过一遍 OSC 7 扫描器（alacritty 的解析器不处理 OSC 7），
-    /// 原样交给 alacritty。读写 / 注册都转给里面的 Pty
+    /// Wraps alacritty's tty: bytes read pass through the OSC 7 scanner first (alacritty's parser does not handle OSC 7),
+    /// then are handed to alacritty unchanged. Reads / writes / registration are forwarded to the inner Pty
     pub struct ScanningPty {
         inner: tty::Pty,
         reader: ScanReader,
@@ -146,7 +146,7 @@ mod scanning {
     }
 
     impl ScanningPty {
-        /// `cwd`：OSC 7 报上来的目录写到这里（UI 线程读，给链接解析用）
+        /// `cwd`: the directory reported via OSC 7 is written here (read by the UI thread for link resolution)
         pub fn new(inner: tty::Pty, cwd: Arc<Mutex<String>>) -> io::Result<Self> {
             let file = inner.file().try_clone()?;
             Ok(Self { inner, reader: ScanReader { file, scanner: Osc7Scanner::default(), cwd } })
@@ -302,14 +302,14 @@ mod tests {
 
     #[test]
     fn env_has_marker_locale_and_session_id() {
-        // 恢复命令只许 workspace::model 拼（那边有测试盯着），这里直接用它
+        // The resume command may only be built by workspace::model (tests there guard it); use it directly here
         let resume = crate::workspace::model::resume_init_command(UUID, None, None);
         let env = build_env(Some("t_abc"), Some(&resume), "/bin/bash", None);
         assert_eq!(env["TERM"], "xterm-256color");
         assert_eq!(env["LANG"], "en_US.UTF-8");
         assert_eq!(env["LC_ALL"], "en_US.UTF-8");
         assert_eq!(env["MAKIT_PTY_ID"], "t_abc");
-        // #223 同类 bug：带 `clear && ` 前缀的 resume 命令也要注入（Tauri 版的 strip_prefix 永远匹配不上）
+        // Same class of bug as #223: a resume command with the `clear && ` prefix must also be injected (the Tauri version's strip_prefix never matched)
         assert_eq!(env["MAKIT_SESSION_ID"], UUID);
         assert!(!env.contains_key("ZDOTDIR"), "bash 不做集成");
     }
@@ -344,15 +344,15 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
         let gone = base.join("gone").join("deeper");
         let gone_s = gone.to_string_lossy().into_owned();
-        // resume 标签（不许降级）：拒绝，前缀 cwd-missing:
+        // Resume tab (fallback not allowed): refused, with the cwd-missing: prefix
         assert_eq!(plan_spawn(None, &gone_s, Some(false)), Err(format!("cwd-missing:{gone_s}")));
-        // 普通标签：逐级降级到存在的祖先，并记下原目录（写黄字）
+        // Normal tab: fall back level by level to an existing ancestor, and record the original directory (for the yellow line)
         let p = plan_spawn(None, &gone_s, None).unwrap();
         assert_eq!(p.cwd, base.to_string_lossy());
         assert_eq!(p.fell_back_from.as_deref(), Some(gone_s.as_str()));
-        // 用户在恢复对话框里确认过（重试）：允许降级
+        // The user confirmed in the recovery dialog (retry): fallback allowed
         assert!(plan_spawn(None, &gone_s, Some(true)).is_ok());
-        // 目录在：原样，不写黄字
+        // Directory exists: unchanged, no yellow line
         let ok = plan_spawn(None, &base.to_string_lossy(), Some(false)).unwrap();
         assert_eq!((ok.cwd.as_str(), ok.fell_back_from.as_deref(), ok.corrected.as_deref()), (&*base.to_string_lossy(), None, None));
         let _ = std::fs::remove_dir_all(&base);

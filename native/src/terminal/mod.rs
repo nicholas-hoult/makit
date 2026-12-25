@@ -1,22 +1,22 @@
-//! 终端：alacritty_terminal 做 PTY + VT 解析，GPUI 画网格（#221 原型 → #226 对齐 Tauri 版）。
+//! Terminal: alacritty_terminal does the PTY + VT parsing, GPUI draws the grid (#221 prototype -> #226 parity with the Tauri version).
 //!
-//! 结构照 Zed 的 `crates/terminal` + `crates/terminal_view`（gpui 0.2.2 对应的 69e2130）：
-//! - PTY 和解析在 alacritty 的 EventLoop 线程里跑，解析结果写进 `Term`（FairMutex 保护）。
-//!   它读多少解析多少：解析跟不上时不再从 PTY 读，内核缓冲满了 `yes` 这类程序就阻塞在 write 上 ——
-//!   天然有背压（Tauri 版 #229 要专门补的那件事），内存只和回滚行数有关。
-//! - 它通过 `Listener` 把事件（有新内容、标题、要回写 PTY 的应答……）发到 GPUI 这边；
-//!   GPUI 这边收到 Wakeup 只 `notify`，下一帧 prepaint 时锁一下 Term、把可见区域拍成
-//!   背景块 + 文字段，paint 时画出来。输出再快，一帧也只画一次。
+//! Structure follows Zed's `crates/terminal` + `crates/terminal_view` (69e2130, the commit matching gpui 0.2.2):
+//! - The PTY and parsing run on alacritty's EventLoop thread; parse results are written into `Term` (guarded by a FairMutex).
+//!   It parses as much as it reads: when parsing falls behind it stops reading from the PTY, and once the kernel buffer is full a program like `yes` blocks on write --
+//!   natural backpressure (the thing the Tauri version had to add specially in #229); memory depends only on the scrollback line count.
+//! - It sends events (new content, title, replies to write back to the PTY, ...) to the GPUI side through `Listener`;
+//!   on a Wakeup the GPUI side only calls `notify`; on the next frame's prepaint it locks the Term and flattens the visible area into
+//!   background blocks + text runs, which paint draws. However fast the output, a frame is painted only once.
 //!
-//! 子模块：`element`（绘制 + 鼠标挂钩）、`input`（键盘 / 输入法 / 鼠标 / 滚轮）、`search`（⌘F），
-//! 纯逻辑（都带测试）：`size` `links` `wheel` `scrollbar` `contrast` `osc` `pty` `drop_paths` `zoom` `keys` `palette` `segment`。
+//! Submodules: `element` (painting + mouse hooks), `input` (keyboard / IME / mouse / wheel), `search` (⌘F),
+//! pure logic (all tested): `size` `links` `wheel` `scrollbar` `contrast` `osc` `pty` `drop_paths` `zoom` `keys` `palette` `segment`.
 //!
-//! 对外接口（给工作区 / 浮层包用）：
-//! - `TerminalView::new(spec, …)`；事件 `TerminalEvent`（标题 / 退出）、`TerminalSpawnEvent`（cwd 校正 / cwd-missing）、
-//!   `SearchResults`（⌘F 计数）
-//! - `shutdown()`（关标签，杀干净）、`retry_spawn(cwd)`（恢复对话框确认后重试）、`notice(text)`（往屏幕写提示）
-//! - `fit_now()`（切标签 / 最大化后立即行列都到位）、`flush_resize()`（拖分割线松手）
-//! - `insert_text(text)` / `insert_paths(paths)`（粘贴语义：按程序状态决定括号粘贴）
+//! Public interface (for the workspace / overlay packages):
+//! - `TerminalView::new(spec, ...)`; events `TerminalEvent` (title / exit), `TerminalSpawnEvent` (cwd correction / cwd-missing),
+//!   `SearchResults` (⌘F count)
+//! - `shutdown()` (close a tab, kill everything), `retry_spawn(cwd)` (retry after the recovery dialog confirms), `notice(text)` (write a notice on screen)
+//! - `fit_now()` (rows and columns settle immediately after a tab switch / maximize), `flush_resize()` (on releasing the split divider)
+//! - `insert_text(text)` / `insert_paths(paths)` (paste semantics: bracketed paste depends on the program's mode)
 //! - `selection_text()`、`search_*`、`cwd()`
 
 use std::path::PathBuf;
@@ -80,8 +80,8 @@ use crate::theme::ActiveTheme;
 
 actions!(terminal, [Copy, Paste, ScrollPageUp, ScrollPageDown]);
 
-/// 等宽字体栈，同 TS 版 `fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace, …"`：
-/// ui-monospace 在 macOS 上就是 SF Mono；按顺序取第一个能加载的
+/// Monospace font stack, same as the TS version's `fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace, ..."`:
+/// ui-monospace is SF Mono on macOS; the first one that loads, in order, is used
 pub use fonts::FONT_STACK;
 /// Space between the terminal content and the pane edge: 2px on every side (the usual native-terminal default).
 /// It used to be the Tauri version's `.xterm-inner` 6 / 10 / 16 / 10 left over from the WebView days.
@@ -91,9 +91,9 @@ pub const INSET_TOP: f32 = 2.0;
 pub const INSET_RIGHT: f32 = 2.0;
 pub const INSET_BOTTOM: f32 = 2.0;
 pub const INSET_LEFT: f32 = 2.0;
-/// 光标闪烁间隔（xterm CursorBlinkStateManager 的 600ms）
+/// Cursor blink interval (the 600ms of xterm's CursorBlinkStateManager)
 pub const CURSOR_BLINK_MS: u64 = 600;
-/// 屏幕上（不含回滚区）每一行的文字，行尾空白去掉；宽字符的占位格跳过（活动区识别用）
+/// Text of every row on screen (scrollback excluded), trailing whitespace removed; placeholder cells of wide characters are skipped (used to detect the active region)
 fn screen_lines(term: &Term<Listener>, rows: usize, cols: usize) -> Vec<String> {
     use alacritty_terminal::term::cell::Flags;
     let grid = term.grid();
@@ -113,7 +113,7 @@ fn screen_lines(term: &Term<Listener>, rows: usize, cols: usize) -> Vec<String> 
         .collect()
 }
 
-/// 大段输出时搜索结果最多隔多久重算一次
+/// How often search results are recomputed at most during heavy output
 const SEARCH_REFRESH_MS: u64 = 250;
 
 #[derive(Clone)]
@@ -125,7 +125,7 @@ impl EventListener for Listener {
     }
 }
 
-/// alacritty 要的尺寸接口
+/// The size interface alacritty needs
 #[derive(Clone, Copy)]
 struct TermSize {
     cols: usize,
@@ -144,7 +144,7 @@ impl Dimensions for TermSize {
     }
 }
 
-/// 终端标签发给外面的事件
+/// Events a terminal tab sends outward
 pub enum TerminalEvent {
     TitleChanged,
     Exited,
@@ -152,25 +152,25 @@ pub enum TerminalEvent {
     ResumeRequested,
 }
 
-/// 启动相关的事件（另开一个事件类型，不动 `TerminalEvent`，免得改工作区的 match）
+/// Start-up events (a separate event type, so `TerminalEvent` stays untouched and the workspace's match need not change)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalSpawnEvent {
-    /// resume 标签被改到会话起始目录启动（#190）：工作区据此改写持久化的标签 cwd
+    /// The resume tab was moved to start in the session's original directory (#190): the workspace rewrites the persisted tab cwd accordingly
     CwdCorrected(String),
-    /// resume 标签的目录不在了，拒绝启动（#173）：交给恢复对话框（不写红字）；确认后调 `retry_spawn`
+    /// The resume tab's directory is gone, start refused (#173): handed to the recovery dialog (no red text); call `retry_spawn` after confirmation
     CwdMissing(String),
 }
 
-/// ⌘F 结果变了（给搜索条的「3/17」，文本用 `zoom::format_search_count` 拼）
+/// ⌘F result changed (for the search bar's "3/17"; the text is built with `zoom::format_search_count`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SearchResults {
-    /// 从 0 起；超过高亮上限（1000）时为 -1
+    /// 0-based; -1 when over the highlight limit (1000)
     pub index: i64,
     pub count: usize,
 }
 
-/// 用户在这个终端里打字 / 粘贴了（给 E 通知包：= 看到了这个会话，集成时转给 `Notifier::mark_session_read(session_id)`）。
-/// 连续打字只在距上一次超过 1 秒时发一次
+/// The user typed / pasted in this terminal (for the notification package E: = saw this session; on integration forward to `Notifier::mark_session_read(session_id)`).
+/// Continuous typing emits this only once more than 1 second after the previous emission
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserInput {
     pub session_id: Option<String>,
@@ -181,18 +181,18 @@ impl EventEmitter<TerminalEvent> for TerminalView {}
 impl EventEmitter<TerminalSpawnEvent> for TerminalView {}
 impl EventEmitter<SearchResults> for TerminalView {}
 
-/// 怎么启动
+/// How to start
 #[derive(Clone)]
 pub struct SpawnSpec {
-    /// 标签 id，注入成子进程环境变量 `MAKIT_PTY_ID`（运行状态绑定、关标签杀逃逸进程都认它）
+    /// Tab id, injected into the child process as the environment variable `MAKIT_PTY_ID` (run-state binding and killing escaped processes on tab close both rely on it)
     pub pty_id: Option<String>,
     pub cwd: Option<String>,
-    /// 启动后像打字一样写进 shell 的命令（同 WebView 版的 initCommand：`clear && claude -r <id>`）
+    /// Command typed into the shell like keystrokes after start (same as the WebView version's initCommand: `clear && claude -r <id>`)
     pub init_command: Option<String>,
     pub session_id: Option<String>,
-    /// perf.log 里的 tab 类型：resume / new / shell。resume 标签目录不在时拒绝启动（cwd 闸）
+    /// Tab kind in perf.log: resume / new / shell. A resume tab refuses to start when its directory is missing (the cwd gate)
     pub kind: &'static str,
-    /// 这个终端是被哪次点击触发的（打开终端的时间线从这里起算）
+    /// Which click triggered this terminal (the open-terminal timeline is measured from here)
     pub clicked_at: Instant,
 }
 
@@ -201,10 +201,10 @@ struct PtyHandle {
     pid: u32,
 }
 
-/// ⌘ 悬停中的链接（画下划线 + 手型光标，⌘+点击打开）
+/// The link under ⌘-hover (underlined with a hand cursor; ⌘+click opens it)
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HoverLink {
-    /// 视口里的 (行, 起始列, 结束列含)
+    /// (row, start column, end column inclusive) in the viewport
     pub segments: Vec<(usize, usize, usize)>,
     pub target: LinkTarget,
 }
@@ -212,88 +212,88 @@ pub(crate) struct HoverLink {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LinkTarget {
     Url(String),
-    /// 已经按 cwd 解析过、去掉了 `:行:列`
+    /// Already resolved against the cwd, with `:line:col` stripped
     Path(String),
 }
 
 pub struct TerminalView {
     term: Arc<FairMutex<Term<Listener>>>,
     events_tx: UnboundedSender<AlacEvent>,
-    // ── 可重排视图（#231 第 3 期）：只画活动区那几行 ──
-    /// 开着时每帧识别活动区，只画那几行（历史由阅读视图从会话文件画）。关着 = 终端视图，和原来完全一样
+    // -- Reflowable view (#231 phase 3): draw only the few rows of the active region --
+    /// When on, the active region is detected every frame and only those rows are drawn (history is drawn by the reading view from the session file). Off = terminal view, exactly as before
     pub(crate) active_only: bool,
-    /// 布局用的高度（活动区模式下元素只有几行高，但 PTY 必须按整块 pane 的高度开，不然 claude 按几行排菜单、选项被截掉）
+    /// Height used for layout (in active-region mode the element is only a few rows tall, but the PTY must be sized for the whole pane, otherwise claude lays out its menu in a few rows and the options get cut off)
     pub(crate) layout_h_override: Option<f32>,
     active_tracker: active_region::Tracker,
-    /// 自检导出用：上一帧实际画了哪些行
+    /// For the self-check export: which rows were actually drawn last frame
     pub(crate) dbg_drawn: String,
-    /// 这一帧怎么画（`active_only` 关着时恒为 Whole）
+    /// How this frame is drawn (always Whole when `active_only` is off)
     pub(crate) active_show: active_region::Show,
     pty: Option<PtyHandle>,
     spec: SpawnSpec,
-    /// cwd 闸：resume 标签 `Some(false)`；恢复对话框确认后重试 `Some(true)`；其余 `None`（降级）
+    /// The cwd gate: `Some(false)` for a resume tab; `Some(true)` for the retry after the recovery dialog confirms; `None` otherwise (fall back)
     allow_fallback: Option<bool>,
-    /// 启动被拒 / 失败：等 `retry_spawn`，布局时不再自动 spawn
+    /// Start refused / failed: wait for `retry_spawn`; layout no longer spawns automatically
     spawn_blocked: bool,
-    /// OSC 7 报上来的当前目录（PTY 读线程写，链接解析读）
+    /// Current directory reported via OSC 7 (written by the PTY read thread, read by link resolution)
     cwd: Arc<Mutex<String>>,
     focus: FocusHandle,
     pub title: String,
     pub exited: bool,
     shut_down: bool,
-    // ── 几何（#156 / #203）──
+    // -- Geometry (#156 / #203) --
     font_size: f32,
     cell_w: Pixels,
     line_h: Pixels,
-    /// 终端网格当前的尺寸（和 PTY 记账本必须一致）
+    /// Current size of the terminal grid (must agree with the PTY ledger)
     size: Size,
-    /// 布局量出来想要的尺寸（列数可能还在节流中没跟上）
+    /// The size layout measured as wanted (the column count may still be throttled and lagging behind)
     desired: Size,
     ledger: PtyLedger,
     follower: ColsFollower,
     follow_timer: bool,
     cols_due: bool,
-    /// 下一次布局行列都立即到位（切标签、字号、最大化、松手）
+    /// Make the next layout apply rows and columns immediately (tab switch, font size, maximize, divider release)
     immediate: bool,
     last_layout: Option<Instant>,
-    /// 上次 layout 量到的区域（调试导出用：核对「区域 ÷ 格宽」和网格 / PTY 列数对不对得上）
+    /// The area measured by the last layout (debug export: check that "area / cell width" agrees with the grid / PTY column counts)
     laid_out: (f32, f32),
-    // ── 输入 ──
-    /// PTY 就绪前的键入，就绪后按顺序写进去（retry 复用同一份）
+    // -- Input --
+    /// Keystrokes typed before the PTY is ready, written in order once it is (a retry reuses the same buffer)
     pending_input: Vec<u8>,
     marked_text: Option<String>,
-    // ── 滚动 ──
+    // -- Scrolling --
     precise_pending: f32,
     discrete_pending: f32,
     scroll_activity: Activity,
     gutter_hover: bool,
-    /// 拖滑块中：按下时指针在滑块内的偏移
+    /// While dragging the slider: the pointer's offset inside the slider at press time
     slider_drag: Option<f32>,
     slider_hover: bool,
     last_display_offset: usize,
-    // ── 鼠标 ──
+    // -- Mouse --
     selecting: bool,
     mouse_btn_down: Option<keys::MouseBtn>,
     last_report_cell: Option<(usize, usize)>,
     last_mouse: Option<gpui::Point<Pixels>>,
-    // ── 链接 ──
+    // -- Links --
     hover: Option<HoverLink>,
     exist_cache: ExistCache,
     /// The session's latest working directory (read from its file, refreshed every few seconds), a second base for relative paths (#300)
     session_cwd: Option<(f64, Option<String>)>,
-    // ── 光标 ──
+    // -- Cursor --
     blink_on: bool,
     blink_epoch: u64,
-    // ── 搜索 ──
+    // -- Search --
     search: SearchState,
     colors: TermColors,
     epoch: Instant,
-    // ── 性能埋点 ──
+    // -- Performance instrumentation --
     created_at: Instant,
     first_output_at: Option<Instant>,
-    /// 最近一次 shell 输出；启动命令要等 shell 吐完提示符安静下来才写（见 `pty::init_command_ready`）
+    /// Time of the latest shell output; the start-up command waits until the shell has finished printing its prompt and gone quiet (see `pty::init_command_ready`)
     last_output_at: Option<Instant>,
-    /// 还没写进 shell 的启动命令；有值期间，键入先排队在 `pending_input` 里，排在它后面
+    /// Start-up command not yet written to the shell; while it is set, typed input queues in `pending_input`, behind it
     init_pending: Option<Vec<u8>>,
     spawned_at: Option<Instant>,
     first_paint_logged: bool,
@@ -309,7 +309,7 @@ impl TerminalView {
         let size = Size { cols: 80, rows: 24 };
         let config = Config {
             scrolling_history: size::SCROLLBACK,
-            // 双击选词的分隔符照 对标终端（#214）
+            // Word separators for double-click selection follow the reference terminal (#214)
             semantic_escape_chars: links::WORD_SEPARATORS.to_string(),
             // xterm `cursorBlink: true`
             default_cursor_style: CursorStyle { shape: CursorShape::Block, blinking: true },
@@ -318,7 +318,7 @@ impl TerminalView {
         let term_size = TermSize { cols: size.cols as usize, rows: size.rows as usize };
         let term = Arc::new(FairMutex::new(Term::new(config, &term_size, Listener(tx.clone()))));
 
-        // 事件泵：把一批事件合起来处理，一批只 notify 一次
+        // Event pump: handle a batch of events together, notifying only once per batch
         cx.spawn(async move |this, cx| {
             while let Some(first) = rx.next().await {
                 let mut batch = vec![first];
@@ -337,7 +337,7 @@ impl TerminalView {
         })
         .detach();
 
-        // 退出应用时同步杀干净（关窗 / ⌘Q 都走这里）；后台线程在进程退出时会被腰斩，所以这里阻塞着做
+        // On app quit, kill the process tree synchronously (window close and ⌘Q both come through here); background threads get cut off when the process exits, so this blocks. The escaped-process sweep is batched elsewhere (see `kill_blocking`)
         cx.on_app_quit(|this, _| {
             this.kill_blocking();
             async {}
@@ -350,7 +350,7 @@ impl TerminalView {
         Self {
             term,
             events_tx: tx,
-            // 设置页开关在 3.6 才接；开发 / 自检期间用环境变量打开（#231）
+            // The settings-page switch is wired up in 3.6; during development / self-check it is turned on with an environment variable (#231)
             active_only: std::env::var_os("MAKIT_NATIVE_ACTIVE_ONLY").is_some(),
             layout_h_override: None,
             active_tracker: active_region::Tracker::default(),
@@ -361,7 +361,7 @@ impl TerminalView {
             allow_fallback,
             spawn_blocked: false,
             cwd: Arc::new(Mutex::new(initial_cwd)),
-            // 不在这里抢焦点：恢复布局时一次会建好几个终端，焦点由工作区视图给当前标签
+            // Do not grab focus here: restoring a layout creates several terminals at once, and the workspace view gives focus to the current tab
             focus: cx.focus_handle(),
             title: String::new(),
             exited: false,
@@ -415,10 +415,10 @@ impl TerminalView {
         self.epoch.elapsed().as_secs_f64() * 1000.0
     }
 
-    // ───────────────────────── 启动 / 关闭 ─────────────────────────
+    // ───────────────────────── Start / shut down ─────────────────────────
 
-    /// 第一次布局量出真实尺寸后才 spawn（容器没尺寸前不 spawn，同 Tauri 版）：
-    /// cwd 校正 → cwd 闸 → 降级 → 起 shell（带 OSC 7 扫描）→ 按 spawn 尺寸记账 → 键入 initCommand → 补写 pending 输入
+    /// Spawn only after the first layout has measured the real size (never before the container has a size, same as the Tauri version):
+    /// cwd correction -> cwd gate -> fallback -> start the shell (with the OSC 7 scan) -> record the spawn size in the ledger -> if there is an initCommand, queue it (typed once the shell is quiet; keystrokes typed meanwhile wait behind it), otherwise write out the pending input
     fn spawn(&mut self, size: Size, cx: &mut Context<Self>) {
         if self.pty.is_some() || self.spawn_blocked || self.shut_down {
             return;
@@ -452,7 +452,7 @@ impl TerminalView {
         let shell = pty::user_shell();
         let env = pty::build_env(self.spec.pty_id.as_deref(), init.as_deref(), &shell, pty::home_dir().as_deref());
         let options = tty::Options {
-            // login shell：读 .zprofile 拿到完整 PATH（brew / cargo / nvm）
+            // login shell: reads .zprofile to get the full PATH (brew / cargo / nvm)
             shell: Some(tty::Shell::new(shell, pty::shell_args())),
             working_directory: Some(PathBuf::from(&plan.cwd)),
             drain_on_exit: true,
@@ -497,7 +497,7 @@ impl TerminalView {
         }
     }
 
-    /// 恢复对话框确认之后重试（这一刻的目录用户刚确认过，允许降级）。复用同一份 pending 输入和终端
+    /// Retry after the recovery dialog confirms (the user has just confirmed this directory, so fallback is allowed). Reuses the same pending input and terminal
     pub fn retry_spawn(&mut self, cwd: Option<String>, cx: &mut Context<Self>) {
         if self.pty.is_some() || self.shut_down {
             return;
@@ -511,24 +511,24 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// 往屏幕写一行提示（不经过 PTY），比如「启动被拒、对话框被关」之后，免得留下一块没有线索的死面板。
-    /// 原样写（同 Tauri `terminalManager.notice` = `xterm.writeln`），不额外包一层颜色——调用方自己决定
-    /// 用什么颜色、要不要分段（见 `pty::cwd_missing_notice`）
+    /// Write a notice line on screen (bypassing the PTY), e.g. after "start refused, dialog dismissed", so a dead pane with no clue is not left behind.
+    /// Written verbatim (same as Tauri `terminalManager.notice` = `xterm.writeln`), with no extra color wrapper -- the caller decides
+    /// which color to use and whether to split it into segments (see `pty::cwd_missing_notice`)
     pub fn notice(&mut self, text: &str, cx: &mut Context<Self>) {
         self.write_local(&format!("{text}\r\n"));
         cx.notify();
     }
 
-    /// 直接喂给解析器（黄字 / 红字 / 提示），不进 PTY，不会被 shell 当命令执行
+    /// Feed straight to the parser (yellow text / red text / notices), bypassing the PTY, so the shell never runs it as a command
     fn write_local(&mut self, s: &str) {
         let mut term = self.term.lock();
         let mut p: Processor = Processor::new();
         p.advance(&mut *term, s.as_bytes());
     }
 
-    /// 关标签：杀干净（对齐清单不变量 21）。进程组 SIGHUP + SIGKILL、后代逐个 SIGKILL，再按 `MAKIT_PTY_ID`
-    /// 用 `ps -xEww` 扫逃逸进程（core 的 `kill_pty_by_pid`）。ps / pgrep 要几十毫秒，放后台线程，不卡界面；
-    /// 退出应用时走 `kill_blocking`。
+    /// Close the tab and kill everything (parity checklist invariant 21). SIGHUP + SIGKILL to the process group, SIGKILL to each descendant, then sweep for escaped processes by `MAKIT_PTY_ID`
+    /// with `ps -xEww` (core's `kill_pty_by_pid`). ps / pgrep take tens of milliseconds, so this runs on a background thread to keep the UI smooth;
+    /// on app quit `kill_blocking` is used instead.
     pub fn shutdown(&mut self) {
         if self.shut_down {
             return;
@@ -559,7 +559,7 @@ impl TerminalView {
         self.spec.pty_id.clone().filter(|id| !id.is_empty())
     }
 
-    /// 子进程 pid（测试 / 取证用）
+    /// Child process pid (for tests / forensics)
     pub fn child_pid(&self) -> Option<u32> {
         self.pty.as_ref().map(|p| p.pid)
     }
@@ -569,12 +569,12 @@ impl TerminalView {
         self.child_pid().is_some_and(|pid| !makit_core::process::has_child_process(pid))
     }
 
-    /// OSC 7 跟踪的当前目录
+    /// The current directory tracked via OSC 7
     pub fn cwd(&self) -> String {
         self.cwd.lock().map(|c| c.clone()).unwrap_or_default()
     }
 
-    // ───────────────────────── 事件 ─────────────────────────
+    // ───────────────────────── Events ─────────────────────────
 
     fn handle_event(&mut self, ev: AlacEvent, cx: &mut Context<Self>) {
         match ev {
@@ -651,7 +651,7 @@ impl TerminalView {
             _ => {
                 self.flush_burst();
                 self.burst = Some(Burst::new(now));
-                // 输出停下来 600ms 后把这一段写掉
+                // Poll every 600ms; once output has been idle for 500ms, write this burst out
                 cx.spawn(async move |this, cx| loop {
                     cx.background_executor().timer(Duration::from_millis(600)).await;
                     let done = this
@@ -675,7 +675,7 @@ impl TerminalView {
     fn flush_burst(&mut self) {
         let Some(b) = self.burst.take() else { return };
         let ms = b.span_ms();
-        // 只记像样的大段输出，敲一个字母那种不记
+        // Record only substantial bursts of output, not typing a single letter
         if ms < 200.0 {
             return;
         }
@@ -692,7 +692,7 @@ impl TerminalView {
         }));
     }
 
-    // ───────────────────────── 尺寸（#156 / #203）─────────────────────────
+    // ───────────────────────── Size (#156 / #203) ─────────────────────────
 
     fn window_size_for(&self, s: Size) -> WindowSize {
         WindowSize {
@@ -703,7 +703,7 @@ impl TerminalView {
         }
     }
 
-    /// 每帧 prepaint 时调一次（= 每帧最多一次 resize）。量出来的区域太小（不可见 / 祖先隐藏）就什么都不做
+    /// Called once per frame in prepaint (= at most one resize per frame). Does nothing when the measured area is too small (invisible / an ancestor is hidden)
     fn layout(&mut self, width: f32, height: f32, cell_w: Pixels, line_h: Pixels, cx: &mut Context<Self>) {
         let height = self.layout_h_override.unwrap_or(height);
         if !is_visible_area(width, height) {
@@ -711,13 +711,13 @@ impl TerminalView {
         }
         self.laid_out = (width, height);
         let now = Instant::now();
-        // 隔了一阵才又被画（切标签回来、刚显示出来）：这次行列都立即到位
+        // Painted again after a gap (switched back to the tab, just became visible): rows and columns settle immediately this time
         let long_gap = self.last_layout.map(|t| now.duration_since(t).as_millis() > 100).unwrap_or(true);
         self.last_layout = Some(now);
         let metrics_changed = cell_w != self.cell_w || line_h != self.line_h;
         self.cell_w = cell_w;
         self.line_h = line_h;
-        // 下限两边同夹：网格和 PTY 用同一个夹过的数（#156）
+        // Clamp the lower bound on both sides: the grid and the PTY use the same clamped number (#156)
         let proposed = clamp_size(propose_geometry(width, height, f32::from(cell_w), f32::from(line_h)));
         self.desired = proposed;
         if self.pty.is_none() {
@@ -772,7 +772,7 @@ impl TerminalView {
         .detach();
     }
 
-    /// 唯一改网格尺寸 + 通知 PTY 的地方。判定和记账是同一个动作（`ledger.claim`），发送失败退账
+    /// The only place that changes the grid size + notifies the PTY. The decision and the bookkeeping are one action (`ledger.claim`); the claim is reverted if sending fails
     fn apply_size(&mut self, s: Size) {
         if s != self.size {
             if pty_trace::enabled() {
@@ -788,10 +788,10 @@ impl TerminalView {
         }
     }
 
-    /// 这个标签不在这一帧被真实画出来（比如别的 pane 被最大化了）时兜底 spawn：不然它的 PTY
-    /// 永远等不到 layout()，重启后台着的 resume 标签就起不了进程、没有状态也没有通知（#226）。
-    /// 已经起过 / 被挡住 / 已关闭就什么都不做；等它被真的画出来，下一帧会立即校正到真实尺寸
-    /// （`immediate` 构造时就是 true）
+    /// Fallback spawn for a tab that is not actually painted this frame (e.g. another pane is maximized): otherwise its PTY
+    /// would never get a layout(), so a resume tab restored in the background could not start its process, with no state and no notifications (#226).
+    /// Does nothing if it has already started / is blocked / is closed; once it is really painted, the next frame corrects it to the real size immediately
+    /// (`immediate` is true at construction)
     pub fn spawn_hidden_fallback(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.pty.is_some() || self.spawn_blocked || self.shut_down {
             return;
@@ -801,13 +801,13 @@ impl TerminalView {
         self.spawn(size, cx);
     }
 
-    /// 切标签 / 最大化 / 还原之后：下一帧行列都立即到位
+    /// After a tab switch / maximize / restore: rows and columns settle immediately on the next frame
     pub fn fit_now(&mut self, cx: &mut Context<Self>) {
         self.immediate = true;
         cx.notify();
     }
 
-    /// 拖分割线松手：欠着的列数立即补上（#203）
+    /// On releasing the split divider: the owed column count is applied immediately (#203)
     pub fn flush_resize(&mut self, cx: &mut Context<Self>) {
         if self.follower.flush(self.now_ms()) {
             self.cols_due = true;
@@ -824,7 +824,7 @@ impl TerminalView {
         self.font_size
     }
 
-    /// 字号缩放：只作用于当前 pane，不持久化；撞到边界跳过；改完走同一条 fit 路径（立即）同步 PTY 尺寸
+    /// Font-size zoom: affects only the current pane, not persisted; skipped at the limits; afterwards goes through the same fit path (immediate) to sync the PTY size
     pub fn zoom(&mut self, z: zoom::Zoom, cx: &mut Context<Self>) {
         let next = zoom::next_font_size(self.font_size, z);
         if next == self.font_size {
@@ -834,9 +834,9 @@ impl TerminalView {
         self.fit_now(cx);
     }
 
-    // ───────────────────────── 写入 ─────────────────────────
+    // ───────────────────────── Writing ─────────────────────────
 
-    /// 写 PTY；还没就绪就先存着（spawn 成功后一次性写入）
+    /// Write to the PTY; if it is not ready yet, keep the bytes (written all at once after a successful spawn)
     fn write_pty(&mut self, bytes: Vec<u8>) {
         match &self.pty {
             Some(p) if self.init_pending.is_none() => p.notifier.notify(bytes),
@@ -844,17 +844,17 @@ impl TerminalView {
         }
     }
 
-    /// 本机会话接口（#299）写进来的内容：直接写 PTY，不算用户在本机键盘上输入（不发 `UserInput`）
+    /// Content written in through the local session API (#299): written straight to the PTY, not counted as the user typing on this machine's keyboard (no `UserInput` is emitted)
     pub fn write_remote(&mut self, bytes: Vec<u8>) {
         self.write_pty(bytes);
     }
 
-    /// 本机会话接口（#299）要的屏幕快照：当前屏的文字和颜色，见 `screen::snapshot`
+    /// Screen snapshot wanted by the local session API (#299): the text and colors of the current screen, see `screen::snapshot`
     pub fn screen_snapshot(&self) -> makit_core::link::Screen {
         screen::snapshot(&self.term.lock())
     }
 
-    /// 用户输入（键盘 / 输入法 / 粘贴 / 拖入）：发 `UserInput`（节流 1 秒）后照常写
+    /// User input (keyboard / IME / paste / drag-in): emits `UserInput` (throttled to 1 second), then writes as usual
     fn write_user_cx(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
         let now = Instant::now();
         if self.last_user_input.map(|t| now.duration_since(t).as_millis() >= 1000).unwrap_or(true) {
@@ -864,7 +864,7 @@ impl TerminalView {
         self.write_user(bytes);
     }
 
-    /// 用户输入：回到底部、清掉选区、光标重新亮起
+    /// User input: jump back to the bottom, clear the selection, make the cursor light up again
     fn write_user(&mut self, bytes: Vec<u8>) {
         {
             let mut term = self.term.lock();
@@ -878,9 +878,9 @@ impl TerminalView {
         self.write_pty(bytes);
     }
 
-    /// 插入一段文本，语义等同一次粘贴（拖文件进来插路径用）：只有程序开了 DECSET 2004 才包括号粘贴标记
-    /// （macOS 文件名里可以有换行，裸写就等于回车执行；`cat` 之类没开的程序会把标记原样回显）。
-    /// PTY 还没起来返回 false，不排队
+    /// Insert a piece of text with the semantics of a paste (used to insert paths when files are dragged in): the bracketed-paste markers are included only if the program enabled DECSET 2004
+    /// (macOS file names may contain newlines, and writing them bare would act like Enter and execute; a program like `cat` that has not enabled it would echo the markers verbatim).
+    /// Returns false when the PTY is not up yet, without queueing
     pub fn insert_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         if self.pty.is_none() || text.is_empty() {
             return false;
@@ -891,7 +891,7 @@ impl TerminalView {
         true
     }
 
-    /// 拖进来的文件路径：按 dropPaths 规则加引号、空格连接、末尾一个空格
+    /// File paths dragged in: quoted per the dropPaths rules, joined with spaces, with one trailing space
     pub fn insert_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) -> bool {
         let ps: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         let text = drop_paths::format_paths_for_terminal(&ps);
@@ -906,7 +906,7 @@ impl TerminalView {
         }
     }
 
-    /// 当前选中的文字（右键菜单「复制」「搜索选中内容」用）
+    /// The currently selected text (used by the context menu's "Copy" and "Search selection")
     pub fn selection_text(&self) -> Option<String> {
         self.term.lock().selection_to_string().filter(|s| !s.is_empty())
     }
@@ -934,7 +934,7 @@ impl TerminalView {
         cx.notify();
     }
 
-    // ───────────────────────── 光标闪烁 ─────────────────────────
+    // ───────────────────────── Start-up command / cursor blink ─────────────────────────
 
     /// Types the start-up command into the shell once it is ready, then whatever was typed meanwhile.
     fn start_init_waiter(&mut self, cx: &mut Context<Self>) {
@@ -975,7 +975,7 @@ impl TerminalView {
                     if v.shut_down {
                         return false;
                     }
-                    // 刚打过字：这一拍保持亮着（重新计时）
+                    // Just typed: stay lit for this beat (restart the timing)
                     if v.blink_epoch != last_epoch {
                         last_epoch = v.blink_epoch;
                         if !v.blink_on {
@@ -1002,10 +1002,10 @@ impl TerminalView {
         .detach();
     }
 
-    // ───────────────────────── 调试 / perf ─────────────────────────
+    // ───────────────────────── Debug / perf ─────────────────────────
 
-    /// 背压实测（无人值守，`MAKIT_TERM_FLOOD=1`）：终端起来 1.5 秒后敲 `yes`，刷 5 秒，量应用内存和画了多少帧，
-    /// 再发 Ctrl-C，量输出多久停下来（最后一次 Wakeup 距 Ctrl-C 的时间）。结果打在 stderr，行首 `[term-flood]`
+    /// Backpressure measurement (unattended, `MAKIT_TERM_FLOOD=1`): 1.5 seconds after the terminal is up, type `yes` and let it flood for 5 seconds, measuring app memory and how many frames were painted,
+    /// then send Ctrl-C and measure how long until the output stops (time from the last Wakeup to the Ctrl-C). The result goes to stderr, with lines starting `[term-flood]`
     fn start_flood_probe(&mut self, cx: &mut Context<Self>) {
         fn rss_mb() -> f64 {
             let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output();
@@ -1040,13 +1040,12 @@ impl TerminalView {
         .detach();
     }
 
-    /// 可见区域的文字（调试用：`MAKIT_NATIVE_DUMP=<文件>` 时每 300ms 写一次，无人值守时核对网格内容）
-    /// 行高（逻辑像素）：可重排视图按它算活动区那一项的高度
+    /// Line height (logical pixels): the reflowable view uses it to compute the height of the active-region item
     pub(crate) fn line_h_px(&self) -> f32 {
         f32::from(self.line_h)
     }
 
-    /// 活动区模式下画面往上平移多少行（鼠标换算 / 输入法候选框要跟着平移）；终端视图恒为 0
+    /// How many rows the picture is shifted up in active-region mode (mouse mapping / the IME candidate box must shift with it); always 0 in the terminal view
     pub(crate) fn row_shift(&self) -> usize {
         match (self.active_only, self.active_show) {
             (true, active_region::Show::Region(r)) => r.start,
@@ -1054,7 +1053,7 @@ impl TerminalView {
         }
     }
 
-    /// 每帧（prepaint 里）调：识别活动区，经保持器得出这一帧怎么画
+    /// Called every frame (in prepaint): detect the active region and, via the holder, decide how to draw this frame
     pub(crate) fn update_active_region(&mut self) {
         if !self.active_only {
             self.active_show = active_region::Show::Whole;
@@ -1063,7 +1062,7 @@ impl TerminalView {
         let rows = self.size.rows as usize;
         let found = {
             let term = self.term.lock();
-            // 备用屏（claude 全屏 / vim）：不是内联 agent，整块画
+            // Alternate screen (claude fullscreen / vim): not an inline agent, draw the whole thing
             if term.mode().contains(TermMode::ALT_SCREEN) {
                 None
             } else {
@@ -1075,6 +1074,7 @@ impl TerminalView {
         self.active_show = self.active_tracker.update(found, rows, self.now_ms().max(0.0) as u64);
     }
 
+    /// Text of the visible area (for debugging: with `MAKIT_NATIVE_DUMP=<file>` it is written at most every 300ms while painting, to check the grid contents unattended)
     fn dump_text(&self) -> String {
         use alacritty_terminal::term::cell::Flags;
         let term = self.term.lock();
@@ -1115,13 +1115,13 @@ impl TerminalView {
         )
     }
 
-    /// 给 perf：第一次把输出画出来；大量输出时数帧
+    /// For perf: the first time output is painted; counts frames during heavy output
     fn on_painted(&mut self) {
         let now = Instant::now();
         if let Some(path) = std::env::var_os("MAKIT_NATIVE_DUMP") {
             if self.last_dump.map(|t| now.duration_since(t).as_millis() >= 300).unwrap_or(true) {
                 self.last_dump = Some(now);
-                // 每个终端一份（`<文件>.<pty id>`），多 pane 时逐个核对；原文件名仍写最后画的那个
+                // One file per terminal (`<file>.<pty id>`), to check each of several panes; the original file name still gets the last one painted
                 let text = self.dump_text();
                 if let Some(id) = &self.spec.pty_id {
                     let mut per = path.clone();
@@ -1174,8 +1174,8 @@ impl Render for TerminalView {
             let t = self.term.lock();
             scrollbar::should_show_jump_latest(t.grid().history_size() - t.grid().display_offset(), t.grid().history_size())
         };
-        // 「↓ 回到最新」（#205）：right 18 / bottom 12（相对 .xterm-inner），padding 4/10，1px border-strong 描边，
-        // 全圆角，bg-soft 底，11px 字，行高 1.6，不透明度 0.92（悬停 1 + bg-hover）；按下不抢终端焦点
+        // "↓ jump to latest" (#205): right 18 / bottom 12 (relative to `.xterm-inner` in the Tauri version), padding 4/10, 1px border-strong outline,
+        // fully rounded, bg-soft background, 11px text, line height 1.6, opacity 0.92 (hover: 1 + bg-hover); pressing it does not steal terminal focus
         let jump = div()
             .id("jump-latest")
             .absolute()
