@@ -42,8 +42,9 @@ libc = "0.2"
 # macOS only (#184): system notifications through UNUserNotificationCenter and CFString-based text segmentation / locale
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation-sys = "0.8"
-# 通知（E 包，#215）：macOS 原生 UNUserNotificationCenter —— 点横幅回调、撤回、按会话替换都靠它
-# （notify_rust 发出去就不管，做不到）。只开用到的 feature，少编一点
+# Notifications (package E, #215): the native macOS UNUserNotificationCenter, needed for banner-click callbacks,
+# withdrawing a banner and replacing it per session (notify_rust is fire-and-forget and cannot do any of that).
+# Only the features we use are enabled, to keep the build smaller
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSString", "NSArray", "NSError", "NSBundle", "NSObject", "NSDictionary", "NSSet", "NSEnumerator"] }
