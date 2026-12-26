@@ -8,6 +8,9 @@
 
 ## [Unreleased]
 
+### 新增
+- `makit mcp`：stdio MCP 服务，外部程序（任意 MCP 客户端）可以列出 makit 的会话和状态、看某个会话的最近回报、给空闲的 Claude Code 会话改名、给会话发消息（#372）。它只是「本机会话接口」的薄客户端，不开任何端口，设置里的两个开关照常管用：「回复 / 批准 / 停止」关着时写类工具会被拒绝。客户端里注册的命令：`/Applications/makit.app/Contents/MacOS/makit mcp`。
+
 ## [0.2.49] - 2026-12-26
 
 ### 修复

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `makit mcp`: a stdio MCP server so outside programs (any MCP client) can list makit's sessions with their state, read a session's latest reports, rename an idle Claude Code session and send a session a message (#372). It is a thin client of the Local session link, so no port is opened and the two switches in Settings still decide what works: the write tools are refused while the "reply / approve / stop" switch is off. Command to register in the client: `/Applications/makit.app/Contents/MacOS/makit mcp`.
+
 ## [0.2.49] - 2026-12-26
 
 ### Fixed

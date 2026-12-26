@@ -213,6 +213,26 @@ impl Backend for NativeBackend {
     fn archive(&self, session_id: &str) -> Result<(), String> {
         self.core.archive(session_id)
     }
+
+    fn unarchive(&self, session_id: &str) -> Result<(), String> {
+        self.core.unarchive(session_id)
+    }
+
+    fn delete(&self, session_id: &str) -> Result<(), String> {
+        self.core.delete(session_id)
+    }
+
+    fn undelete(&self, session_id: &str) -> Result<(), String> {
+        self.core.undelete(session_id)
+    }
+
+    fn sessions_archived(&self, limit: usize) -> Result<Vec<SessionInfo>, String> {
+        let live = self.live.lock().unwrap().clone();
+        match live {
+            Some(all) => Ok(makit_core::link::archived_session_infos(all, limit)),
+            None => self.core.sessions_archived(limit),
+        }
+    }
 }
 
 /// Mirror the app's session list for the socket thread, but only while the link is on and the first full scan is done:

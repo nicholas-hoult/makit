@@ -357,6 +357,23 @@ pub trait Backend: Send + Sync {
     fn archive(&self, _session_id: &str) -> Result<(), String> {
         Err("archive not supported".into())
     }
+    /// Take a session out of the archive (#372). Only called after the caller checked the session exists.
+    fn unarchive(&self, _session_id: &str) -> Result<(), String> {
+        Err("unarchive not supported".into())
+    }
+    /// Delete a session that is not running (#372): its files go to the trash, recoverable with [`Backend::undelete`] for 30 days.
+    /// Only called after the caller checked the session exists, is not running and is a valid id.
+    fn delete(&self, _session_id: &str) -> Result<(), String> {
+        Err("delete not supported".into())
+    }
+    /// Bring a deleted session back from the trash (#372).
+    fn undelete(&self, _session_id: &str) -> Result<(), String> {
+        Err("undelete not supported".into())
+    }
+    /// The archived sessions only (the plain `sessions` leaves them out), newest first, at most `limit` rows (#372).
+    fn sessions_archived(&self, _limit: usize) -> Result<Vec<SessionInfo>, String> {
+        Ok(vec![])
+    }
     /// Stop the session's tab's process, keeping the tab itself (same action as the sidebar's "Stop", #D-2299):
     /// equivalent to pulling the plug, not a graceful shutdown. A session that is busy or waiting for approval is
     /// refused with [`OpenError::needs_force`] unless `force` is `true` -- the UI's own equivalent asks with a
@@ -492,7 +509,7 @@ pub const PASTE_SETTLE_BUSY: Duration = Duration::from_millis(600);
 
 /// What `hello` lists, so the other side can tell an older makit (fewer ops) from this one.
 /// "type" is not an op of its own: it says `input` takes kind `type` and replies while the session works.
-pub const OPS: &[&str] = &["hello", "sessions", "transcript", "input", "screen", "keys", "open", "resume", "archive", "stop", "close", "subscribe", "type", "session_cwds", "last_running", "update", "usage"];
+pub const OPS: &[&str] = &["hello", "sessions", "transcript", "input", "screen", "keys", "open", "resume", "archive", "unarchive", "delete", "undelete", "stop", "close", "subscribe", "type", "session_cwds", "last_running", "update", "usage"];
 
 /// Most keys one `keys` request may carry.
 pub const MAX_KEYS: usize = 16;
@@ -1123,6 +1140,58 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
                 Err(e) => fail(e),
             }
         }
+        Some("unarchive") => {
+            if !backend.write_enabled() {
+                return fail("write disabled");
+            }
+            let Some(id) = req.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                return fail("session_id required");
+            };
+            if !backend.session_exists(id) {
+                return fail("session not found");
+            }
+            match backend.unarchive(id) {
+                Ok(()) => json!({"ok": true}).to_string(),
+                Err(e) => fail(e),
+            }
+        }
+        // #372: ends up in the trash, not erased. A session that is running or waiting is refused here, before the backend is asked.
+        Some("delete") => {
+            if !backend.write_enabled() {
+                return fail("write disabled");
+            }
+            let Some(id) = req.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                return fail("session_id required");
+            };
+            if !crate::trash::valid_id(id) {
+                return fail("bad session id");
+            }
+            if backend.session_state(id).is_some() {
+                return fail("session running");
+            }
+            if !backend.session_exists(id) {
+                return fail("session not found");
+            }
+            match backend.delete(id) {
+                Ok(()) => json!({"ok": true}).to_string(),
+                Err(e) => fail(e),
+            }
+        }
+        Some("undelete") => {
+            if !backend.write_enabled() {
+                return fail("write disabled");
+            }
+            let Some(id) = req.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                return fail("session_id required");
+            };
+            if !crate::trash::valid_id(id) {
+                return fail("bad session id");
+            }
+            match backend.undelete(id) {
+                Ok(()) => json!({"ok": true}).to_string(),
+                Err(e) => fail(e),
+            }
+        }
         Some("stop") => {
             if !backend.write_enabled() {
                 return fail("write disabled");
@@ -1196,7 +1265,8 @@ pub fn handle_line(backend: &dyn Backend, line: &str) -> String {
         Some("subscribe") => fail("subscribe keeps the connection open, send it as the only request on a connection"),
         Some("sessions") => {
             let limit = req.get("limit").and_then(Value::as_u64).map_or(DEFAULT_LIMIT, |n| (n as usize).clamp(1, MAX_LIMIT));
-            match backend.sessions(limit) {
+            let archived_only = req.get("archived").and_then(Value::as_bool).unwrap_or(false);
+            match if archived_only { backend.sessions_archived(limit) } else { backend.sessions(limit) } {
                 Ok(list) => {
                     let mut sessions = serde_json::to_value(&list).unwrap_or(Value::Null);
                     add_statusline_fields(&mut sessions, backend, now_ms());
@@ -1334,6 +1404,11 @@ impl<T: Clone> TtlCache<T> {
         Self { ttl, slot: Mutex::new(None) }
     }
 
+    /// Forget the stored value, so the next `get` computes again (after something the cache could not know about, e.g. a delete).
+    pub fn clear(&self) {
+        *self.slot.lock().expect("ttl cache") = None;
+    }
+
     /// The cached value if it is younger than `ttl`, otherwise `compute()` (its result is stored when it is `Ok`).
     pub fn get(&self, compute: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         self.get_at(std::time::Instant::now(), compute)
@@ -1357,8 +1432,17 @@ impl<T: Clone> TtlCache<T> {
 /// The `sessions` op's rows from a full session list: archived sessions are left out, the newest come first, at most `limit` rows.
 /// Pure so that both a fresh disk scan ([`CoreBackend`]) and an app's own live list can feed it. `has_tab` / `tab_state` are filled in
 /// by the caller that knows about tabs.
-pub fn session_infos(mut all: Vec<crate::sessions::SessionMeta>, limit: usize) -> Vec<SessionInfo> {
-    all.retain(|s| !s.archived);
+pub fn session_infos(all: Vec<crate::sessions::SessionMeta>, limit: usize) -> Vec<SessionInfo> {
+    infos_where(all, limit, false)
+}
+
+/// The same rows for the archived sessions only (#372).
+pub fn archived_session_infos(all: Vec<crate::sessions::SessionMeta>, limit: usize) -> Vec<SessionInfo> {
+    infos_where(all, limit, true)
+}
+
+fn infos_where(mut all: Vec<crate::sessions::SessionMeta>, limit: usize, archived: bool) -> Vec<SessionInfo> {
+    all.retain(|s| s.archived == archived);
     all.sort_by(|a, b| b.mtime.cmp(&a.mtime));
     all.into_iter()
         .take(limit)
@@ -1454,6 +1538,31 @@ impl Backend for CoreBackend {
 
     fn archive(&self, session_id: &str) -> Result<(), String> {
         crate::archive::archive_session(session_id.to_string())
+    }
+
+    fn unarchive(&self, session_id: &str) -> Result<(), String> {
+        crate::archive::unarchive_session(session_id.to_string())?;
+        self.sessions.clear();
+        Ok(())
+    }
+
+    fn delete(&self, session_id: &str) -> Result<(), String> {
+        crate::trash::trash_session(session_id)?;
+        // A deleted session must not linger in the archive list or the cached session list
+        let _ = crate::archive::unarchive_session(session_id.to_string());
+        self.sessions.clear();
+        Ok(())
+    }
+
+    fn undelete(&self, session_id: &str) -> Result<(), String> {
+        crate::trash::restore_session(session_id)?;
+        self.sessions.clear();
+        Ok(())
+    }
+
+    fn sessions_archived(&self, limit: usize) -> Result<Vec<SessionInfo>, String> {
+        let all = self.sessions.get(|| crate::sessions::list_sessions(None))?;
+        Ok(archived_session_infos(all, limit))
     }
 
     fn session_cwds(&self, session_id: &str) -> Result<CwdHistory, String> {
@@ -1713,6 +1822,12 @@ mod tests {
         /// What `open` returns when not blocked by the capacity cap (#D-2168: lets a test simulate `not_trusted_root`).
         open_result: Mutex<Result<(), OpenError>>,
         archived: Mutex<Vec<String>>,
+        /// What `unarchive` / `delete` / `undelete` received (#372)
+        unarchived: Mutex<Vec<String>>,
+        deleted: Mutex<Vec<String>>,
+        undeleted: Mutex<Vec<String>>,
+        /// Rows `sessions_archived` returns (#372)
+        archived_rows: Vec<SessionInfo>,
         /// What `stop` received each time: (session id, `force`)
         stopped: Mutex<Vec<(String, bool)>>,
         /// What `close` received each time: (session id, `force`)
@@ -1798,6 +1913,21 @@ mod tests {
             self.archived.lock().unwrap().push(id.to_string());
             Ok(())
         }
+        fn unarchive(&self, id: &str) -> Result<(), String> {
+            self.unarchived.lock().unwrap().push(id.to_string());
+            Ok(())
+        }
+        fn delete(&self, id: &str) -> Result<(), String> {
+            self.deleted.lock().unwrap().push(id.to_string());
+            Ok(())
+        }
+        fn undelete(&self, id: &str) -> Result<(), String> {
+            self.undeleted.lock().unwrap().push(id.to_string());
+            Ok(())
+        }
+        fn sessions_archived(&self, limit: usize) -> Result<Vec<SessionInfo>, String> {
+            Ok(self.archived_rows.iter().take(limit).cloned().collect())
+        }
         fn stop(&self, id: &str, force: bool) -> Result<(), OpenError> {
             self.stopped.lock().unwrap().push((id.to_string(), force));
             self.stop_result.lock().unwrap().clone()
@@ -1864,6 +1994,10 @@ mod tests {
             resume_result: Mutex::new(Ok(ResumeAction::OpenedNewTab)),
             open_result: Mutex::new(Ok(())),
             archived: Mutex::new(Vec::new()),
+            unarchived: Mutex::new(Vec::new()),
+            deleted: Mutex::new(Vec::new()),
+            undeleted: Mutex::new(Vec::new()),
+            archived_rows: vec![info("a1", "ended")],
             stopped: Mutex::new(Vec::new()),
             closed: Mutex::new(Vec::new()),
             stop_result: Mutex::new(Ok(())),
@@ -2509,6 +2643,52 @@ mod tests {
         assert_eq!(ask(&b, r#"{"op":"archive","session_id":"nope"}"#)["error"], "session not found");
         assert_eq!(ask(&b, r#"{"op":"archive"}"#)["error"], "session_id required");
         assert_eq!(*b.archived.lock().unwrap(), vec!["s3".to_string()]);
+    }
+
+    // #372: what the MCP session tools need beyond archive. A delete that reached a running session, or one that ignored the write
+    // switch, would destroy work or bypass the user's choice; both are refused before the backend is asked.
+    #[test]
+    fn unarchive_delete_undelete_follow_the_write_switch_and_never_touch_a_running_session() {
+        let off = fake();
+        for op in ["unarchive", "delete", "undelete"] {
+            assert_eq!(ask(&off, &json!({"op": op, "session_id": "s3"}).to_string())["error"], "write disabled", "{op}");
+        }
+        assert!(off.deleted.lock().unwrap().is_empty());
+
+        let b = Fake { write_on: true, ..fake() };
+        assert_eq!(ask(&b, r#"{"op":"unarchive","session_id":"s3"}"#)["ok"], true);
+        assert_eq!(ask(&b, r#"{"op":"unarchive","session_id":"nope"}"#)["error"], "session not found");
+        // delete: ended is fine; running / waiting / busy are refused; unknown ids and ids that could climb out of a folder are refused
+        assert_eq!(ask(&b, r#"{"op":"delete","session_id":"s3"}"#)["ok"], true);
+        assert_eq!(ask(&b, r#"{"op":"delete","session_id":"s1"}"#)["error"], "session running");
+        assert_eq!(ask(&b, r#"{"op":"delete","session_id":"s2"}"#)["error"], "session running");
+        assert_eq!(ask(&b, r#"{"op":"delete","session_id":"nope"}"#)["error"], "session not found");
+        assert_eq!(ask(&b, r#"{"op":"delete","session_id":"../x"}"#)["error"], "bad session id");
+        assert_eq!(ask(&b, r#"{"op":"delete"}"#)["error"], "session_id required");
+        assert_eq!(*b.deleted.lock().unwrap(), vec!["s3".to_string()]);
+        // undelete only needs a well-formed id: the session is not in the session list while it is in the trash
+        assert_eq!(ask(&b, r#"{"op":"undelete","session_id":"s3"}"#)["ok"], true);
+        assert_eq!(ask(&b, r#"{"op":"undelete","session_id":"a/b"}"#)["error"], "bad session id");
+        assert_eq!(*b.undeleted.lock().unwrap(), vec!["s3".to_string()]);
+        assert_eq!(*b.unarchived.lock().unwrap(), vec!["s3".to_string()]);
+    }
+
+    #[test]
+    fn sessions_can_ask_for_the_archived_ones_only() {
+        let b = fake();
+        let plain = ask(&b, r#"{"op":"sessions"}"#);
+        assert_eq!(plain["sessions"].as_array().unwrap().len(), 3);
+        let arch = ask(&b, r#"{"op":"sessions","archived":true}"#);
+        let rows = arch["sessions"].as_array().unwrap();
+        assert_eq!((rows.len(), rows[0]["session_id"].as_str()), (1, Some("a1")));
+    }
+
+    #[test]
+    fn the_new_ops_are_announced_by_hello() {
+        let ops = ask(&fake(), r#"{"op":"hello"}"#)["ops"].clone();
+        for op in ["unarchive", "delete", "undelete"] {
+            assert!(ops.as_array().unwrap().iter().any(|o| o == op), "{op}");
+        }
     }
 
     /// #D-2078: `sessions`'s list is capped and can come back short under load (file-descriptor pressure was the
