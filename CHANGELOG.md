@@ -9,8 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-12-27
+
 ### Added
-- `makit mcp`: a stdio MCP server so outside programs (any MCP client) can list makit's sessions with their state, read a session's latest reports, rename an idle Claude Code session and send a session a message (#372). It is a thin client of the Local session link, so no port is opened and the two switches in Settings still decide what works: the write tools are refused while the "reply / approve / stop" switch is off. Command to register in the client: `/Applications/makit.app/Contents/MacOS/makit mcp`.
+- `makit mcp`: a stdio MCP server so outside programs (any MCP client) can list makit's sessions with their state, read a session's latest reports, rename an idle Claude Code session, send a session a message, and stop, resume, archive, unarchive, delete and restore sessions (#372). It is a thin client of the Local session link, so no port is opened and the two switches in Settings still decide what works: every write tool is refused while the "reply / approve / stop" switch is off, and each is marked destructive so the client asks first. A deleted session is moved to `~/.makit/trash` and can be restored for 30 days; a running session cannot be deleted. Command to register in the client: `/Applications/makit.app/Contents/MacOS/makit mcp`.
+- The local session link gained `unarchive`, `delete` and `undelete`, and `sessions` can ask for the archived ones. Archiving or deleting through the link now updates makit's own session list straight away.
 
 ## [0.2.49] - 2026-12-26
 

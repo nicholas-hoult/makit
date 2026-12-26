@@ -8,8 +8,11 @@
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-12-27
+
 ### 新增
-- `makit mcp`：stdio MCP 服务，外部程序（任意 MCP 客户端）可以列出 makit 的会话和状态、看某个会话的最近回报、给空闲的 Claude Code 会话改名、给会话发消息（#372）。它只是「本机会话接口」的薄客户端，不开任何端口，设置里的两个开关照常管用：「回复 / 批准 / 停止」关着时写类工具会被拒绝。客户端里注册的命令：`/Applications/makit.app/Contents/MacOS/makit mcp`。
+- `makit mcp`：stdio MCP 服务，外部程序（任意 MCP 客户端）可以列出 makit 的会话和状态、看会话最近的回报、给空闲的 Claude Code 会话改名、给会话发消息，以及停止、恢复、归档、取消归档、删除、恢复删除的会话（#372）。它只是「本机会话接口」的薄客户端，不开任何端口，设置里的两个开关照常管用：「回复 / 批准 / 停止」关着时所有写类工具都会被拒绝，且每个都标为有破坏性，客户端会先问。删除的会话移到 `~/.makit/trash`，30 天内可恢复；在跑的会话不能删。客户端里注册的命令：`/Applications/makit.app/Contents/MacOS/makit mcp`。
+- 本机会话接口新增 `unarchive`、`delete`、`undelete`，`sessions` 可以只取已归档的；经接口归档或删除后，makit 自己的会话列表立刻同步。
 
 ## [0.2.49] - 2026-12-26
 
