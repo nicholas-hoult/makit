@@ -56,6 +56,12 @@ pub enum MainOp {
     Stop { session_id: String, force: bool },
     /// Really close this session's tab (same as the sidebar's 「关闭」 (close), #D-2300); same refusal rules as `Stop`
     Close { session_id: String, force: bool },
+    /// The session was archived / taken out of the archive through the link (#372): the app's own list has to follow, or the link's `sessions` keeps answering from a stale copy
+    SetArchived { session_id: String, archived: bool },
+    /// The session was deleted (moved to the trash) through the link: drop it from the app's list and close its tab
+    Removed { session_id: String },
+    /// Something came back that the list does not have (a restored session): rescan
+    Rescan,
     /// The local session interface's `update check` (#D-2122): the currently known update status, not a forced online recheck
     UpdateCheck,
     /// The local session interface's `update install`: install the new version already found and restart; `after_restart` is the session to pick up after the restart
@@ -210,20 +216,30 @@ impl Backend for NativeBackend {
         Ok(self.ask_done(MainOp::UpdateInstall { after_restart })?)
     }
 
+    // The file work is the core's; then the app's own list is told, because the link answers `sessions` from a copy of it. A failure to tell
+    // (window closed) is not the caller's problem: the change itself is on disk.
     fn archive(&self, session_id: &str) -> Result<(), String> {
-        self.core.archive(session_id)
+        self.core.archive(session_id)?;
+        let _ = self.ask_done(MainOp::SetArchived { session_id: session_id.to_string(), archived: true });
+        Ok(())
     }
 
     fn unarchive(&self, session_id: &str) -> Result<(), String> {
-        self.core.unarchive(session_id)
+        self.core.unarchive(session_id)?;
+        let _ = self.ask_done(MainOp::SetArchived { session_id: session_id.to_string(), archived: false });
+        Ok(())
     }
 
     fn delete(&self, session_id: &str) -> Result<(), String> {
-        self.core.delete(session_id)
+        self.core.delete(session_id)?;
+        let _ = self.ask_done(MainOp::Removed { session_id: session_id.to_string() });
+        Ok(())
     }
 
     fn undelete(&self, session_id: &str) -> Result<(), String> {
-        self.core.undelete(session_id)
+        self.core.undelete(session_id)?;
+        let _ = self.ask_done(MainOp::Rescan);
+        Ok(())
     }
 
     fn sessions_archived(&self, limit: usize) -> Result<Vec<SessionInfo>, String> {
@@ -376,6 +392,18 @@ fn run(root: &mut crate::app::Root, op: MainOp, window: &mut gpui::Window, cx: &
             // reuse, without opening anything.
             let (tab_id, action) = crate::overlays::session_ops::resume_session(&session_id, allow_new_tab, permission_mode.as_deref(), cx)?;
             confirm_spawned(&ws, &tab_id, window, cx, "resume").map(|_| MainReply::Resumed(action))
+        }
+        MainOp::SetArchived { session_id, archived } => {
+            crate::overlays::session_ops::set_archived_for_link(&session_id, archived, cx);
+            Ok(MainReply::Done)
+        }
+        MainOp::Removed { session_id } => {
+            crate::overlays::session_ops::remove_session_for_link(&session_id, cx);
+            Ok(MainReply::Done)
+        }
+        MainOp::Rescan => {
+            AppState::global(cx).update(cx, |s, cx| s.refresh(cx));
+            Ok(MainReply::Done)
         }
         MainOp::Stop { session_id, force } => crate::overlays::session_ops::stop_session_for_link(&session_id, force, cx).map(|_| MainReply::Done),
         MainOp::Close { session_id, force } => crate::overlays::session_ops::close_session_for_link(&session_id, force, cx).map(|_| MainReply::Done),

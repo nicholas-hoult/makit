@@ -539,6 +539,29 @@ pub fn stop_session_for_link(session_id: &str, force: bool, cx: &mut App) -> Res
     Ok(())
 }
 
+/// Link `archive` / `unarchive` (#372): the file is already written; bring the app's list in line (a stopped tab of an archived session goes, as with the sidebar's archive).
+pub fn set_archived_for_link(session_id: &str, archived: bool, cx: &mut App) {
+    if archived {
+        close_session_tabs(session_id, cx);
+    }
+    update_session(session_id, cx, |m| {
+        m.archived = archived;
+        if archived {
+            m.running = false;
+            m.status = "idle".into();
+        }
+    });
+}
+
+/// Link `delete` (#372): the files are already in the trash; drop the session from the app's list and close its tab.
+pub fn remove_session_for_link(session_id: &str, cx: &mut App) {
+    close_session_tabs(session_id, cx);
+    AppState::global(cx).update(cx, |s, cx| {
+        s.sessions.retain(|m| m.session_id != session_id);
+        s.sessions_changed(cx);
+    });
+}
+
 /// Link.sock `close` (#D-2300): by `session_id`, actually close the one tab bound to it (the tab goes away, not kept marked stopped);
 /// the process is killed the usual close-tab way (#3's `MAKIT_PTY_ID` cleanup). Refusal rules as in [`stop_session_for_link`]; no tab bound to it
 /// is also "nothing to do" and returns `Ok`.
