@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.51] - 2026-12-28
+
+### Fixed
+- Opening a session in a split (⌘K "split right / down", the sidebar's right-click menu) or dragging it onto a pane's edge no longer starts a second copy of a session that is already open or already running in another terminal: it now goes to the open tab, or shows who runs it. Two copies of one session each kept their own context and wrote into the same transcript (#374).
+- The 「Resume」 button, Enter on a stopped tab and the sidebar's resume on an already-known tab now do the same check before starting a process (#374).
+- When saved layouts already bind one session to several tabs, only the first one starts on launch; the others are restored as stopped tabs (nothing is closed or lost, and 「Resume」 now checks first) (#374).
+
 ## [0.2.50] - 2026-12-27
 
 ### Added
