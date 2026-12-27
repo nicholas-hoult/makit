@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.50">v0.2.50 — 2026-12-26</a>
     <a href="#v0.2.49">v0.2.49 — 2026-12-25</a>
     <a href="#v0.2.48">v0.2.48 — 2026-12-25</a>
     <a href="#v0.2.47">v0.2.47 — 2026-12-24</a>
@@ -84,7 +85,15 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.49"><h2>v0.2.49 — 2026-12-25</h2>
+    <section id="v0.2.50"><h2>v0.2.50 — 2026-12-26</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.50">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.50</a></p>
+<h3>Added</h3>
+<ul class="list"><li><code>makit mcp</code>: a stdio MCP server so outside programs (any MCP client) can list makit&#x27;s sessions with their state, read a session&#x27;s latest reports, rename an idle Claude Code session, send a session a message, and stop, resume, archive, unarchive, delete and restore sessions (#372). It is a thin client of the Local session link, so no port is opened and the two switches in Settings still decide what works: every write tool is refused while the &quot;reply / approve / stop&quot; switch is off, and each is marked destructive so the client asks first. A deleted session is moved to <code>~/.makit/trash</code> and can be restored for 30 days; a running session cannot be deleted. Command to register in the client: <code>/Applications/makit.app/Contents/MacOS/makit mcp</code>.</li><li>The local session link gained <code>unarchive</code>, <code>delete</code> and <code>undelete</code>, and <code>sessions</code> can ask for the archived ones. Archiving or deleting through the link now updates makit&#x27;s own session list straight away.</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>新增</h3>
+<ul class="list"><li><code>makit mcp</code>：stdio MCP 服务，外部程序（任意 MCP 客户端）可以列出 makit 的会话和状态、看会话最近的回报、给空闲的 Claude Code 会话改名、给会话发消息，以及停止、恢复、归档、取消归档、删除、恢复删除的会话（#372）。它只是「本机会话接口」的薄客户端，不开任何端口，设置里的两个开关照常管用：「回复 / 批准 / 停止」关着时所有写类工具都会被拒绝，且每个都标为有破坏性，客户端会先问。删除的会话移到 <code>~/.makit/trash</code>，30 天内可恢复；在跑的会话不能删。客户端里注册的命令：<code>/Applications/makit.app/Contents/MacOS/makit mcp</code>。</li><li>本机会话接口新增 <code>unarchive</code>、<code>delete</code>、<code>undelete</code>，<code>sessions</code> 可以只取已归档的；经接口归档或删除后，makit 自己的会话列表立刻同步。</li></ul>
+</section>
+<section id="v0.2.49"><h2>v0.2.49 — 2026-12-25</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.49">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.49</a></p>
 <h3>Fixed</h3>
 <ul class="list"><li>The Windows package of 0.2.48 could not be built (a diagnostic added for the local session link was missing its Unix-only guard), so 0.2.48 shipped for macOS only. 0.2.49 carries the same changes with the build fixed, for both macOS and Windows. Nothing changes for macOS users compared with 0.2.48.</li></ul>
