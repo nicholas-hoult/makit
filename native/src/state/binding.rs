@@ -133,6 +133,35 @@ pub fn needs_revival(terminal_exited: Option<bool>) -> bool {
     terminal_exited != Some(false)
 }
 
+/// What to do when a tab that is already known (stopped, or whose terminal exited) is asked to resume (#374): its own 「恢复」 button, Enter on it,
+/// the sidebar's right-click 「恢复」. Unlike [`decide_open`] this starts from a tab, so a session that merely has *this* tab bound is not "already open".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResumeKnownDecision {
+    /// Nothing else runs this session: bring the tab back
+    Proceed,
+    /// Another of this app's tabs already runs it: go there instead of starting a second process
+    Switch { container_id: String, tab_id: String },
+    /// A process outside this app runs it: show PID + directory, start nothing
+    BlockedExternal { pid: u32, cwd: String },
+}
+
+pub fn decide_resume_known(root: &LayoutNode, s: &SessionMeta, tab_id: &str) -> ResumeKnownDecision {
+    // Same "running" bar as `decide_open`: a pid of 0 means it has not been fetched yet, so do not block on it
+    if !(s.running && s.pid != 0) {
+        return ResumeKnownDecision::Proceed;
+    }
+    if !s.pty_id.is_empty() {
+        // The process is this very tab's own (its terminal just has not reported back yet)
+        if s.pty_id == tab_id {
+            return ResumeKnownDecision::Proceed;
+        }
+        if let Some(c) = collect_containers(root).into_iter().find(|c| c.tabs.iter().any(|t| t.id == s.pty_id)) {
+            return ResumeKnownDecision::Switch { container_id: c.id.clone(), tab_id: s.pty_id.clone() };
+        }
+    }
+    ResumeKnownDecision::BlockedExternal { pid: s.pid, cwd: s.cwd.clone() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +326,31 @@ mod tests {
         assert!(needs_revival(None), "cold start / just-stopped: no entry at all -- must still revive");
         assert!(needs_revival(Some(true)), "entry exists but its process exited -- must revive");
         assert!(!needs_revival(Some(false)), "entry exists and is still alive -- leave it alone");
+    }
+
+    /// #374: a stopped tab's 「恢复」 started a second `claude -r` when the session was already running somewhere else -- two processes writing one transcript.
+    #[test]
+    fn resuming_a_tab_whose_session_runs_in_another_tab_switches_there() {
+        let r = root(vec![tab("t_old", TabKind::Resume, Some("s1")), tab("t_live", TabKind::Resume, Some("s1"))]);
+        let d = decide_resume_known(&r, &running("s1", 100, "t_live"), "t_old");
+        assert_eq!(d, ResumeKnownDecision::Switch { container_id: "c1".into(), tab_id: "t_live".into() });
+    }
+
+    #[test]
+    fn resuming_a_tab_whose_session_runs_in_an_outside_terminal_is_blocked() {
+        let r = root(vec![tab("t_old", TabKind::Resume, Some("s1"))]);
+        assert_eq!(decide_resume_known(&r, &running("s1", 4242, ""), "t_old"), ResumeKnownDecision::BlockedExternal { pid: 4242, cwd: "/p".into() });
+        // A pty_id left over from a tab that no longer exists is outside too
+        assert_eq!(decide_resume_known(&r, &running("s1", 4242, "t_gone"), "t_old"), ResumeKnownDecision::BlockedExternal { pid: 4242, cwd: "/p".into() });
+    }
+
+    #[test]
+    fn resuming_a_tab_proceeds_when_nothing_runs_the_session_or_the_process_is_its_own() {
+        let r = root(vec![tab("t_old", TabKind::Resume, Some("s1"))]);
+        let mut idle = running("s1", 100, "t_old");
+        idle.running = false;
+        assert_eq!(decide_resume_known(&r, &idle, "t_old"), ResumeKnownDecision::Proceed, "没在跑");
+        assert_eq!(decide_resume_known(&r, &running("s1", 100, "t_old"), "t_old"), ResumeKnownDecision::Proceed, "在跑的就是这个标签自己的进程");
+        assert_eq!(decide_resume_known(&r, &running("s1", 0, ""), "t_old"), ResumeKnownDecision::Proceed, "pid 还没取到：和 decide_open 一样不拦");
     }
 }

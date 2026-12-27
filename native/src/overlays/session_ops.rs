@@ -266,34 +266,47 @@ pub fn open_session(session_id: &str, window: &mut Window, cx: &mut App) {
         OpenDecision::OpenNew => ts!("session.decision.open_new").to_string(),
     });
     match decision {
-        OpenDecision::Switch { container_id, tab_id } => {
-            state.update(cx, |st, cx| {
-                st.workspace.tab_click(&container_id, &tab_id);
-                // Opening a session on purpose brings its stopped tab back (#287)
-                st.workspace.set_tab_stopped(&tab_id, false);
-                st.workspace_changed(cx);
-            });
-        }
-        OpenDecision::BlockedExternal { pid, cwd } => {
-            // A toast vanished in 3 seconds and could not be copied from: the user needs the PID to `kill` it and the command to find the
-            // terminal that runs it (#1), so this is a dialog with the two things worth copying.
-            let command = resume_command(&s);
-            let rx = window.prompt(
-                PromptLevel::Info,
-                &ts!("session.blocked.title"),
-                Some(&ts!("session.blocked.detail", pid = pid, cwd = cwd, cmd = command)),
-                &[PromptButton::ok(ts!("session.blocked.copy_pid")), PromptButton::new(ts!("session.blocked.copy_cmd")), PromptButton::cancel(ts!("session.blocked.close"))],
-                cx,
-            );
-            let command = resume_command(&s);
-            cx.spawn(async move |cx: &mut AsyncApp| {
-                let Some(text) = blocked_copy_text(rx.await.ok(), pid, command) else { return };
-                let _ = cx.update(|cx| copy_text(text, &ts!("common.copied"), cx));
-            })
-            .detach();
-        }
+        OpenDecision::Switch { container_id, tab_id } => switch_to_open_tab(&container_id, &tab_id, cx),
+        OpenDecision::BlockedExternal { pid, cwd } => show_blocked_external(&s, pid, &cwd, window, cx),
         OpenDecision::OpenNew => open_new_session(s, window, cx),
     }
+}
+
+/// Opening a session on purpose brings its stopped tab back (#287)
+fn switch_to_open_tab(container_id: &str, tab_id: &str, cx: &mut App) {
+    AppState::global(cx).update(cx, |st, cx| {
+        st.workspace.tab_click(container_id, tab_id);
+        st.workspace.set_tab_stopped(tab_id, false);
+        st.workspace_changed(cx);
+    });
+}
+
+/// A process in another terminal runs this session. A toast vanished in 3 seconds and could not be copied from: the user needs the PID to `kill` it and
+/// the command to find the terminal that runs it (#1), so this is a dialog with the two things worth copying.
+fn show_blocked_external(s: &SessionMeta, pid: u32, cwd: &str, window: &mut Window, cx: &mut App) {
+    let command = resume_command(s);
+    let rx = window.prompt(
+        PromptLevel::Info,
+        &ts!("session.blocked.title"),
+        Some(&ts!("session.blocked.detail", pid = pid, cwd = cwd, cmd = command)),
+        &[PromptButton::ok(ts!("session.blocked.copy_pid")), PromptButton::new(ts!("session.blocked.copy_cmd")), PromptButton::cancel(ts!("session.blocked.close"))],
+        cx,
+    );
+    let command = resume_command(s);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let Some(text) = blocked_copy_text(rx.await.ok(), pid, command) else { return };
+        let _ = cx.update(|cx| copy_text(text, &ts!("common.copied"), cx));
+    })
+    .detach();
+}
+
+/// Whether a session can be opened as a **new** tab: no tab of this app has it and no process runs it (#374). A split or a drag that skips this check
+/// starts a second `claude -r` for a session that is already running, and the two processes then write one transcript each from their own context.
+/// An unknown session counts as free (nothing to collide with).
+pub fn session_is_free_to_open(session_id: &str, cx: &App) -> bool {
+    let state = AppState::global(cx).read(cx);
+    let Some(s) = state.session(session_id) else { return true };
+    decide_open(&state.workspace.state.root, s) == OpenDecision::OpenNew
 }
 
 /// Opens a brand-new tab for `s`, going through the capacity cap first (#D-2090 wiring phase). Shared by the sidebar's
@@ -614,6 +627,13 @@ fn do_open_split(s: &SessionMeta, dir: Dir, cx: &mut App) {
 /// #D-2090 left this one unchecked, and the supervisor asked for it to close the gap)
 pub fn open_session_split(session_id: &str, dir: Dir, window: &mut Window, cx: &mut App) {
     let Some(s) = AppState::global(cx).read(cx).session(session_id).cloned() else { return };
+    // #374: a split used to start a second process for a session that was already open; now it goes to the open one (or explains who runs it)
+    if !session_is_free_to_open(session_id, cx) {
+        log::info!(target: "session", "split session {}: already open or running, not splitting", s.short_id);
+        open_session(session_id, window, cx);
+        return;
+    }
+    log::info!(target: "session", "split session {}: opening a new split", s.short_id);
     with_capacity_check(window, cx, move |cx| do_open_split(&s, dir, cx));
 }
 
@@ -637,6 +657,31 @@ fn do_resume_tab(tab_id: &str, cx: &mut App) {
 /// considers *running* sessions, and a tab worth resuming is by definition not one.
 pub fn resume_known_tab(tab_id: &str, window: &mut Window, cx: &mut App) {
     let tab_id = tab_id.to_string();
+    // #374: the tab's own 「恢复」 only looked at the tab's terminal. When the session already runs somewhere else (another tab, or a terminal outside this app),
+    // starting it here made a second process on the same transcript.
+    let state = AppState::global(cx);
+    let known = {
+        let st = state.read(cx);
+        st.workspace.locate_tab(&tab_id).and_then(|(_, t)| t.session_id.clone()).and_then(|sid| st.session(&sid).cloned())
+    };
+    if let Some(s) = known {
+        match crate::state::binding::decide_resume_known(&state.read(cx).workspace.state.root, &s, &tab_id) {
+            crate::state::binding::ResumeKnownDecision::Proceed => {}
+            crate::state::binding::ResumeKnownDecision::Switch { container_id, tab_id: live } => {
+                log::info!(target: "session", "resume tab {tab_id} of session {}: already running in tab {live}, switching", s.short_id);
+                state.update(cx, |st, cx| {
+                    st.workspace.tab_click(&container_id, &live);
+                    st.workspace_changed(cx);
+                });
+                return;
+            }
+            crate::state::binding::ResumeKnownDecision::BlockedExternal { pid, cwd } => {
+                log::info!(target: "session", "resume tab {tab_id} of session {}: running outside this app (pid {pid}), not starting", s.short_id);
+                show_blocked_external(&s, pid, &cwd, window, cx);
+                return;
+            }
+        }
+    }
     with_capacity_check(window, cx, move |cx| do_resume_tab(&tab_id, cx));
 }
 

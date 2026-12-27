@@ -1390,8 +1390,14 @@ impl WorkspaceView {
                     });
                 }
             }))
-            .on_drop(cx.listener(move |this, d: &SessionDrag, _, cx| {
+            .on_drop(cx.listener(move |this, d: &SessionDrag, window, cx| {
                 if let Some((dir, side)) = this.drop_zone_of(&c4) {
+                    // #374: dropping a session that is already open (or running in another terminal) must not start a second process for it; go to the open one
+                    if let Some(sid) = d.spec.session_id.clone().filter(|sid| !crate::overlays::session_ops::session_is_free_to_open(sid, cx)) {
+                        log::info!(target: "session", "drop session {sid}: already open or running, not opening a second tab");
+                        window.defer(cx, move |window, cx| crate::overlays::session_ops::open_session(&sid, window, cx));
+                        return;
+                    }
                     let (target, spec) = (c4.clone(), d.spec.clone());
                     this.update_ws(cx, |w| {
                         w.split_with_session(&target, dir, side, &spec);

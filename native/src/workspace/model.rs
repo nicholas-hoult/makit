@@ -348,6 +348,44 @@ pub fn repair_resume_tabs(ws: &mut WorkspaceState) -> bool {
     changed
 }
 
+/// #374: saved state can bind one session to several tabs (a split / drag used to open a second tab for a session that already had one). Restoring them as
+/// they are starts one `claude -r` per tab, all writing the same transcript. Keep the first tab (spatial order) as it is and mark the others stopped:
+/// no process starts for them, and no tab is removed, so nothing the user wanted to keep is lost. Returns how many tabs were marked.
+pub fn stop_duplicate_session_tabs(ws: &mut WorkspaceState) -> usize {
+    // The tab that keeps running is the first one (spatial order) that is not already stopped: a stopped first tab must not
+    // cost a live second tab its process.
+    let mut keeper: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for c in collect_containers(&ws.root) {
+        for t in &c.tabs {
+            if let Some(sid) = t.session_id.as_deref().filter(|s| !s.is_empty()) {
+                if !t.stopped {
+                    keeper.entry(sid.to_string()).or_insert_with(|| t.id.clone());
+                }
+            }
+        }
+    }
+    fn walk(n: &mut LayoutNode, keeper: &std::collections::HashMap<String, String>, marked: &mut usize) {
+        match n {
+            LayoutNode::Container(c) => {
+                for t in &mut c.tabs {
+                    let Some(sid) = t.session_id.as_deref().filter(|s| !s.is_empty()) else { continue };
+                    if !t.stopped && keeper.get(sid).is_some_and(|k| *k != t.id) {
+                        t.stopped = true;
+                        *marked += 1;
+                    }
+                }
+            }
+            LayoutNode::Split(s) => {
+                walk(&mut s.a, keeper, marked);
+                walk(&mut s.b, keeper, marked);
+            }
+        }
+    }
+    let mut marked = 0;
+    walk(&mut ws.root, &keeper, &mut marked);
+    marked
+}
+
 /// #287: a tab can be stopped when it has a session to resume and is not stopped already
 pub fn can_stop(t: &PaneTab) -> bool {
     t.session_id.is_some() && !t.stopped
@@ -671,6 +709,7 @@ pub fn load_workspace(workspace_json: Option<&str>, old_open_tabs_json: Option<&
         })
         .unwrap_or_else(default_workspace);
     repair_resume_tabs(&mut ws);
+    stop_duplicate_session_tabs(&mut ws);
     normalize(&mut ws);
     ws
 }
@@ -1487,6 +1526,62 @@ mod tests {
     }
     fn cont(id: &str, tabs: Vec<PaneTab>) -> LayoutNode {
         LayoutNode::Container(ContainerNode { id: id.into(), active_tab_id: tabs.first().map(|t| t.id.clone()).unwrap_or_default(), tabs, tab_history: vec![] })
+    }
+
+    /// #374: the saved layout had one session bound to two tabs (a split used to open a second tab for a session that already had one). Restoring both
+    /// started two `claude -r` processes writing one transcript. Why a test: when wrong, after every restart the same conversation runs twice.
+    #[test]
+    fn restoring_a_session_bound_to_two_tabs_keeps_the_first_and_stops_the_rest() {
+        let r = |id: &str, s: &str| rtab(id, Some(s), TabKind::Resume);
+        let two = LayoutNode::Split(SplitNode {
+            dir: Dir::V,
+            ratio: 0.5,
+            a: Box::new(cont("l", vec![r("t_old", "s1"), r("t_other", "s2")])),
+            b: Box::new(cont("r", vec![r("t_dup", "s1")])),
+        });
+        let mut ws = ws_of(two);
+        assert_eq!(stop_duplicate_session_tabs(&mut ws), 1);
+        let stopped: Vec<(String, bool)> = collect_containers(&ws.root).into_iter().flat_map(|c| c.tabs.iter()).map(|t| (t.id.clone(), t.stopped)).collect();
+        assert_eq!(stopped, [("t_old".to_string(), false), ("t_other".to_string(), false), ("t_dup".to_string(), true)], "只有后出现的重复标签被停掉，标签一个都不删");
+    }
+
+    #[test]
+    fn restoring_distinct_or_unbound_tabs_changes_nothing() {
+        let mut ws = ws_of(cont("c", vec![rtab("a", Some("s1"), TabKind::Resume), rtab("b", Some("s2"), TabKind::Resume), rtab("c", None, TabKind::Shell), rtab("d", None, TabKind::Shell)]));
+        let before = ws.clone();
+        assert_eq!(stop_duplicate_session_tabs(&mut ws), 0);
+        assert_eq!(ws, before, "没有会话 id 的 shell 标签不算重复");
+    }
+
+    #[test]
+    fn a_stopped_first_tab_does_not_cost_the_live_second_tab_its_process() {
+        let mut first = rtab("t_first", Some("s1"), TabKind::Resume);
+        first.stopped = true;
+        let mut ws = ws_of(cont("c", vec![first, rtab("t_live", Some("s1"), TabKind::Resume)]));
+        assert_eq!(stop_duplicate_session_tabs(&mut ws), 0);
+        assert!(!collect_containers(&ws.root)[0].tabs[1].stopped);
+    }
+
+    #[test]
+    fn a_duplicate_that_was_already_stopped_is_not_counted_again() {
+        let mut dup = rtab("t_dup", Some("s1"), TabKind::Resume);
+        dup.stopped = true;
+        let mut ws = ws_of(cont("c", vec![rtab("t_old", Some("s1"), TabKind::Resume), dup]));
+        assert_eq!(stop_duplicate_session_tabs(&mut ws), 0);
+    }
+
+    /// The real startup path: `load_workspace` on saved JSON with the same session in two panes.
+    #[test]
+    fn load_workspace_stops_the_second_tab_of_a_duplicated_session() {
+        let mk = |id: &str| format!(r#"{{"id":"{id}","kind":"resume","cwd":"/h","initCommand":"clear && claude -r s1","sessionId":"s1","sessionShortId":"s1","label":"x"}}"#);
+        let json = format!(
+            r#"{{"root":{{"kind":"split","dir":"v","ratio":0.5,"a":{{"kind":"container","id":"l","tabs":[{}],"activeTabId":"t1","tabHistory":[]}},"b":{{"kind":"container","id":"r","tabs":[{}],"activeTabId":"t2","tabHistory":[]}}}},"activeContainerId":"l"}}"#,
+            mk("t1"),
+            mk("t2")
+        );
+        let ws = load_workspace(Some(&json), None);
+        let stopped: Vec<(String, bool)> = collect_containers(&ws.root).into_iter().flat_map(|c| c.tabs.iter()).map(|t| (t.id.clone(), t.stopped)).collect();
+        assert_eq!(stopped, [("t1".to_string(), false), ("t2".to_string(), true)]);
     }
 
     #[test]
