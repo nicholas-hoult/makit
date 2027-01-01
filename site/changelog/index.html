@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.51">v0.2.51 — 2026-12-27</a>
     <a href="#v0.2.50">v0.2.50 — 2026-12-26</a>
     <a href="#v0.2.49">v0.2.49 — 2026-12-25</a>
     <a href="#v0.2.48">v0.2.48 — 2026-12-25</a>
@@ -85,7 +86,15 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.50"><h2>v0.2.50 — 2026-12-26</h2>
+    <section id="v0.2.51"><h2>v0.2.51 — 2026-12-27</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.51">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.51</a></p>
+<h3>Fixed</h3>
+<ul class="list"><li>Opening a session in a split (⌘K &quot;split right / down&quot;, the sidebar&#x27;s right-click menu) or dragging it onto a pane&#x27;s edge no longer starts a second copy of a session that is already open or already running in another terminal: it now goes to the open tab, or shows who runs it. Two copies of one session each kept their own context and wrote into the same transcript (#374).</li><li>The 「Resume」 button, Enter on a stopped tab and the sidebar&#x27;s resume on an already-known tab now do the same check before starting a process (#374).</li><li>When saved layouts already bind one session to several tabs, only the first one starts on launch; the others are restored as stopped tabs (nothing is closed or lost, and 「Resume」 now checks first) (#374).</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>修复</h3>
+<ul class="list"><li>把会话「分屏打开」（⌘K 的「向右 / 向下分屏」、侧栏右键菜单），或把它拖到窗格边缘时，不再为一个已经打开、或已在别的终端里运行的会话再起一个副本：现在会切到已打开的标签，或告诉你是谁在运行它。同一个会话的两个副本各带各的上下文，却写进同一份对话记录（#374）。</li><li>标签自己的「恢复」按钮、已停止标签上按 Enter、侧栏对已有标签的「恢复」，起进程前也做同样的检查（#374）。</li><li>保存的布局里如果同一个会话绑了多个标签，启动时只有第一个会起进程，其余恢复为「已停止」标签（不关闭、不丢任何标签，且「恢复」现在会先检查）（#374）。</li></ul>
+</section>
+<section id="v0.2.50"><h2>v0.2.50 — 2026-12-26</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.50">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.50</a></p>
 <h3>Added</h3>
 <ul class="list"><li><code>makit mcp</code>: a stdio MCP server so outside programs (any MCP client) can list makit&#x27;s sessions with their state, read a session&#x27;s latest reports, rename an idle Claude Code session, send a session a message, and stop, resume, archive, unarchive, delete and restore sessions (#372). It is a thin client of the Local session link, so no port is opened and the two switches in Settings still decide what works: every write tool is refused while the &quot;reply / approve / stop&quot; switch is off, and each is marked destructive so the client asks first. A deleted session is moved to <code>~/.makit/trash</code> and can be restored for 30 days; a running session cannot be deleted. Command to register in the client: <code>/Applications/makit.app/Contents/MacOS/makit mcp</code>.</li><li>The local session link gained <code>unarchive</code>, <code>delete</code> and <code>undelete</code>, and <code>sessions</code> can ask for the archived ones. Archiving or deleting through the link now updates makit&#x27;s own session list straight away.</li></ul>
