@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.55] - 2027-01-02
+
+### Changed
+- A terminal that has not printed anything yet no longer sits blank: after 0.4 seconds of silence a quiet 「Starting…」 (or 「Resuming the session…」) line shows in the middle, gone with the first output. Opening a session takes a few seconds while the shell and the tool start up; a shell that answers quickly never shows it.
+
 ## [0.2.54] - 2027-01-02
 
 ### Fixed
