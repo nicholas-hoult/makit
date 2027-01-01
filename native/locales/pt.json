@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "O processo termina agora; a aba permanece e a conversa pode ser retomada depois.",
   "workspace.stopped.title": "Sessão parada",
   "workspace.stopped.resume": "Retomar (Enter)",
+  "workspace.stopped_chip": "Paradas %{n}",
+  "workspace.tooltip.stopped_chip": "As sessões paradas não ocupam lugar na barra; clique para listá-las e mudar para uma",
   "workspace.menu.move_right": "Mover para uma divisão lado a lado",
   "workspace.menu.move_down": "Mover para uma divisão em cima e embaixo",
   "common.copied": "Copiado",

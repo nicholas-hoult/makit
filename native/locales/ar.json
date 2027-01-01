@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "تنتهي العملية الآن؛ ويبقى التبويب ويمكن استئناف المحادثة لاحقًا.",
   "workspace.stopped.title": "تم إيقاف الجلسة",
   "workspace.stopped.resume": "استئناف (Enter)",
+  "workspace.stopped_chip": "متوقفة %{n}",
+  "workspace.tooltip.stopped_chip": "الجلسات المتوقفة لا تشغل مكانًا في الشريط؛ انقر لعرضها والانتقال إلى إحداها",
   "workspace.menu.move_right": "نقل إلى تقسيم يسار / يمين",
   "workspace.menu.move_down": "نقل إلى تقسيم أعلى / أسفل",
   "common.copied": "تم النسخ",

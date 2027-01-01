@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "El proceso termina ahora; la pestaña se mantiene y la conversación se podrá reanudar más tarde.",
   "workspace.stopped.title": "Sesión detenida",
   "workspace.stopped.resume": "Reanudar (Enter)",
+  "workspace.stopped_chip": "Detenidas %{n}",
+  "workspace.tooltip.stopped_chip": "Las sesiones detenidas no ocupan sitio en la barra; haz clic para verlas y cambiar a una",
   "workspace.menu.move_right": "Mover a una división izquierda / derecha",
   "workspace.menu.move_down": "Mover a una división superior / inferior",
   "common.copied": "Copiado",

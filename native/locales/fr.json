@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "Le processus se termine maintenant ; l’onglet reste et la conversation pourra être reprise plus tard.",
   "workspace.stopped.title": "Session arrêtée",
   "workspace.stopped.resume": "Reprendre (Entrée)",
+  "workspace.stopped_chip": "Arrêtées %{n}",
+  "workspace.tooltip.stopped_chip": "Les sessions arrêtées ne prennent pas de place dans la barre ; cliquez pour les lister et passer à l’une d’elles",
   "workspace.menu.move_right": "Déplacer vers une division gauche / droite",
   "workspace.menu.move_down": "Déplacer vers une division haut / bas",
   "common.copied": "Copié",

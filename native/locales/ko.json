@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "프로세스가 즉시 종료됩니다. 탭은 그대로 남으며 나중에 대화를 재개할 수 있습니다.",
   "workspace.stopped.title": "세션이 중지되었습니다",
   "workspace.stopped.resume": "재개(Enter)",
+  "workspace.stopped_chip": "중지됨 %{n}",
+  "workspace.tooltip.stopped_chip": "중지된 세션은 탭 막대에 자리를 차지하지 않습니다. 클릭하면 목록이 열리고 하나를 골라 전환할 수 있습니다",
   "workspace.menu.move_right": "좌우 분할로 이동",
   "workspace.menu.move_down": "상하 분할로 이동",
   "common.copied": "복사됨",

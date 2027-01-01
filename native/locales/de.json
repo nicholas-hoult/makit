@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "Der Prozess wird sofort beendet; der Tab bleibt erhalten, und die Unterhaltung kann später fortgesetzt werden.",
   "workspace.stopped.title": "Sitzung gestoppt",
   "workspace.stopped.resume": "Fortsetzen (Enter)",
+  "workspace.stopped_chip": "Gestoppt %{n}",
+  "workspace.tooltip.stopped_chip": "Gestoppte Sitzungen belegen keinen Platz in der Leiste; klicken, um sie aufzulisten und zu einer zu wechseln",
   "workspace.menu.move_right": "In einen Bereich links / rechts verschieben",
   "workspace.menu.move_down": "In einen Bereich oben / unten verschieben",
   "common.copied": "Kopiert",
