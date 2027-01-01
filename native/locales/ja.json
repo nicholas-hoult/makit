@@ -467,6 +467,8 @@
   "settings.update.check": "アップデートを確認",
   "settings.update.hint": "makit は起動のたびに新しいバージョンを確認し、その後は 1 時間ごとに確認します。リクエストするのはバージョン情報のみで、セッションに関する情報は送信されません。",
   "terminal.exited": "[プロセスが終了しました]",
+  "terminal.starting": "起動中…",
+  "terminal.resuming": "セッションを再開中…",
   "terminal.jump_latest": "↓ 最新へ",
   "terminal.spawn_failed": "ターミナルを起動できません: %{e}",
   "terminal.exited_code": "[プロセスが終了しました（終了コード %{code}）]",

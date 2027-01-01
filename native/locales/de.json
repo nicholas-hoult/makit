@@ -467,6 +467,8 @@
   "settings.update.check": "Nach Updates suchen",
   "settings.update.hint": "makit sucht nach jedem Start und danach stündlich nach einer neuen Version. Angefragt werden nur Versionsinformationen; nichts über Ihre Sitzungen wird gesendet.",
   "terminal.exited": "[Prozess beendet]",
+  "terminal.starting": "Wird gestartet…",
+  "terminal.resuming": "Sitzung wird fortgesetzt…",
   "terminal.jump_latest": "↓ Zum Neuesten",
   "terminal.spawn_failed": "Terminal konnte nicht gestartet werden: %{e}",
   "terminal.exited_code": "[Prozess mit Code %{code} beendet]",

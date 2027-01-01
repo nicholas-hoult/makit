@@ -467,6 +467,8 @@
   "settings.update.check": "Rechercher des mises à jour",
   "settings.update.hint": "makit recherche une nouvelle version après chaque lancement, puis toutes les heures. Seules les informations de version sont demandées ; rien sur vos sessions n’est envoyé.",
   "terminal.exited": "[processus terminé]",
+  "terminal.starting": "Démarrage…",
+  "terminal.resuming": "Reprise de la session…",
   "terminal.jump_latest": "↓ Aller au plus récent",
   "terminal.spawn_failed": "Impossible de démarrer le terminal : %{e}",
   "terminal.exited_code": "[processus terminé avec le code %{code}]",

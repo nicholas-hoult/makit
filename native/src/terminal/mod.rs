@@ -59,6 +59,7 @@ pub mod screen;
 pub mod scrollbar;
 pub mod segment;
 pub mod size;
+pub mod starting;
 pub mod wheel;
 pub mod zoom;
 
@@ -341,6 +342,13 @@ impl TerminalView {
         cx.on_app_quit(|this, _| {
             this.kill_blocking();
             async {}
+        })
+        .detach();
+
+        // Redraw once when the 「starting…」 hint becomes due; if output came first, that redraw changes nothing
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(starting::DELAY).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
 
@@ -1223,5 +1231,21 @@ impl Render for TerminalView {
                     .child(TerminalElement { view: cx.entity() })
                     .when(show_jump, |d| d.child(jump)),
             )
+            .when(starting::visible(self.created_at.elapsed(), self.first_output_at.is_some(), self.spawn_blocked, self.exited), |d| {
+                let label = if self.spec.kind == "resume" { crate::tr!("terminal.resuming") } else { crate::tr!("terminal.starting") };
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.0))
+                        .text_color(theme.fg_muted)
+                        .child(label),
+                )
+            })
     }
 }
