@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.52] - 2027-01-01
+
+### Changed
+- Stopped tabs no longer take a place on a pane's tab strip. Unless it is the active tab or pinned, a stopped tab is listed under a 「Stopped N」 chip at the end of the strip; picking one switches to it and puts it back on the strip (#366).
+
+### Fixed
+- Tabs and sidebar rows of running sessions nobody had named showed a name Claude Code made up by itself (folder name plus two characters, such as `myproject-6c`) instead of the session's title or first message. Only a name you gave the session takes priority now (#377).
+
+### Added
+- perf.log records main-thread stalls (`frame-stall`): whenever the interface is held for 50 ms or more, it notes which views or updates took the time. This is the groundwork for finding and fixing stutter (#376).
+
 ## [0.2.51] - 2026-12-28
 
 ### Fixed
