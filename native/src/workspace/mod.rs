@@ -31,6 +31,7 @@ pub mod labels;
 pub mod model;
 pub mod selftest;
 pub mod splitter;
+pub mod tab_strip;
 pub mod titlebar;
 pub mod welcome;
 
@@ -53,7 +54,7 @@ use crate::state::AppState;
 use crate::terminal::{SearchResults, SpawnSpec, TerminalEvent, TerminalSpawnEvent, TerminalView, UserInput};
 use crate::theme::{ActiveTheme, Theme};
 use dnd::{SessionDrag, TabDrag};
-use drop::{accepts_pane_drop, insert_marker, is_tab_drag, overlay_fraction, tab_insert_index, DragKind};
+use drop::{accepts_pane_drop, is_tab_drag, overlay_fraction, tab_insert_index, DragKind};
 use labels::{kind_icon, pane_dir_label, tab_status, tab_title};
 use model::{
     collect_containers, find_container, find_nearest_container, layout_tree, resume_cmd, split_id, tabs_to_close, CloseScope,
@@ -978,18 +979,22 @@ impl WorkspaceView {
     }
 
     fn render_tab_bar(&mut self, c: &ContainerNode, is_active: bool, is_max: bool, focused: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let active_idx = c.tabs.iter().position(|t| t.id == c.active_tab_id);
+        // Stopped tabs nobody is looking at are tucked behind a chip at the end of the strip (#366 §9.2 rule 4); drops and the
+        // scroll position are worked out among the tabs actually drawn
+        let (shown, tucked) = tab_strip::strip_tabs(&c.tabs, &c.active_tab_id);
+        let shown = std::rc::Rc::new(shown);
+        let active_pos = shown.iter().position(|&i| c.tabs[i].id == c.active_tab_id);
         // The title is part of the key: it often changes right after a tab opens (the session name arrives), which
         // widens the tab and would leave it half under the actions zone until the user scrolled by hand.
-        let scroll_key = match active_idx {
-            Some(i) => format!("{}\u{1}{}", c.active_tab_id, self.title_of(&c.tabs[i], cx)),
+        let scroll_key = match active_pos {
+            Some(p) => format!("{}\u{1}{}", c.active_tab_id, self.title_of(&c.tabs[shown[p]], cx)),
             None => c.active_tab_id.clone(),
         };
         let (handle, last) = self.tab_scroll.entry(c.id.clone()).or_insert_with(|| (ScrollHandle::new(), String::new()));
         // Scroll the active tab back into view when it overflows (only when active or its title changes, so we don't fight the user's manual horizontal scroll)
         if *last != scroll_key {
-            if let Some(i) = active_idx {
-                handle.scroll_to_item(i);
+            if let Some(p) = active_pos {
+                handle.scroll_to_item(p);
             }
             *last = scroll_key;
         }
@@ -1008,11 +1013,11 @@ impl WorkspaceView {
                 0.0
             }
         };
-        let tabs: Vec<AnyElement> = c
-            .tabs
+        let mut tabs: Vec<AnyElement> = shown
             .iter()
             .enumerate()
-            .map(|(idx, t)| {
+            .map(|(pos, &idx)| {
+                let t = &c.tabs[idx];
                 let active = t.id == c.active_tab_id;
                 let title = self.title_of(t, cx);
                 let status = {
@@ -1024,7 +1029,8 @@ impl WorkspaceView {
                     let live = self.terminals.get(&t.id).map(|x| x.view.read(cx).cwd()).filter(|d| !d.is_empty());
                     pane_dir_label(&live.unwrap_or_else(|| t.cwd.clone()), &std::env::var("HOME").unwrap_or_default())
                 });
-                let (before, after) = insert_marker(drop_idx, idx, len);
+                let (before, after) = tab_strip::drop_marker(drop_idx, &shown, pos, len);
+                let shown_here = shown.clone();
                 let dragging = self.dragging_tab.as_deref() == Some(t.id.as_str());
                 let accent_top = active && is_active && focused;
                 let (cid, tid) = (c.id.clone(), t.id.clone());
@@ -1168,7 +1174,8 @@ impl WorkspaceView {
                             if !is_tab_drag(DragKind::Tab) || !ev.bounds.contains(&ev.event.position) {
                                 return;
                             }
-                            let i = tab_insert_index(idx, f32::from(ev.event.position.x), f32::from(ev.bounds.origin.x), f32::from(ev.bounds.size.width));
+                            let right_half = tab_insert_index(idx, f32::from(ev.event.position.x), f32::from(ev.bounds.origin.x), f32::from(ev.bounds.size.width)) > idx;
+                            let i = tab_strip::drop_index(&shown_here, pos, right_half, len);
                             let next = Some((cid.clone(), i));
                             if this.tab_drop != next {
                                 this.tab_drop = next;
@@ -1179,6 +1186,59 @@ impl WorkspaceView {
                     .into_any_element()
             })
             .collect();
+        // The tucked stopped tabs: one quiet chip at the end of the strip; its menu lists them and switching to one brings it back
+        if !tucked.is_empty() {
+            let items: Vec<(String, SharedString)> = tucked.iter().map(|&i| (c.tabs[i].id.clone(), SharedString::from(self.title_of(&c.tabs[i], cx)))).collect();
+            let n = items.len();
+            let (cid, weak) = (c.id.clone(), self.self_weak.clone());
+            tabs.push(
+                div()
+                    .id(SharedString::from(format!("tab-tucked-{}", c.id)))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h_full()
+                    .px(px(TAB_INSET / 2.0))
+                    .py(px(TAB_INSET))
+                    .cursor_pointer()
+                    .tooltip(crate::tooltip::tip(tr!("workspace.tooltip.stopped_chip")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .px(px(8.0))
+                            .h_full()
+                            .rounded(px(8.0))
+                            .text_size(px(11.0))
+                            .whitespace_nowrap()
+                            .text_color(theme.fg_muted)
+                            .hover(|s| s.bg(theme.fg.opacity(0.07)).text_color(theme.fg))
+                            .child(tr!("workspace.stopped_chip", n = n)),
+                    )
+                    // A press here must not arm the strip's window drag (#371), and opens the list instead
+                    .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        let (items, cid, weak) = (items.clone(), cid.clone(), weak.clone());
+                        crate::overlays::show_context_menu(ev.position, window, cx, move |_| {
+                            items
+                                .iter()
+                                .map(|(tid, title)| {
+                                    let (cid, tid, w) = (cid.clone(), tid.clone(), weak.clone());
+                                    crate::overlays::MenuItem::action(title.clone(), move |_, cx| {
+                                        let _ = w.update(cx, |v, cx| {
+                                            v.update_ws(cx, |ws| {
+                                                ws.tab_click(&cid, &tid);
+                                                vec![]
+                                            })
+                                        });
+                                    })
+                                })
+                                .collect()
+                        });
+                    })
+                    .into_any_element(),
+            );
+        }
 
         let btn = |id: String, icon: &'static str, on: bool, tip: SharedString| {
             let gid = SharedString::from(id.clone());

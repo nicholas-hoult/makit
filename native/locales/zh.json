@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "进程会立即结束；标签保留，之后可以恢复这个会话。",
   "workspace.stopped.title": "会话已停止",
   "workspace.stopped.resume": "恢复（回车）",
+  "workspace.stopped_chip": "已停止 %{n}",
+  "workspace.tooltip.stopped_chip": "已停止的会话不占标签位，点这里列出来，选一个切过去",
   "workspace.menu.move_right": "移到左右分屏",
   "workspace.menu.move_down": "移到上下分屏",
   "common.copied": "已复制",

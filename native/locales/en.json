@@ -235,6 +235,8 @@
   "workspace.stop.confirm_detail": "The process ends now; the tab stays and the conversation can be resumed later.",
   "workspace.stopped.title": "Session stopped",
   "workspace.stopped.resume": "Resume (Enter)",
+  "workspace.stopped_chip": "Stopped %{n}",
+  "workspace.tooltip.stopped_chip": "Stopped sessions don't take a place on the strip; click to list them and switch to one",
   "workspace.menu.move_right": "Move to a left / right split",
   "workspace.menu.move_down": "Move to a top / bottom split",
   "common.copied": "Copied",
