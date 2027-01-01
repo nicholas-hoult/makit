@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.54] - 2027-01-02
+
+### Fixed
+- The terminal's 「↓ Jump to latest」 button and the message shown when a terminal fails to start appeared in Chinese whatever the interface language. Both are translated now, and the check that keeps untranslated text out of the app scans all of its code instead of stopping at the first test helper in a file.
+
 ## [0.2.53] - 2027-01-02
 
 ### Changed
