@@ -11,7 +11,7 @@
 //! A wrong table here shows up as tabs and sidebar disagreeing about the same session, or as two states
 //! drawing the same shape.
 //!
-//! Colour (#278, read off cmux's `SidebarCompactStatusGlyph`): only the state that asks you to do something
+//! Colour (#278, read off the benchmark product's compact sidebar status glyph): only the state that asks you to do something
 //! (waiting) gets a hue; everything settled — busy, idle, stopped — is grayscale, told apart by shape and
 //! `emphasis`. The tool logo gets a state-coloured ring when its session is open; unopened ones are dimmed instead.
 

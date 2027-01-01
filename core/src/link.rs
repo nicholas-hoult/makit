@@ -172,7 +172,7 @@ pub enum Cursor {
 }
 
 /// Which of the three capacity thresholds (#316) refused an `open` / `resume` -- a structured tag alongside the
-/// human-readable message, so an automated caller (#D-2099: 总管's own scripts) can tell "too many sessions" apart
+/// human-readable message, so an automated caller (#D-2099: a supervising session's scripts) can tell "too many sessions" apart
 /// from "low memory" from "high load" without parsing English text that is free to reword later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapacityLimitKind {
@@ -432,7 +432,7 @@ pub trait Backend: Send + Sync {
         Err("update not supported".into())
     }
     /// Starts installing the currently-available release and restarting (#D-2122). `after_restart`, when given,
-    /// is what the restarted instance should type into that session once it goes idle again -- 总管's own `/loop`
+    /// is what the restarted instance should type into that session once it goes idle again -- a supervising session's own `/loop`
     /// uses this to reconnect to itself without hardcoding any session. Errors when there is no update available,
     /// or this machine cannot apply it in place (homebrew-managed install, dev instance).
     fn update_install(&self, _after_restart: Option<AfterRestart>) -> Result<(), String> {
@@ -2794,7 +2794,7 @@ mod tests {
         assert_eq!(state_of("s3"), "none");
     }
 
-    /// #D-2099 (总管's own automation asked for this): `open` / `resume` refused by the capacity cap carry a
+    /// #D-2099 (a supervising session's automation asked for this): `open` / `resume` refused by the capacity cap carry a
     /// structured `capacity_limit` field, not just the human-readable message, so a caller can switch on which
     /// threshold tripped. Every other refusal (missing directory, unknown tool, session not found, ...) must not
     /// carry the field at all -- it is specific to the capacity cap, not a general-purpose error code.
@@ -2818,7 +2818,7 @@ mod tests {
         assert!(ask(&b, r#"{"op":"resume","session_id":"nope"}"#).get("capacity_limit").is_none());
     }
 
-    /// #D-2138/#D-2140: the tab-reuse-vs-open-new policy belongs to the caller (总管's loop), not makit.
+    /// #D-2138/#D-2140: the tab-reuse-vs-open-new policy belongs to the caller (a supervising session's loop), not makit.
     /// `allow_new_tab` must reach the backend exactly as given (default `true` when omitted, so an old caller
     /// that has never heard of this keeps today's behaviour), and the reply must say which branch was actually
     /// taken, or a structured `reason` when refused for lack of a tab to reuse.
@@ -2836,7 +2836,7 @@ mod tests {
         assert_eq!(r["action"], "opened_new_tab");
         assert_eq!(b.resumed.lock().unwrap().last(), Some(&("s3".to_string(), true, None)));
 
-        // 总管 defaults to allow_new_tab:false: a session with nothing to reuse comes back as a structured
+        // A supervising caller defaults to allow_new_tab:false: a session with nothing to reuse comes back as a structured
         // refusal, and makit must not have opened anything (nothing new in `resumed`'s outcome either -- the
         // fake's `resume_result` here simulates the backend itself refusing, same as the real one would)
         *b.resume_result.lock().unwrap() = Err(OpenError::no_tab("no tab for this session and allow_new_tab is false"));
@@ -3168,13 +3168,13 @@ mod tests {
     fn last_running_reports_the_on_disk_snapshot_as_is() {
         let b = Fake {
             last_running_snapshot: vec![
-                crate::last_running::LastRunning { session_id: "s1".into(), name: "总管".into(), cwd: "/Users/me/p".into(), last_active: 100 },
+                crate::last_running::LastRunning { session_id: "s1".into(), name: "报税助手".into(), cwd: "/Users/me/p".into(), last_active: 100 },
             ],
             ..fake()
         };
         let r = ask(&b, r#"{"op":"last_running"}"#);
         assert_eq!(r["ok"], true);
-        assert_eq!(r["sessions"], json!([{"session_id": "s1", "name": "总管", "cwd": "/Users/me/p", "last_active": 100}]));
+        assert_eq!(r["sessions"], json!([{"session_id": "s1", "name": "报税助手", "cwd": "/Users/me/p", "last_active": 100}]));
     }
 
     #[test]

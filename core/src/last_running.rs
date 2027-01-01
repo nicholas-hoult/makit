@@ -1,7 +1,7 @@
 //! Snapshot of the sessions that were running right before makit's last quit (#D-2122). Written once as part of
 //! the normal quit sequence -- a plain quit, a restart, or the restart an `update install` triggers all go
 //! through the same path, so one write covers all three. Read back by the `last_running` local-session link op:
-//! 总管 uses it to decide which sessions to resume after a restart and in what order; makit itself never acts on
+//! a supervising session uses it to decide which sessions to resume after a restart and in what order; makit itself never acts on
 //! it, which is why this is just a file, not a queue or a trigger.
 
 use serde::{Deserialize, Serialize};
@@ -43,8 +43,8 @@ mod tests {
     #[test]
     fn round_trips_through_json() {
         let entries = vec![
-            LastRunning { session_id: "s1".into(), name: "总管".into(), cwd: "/Users/me/p".into(), last_active: 1700000000 },
-            LastRunning { session_id: "s2".into(), name: "刀冢".into(), cwd: "/Users/me/q".into(), last_active: 1700000500 },
+            LastRunning { session_id: "s1".into(), name: "报税助手".into(), cwd: "/Users/me/p".into(), last_active: 1700000000 },
+            LastRunning { session_id: "s2".into(), name: "周报".into(), cwd: "/Users/me/q".into(), last_active: 1700000500 },
         ];
         let json = serde_json::to_string(&entries).unwrap();
         let back: Vec<LastRunning> = serde_json::from_str(&json).unwrap();

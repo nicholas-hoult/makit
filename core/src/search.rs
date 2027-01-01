@@ -162,7 +162,7 @@ mod tests {
     /// slicing mid-character or silently corrupt the text. This is the primary thing this module exists to get right.
     #[test]
     fn chinese_text_matches_and_slices_on_character_boundaries_not_bytes() {
-        let text = "总管说这次的任务是修复会话恢复假成功的问题，顺便把内存误判也一起解决了，改动都已经合并到主分支";
+        let text = "产品说这次的任务是修复会话恢复假成功的问题，顺便把内存误判也一起解决了，改动都已经合并到主分支";
         let s = snippet_around(text, &lower_chars("假成功")).unwrap();
         assert!(s.contains("假成功"), "{s}");
         // every char in the snippet must be a real character we can round-trip, not a half-decoded byte
@@ -173,8 +173,8 @@ mod tests {
     /// 搜到英文词，也要搜中文词时不受旁边英文的影响；片段必须是合法 UTF-8、不切坏任何一边
     #[test]
     fn mixed_chinese_and_english_matches_either_script_without_corrupting_the_other() {
-        let text = "总管说这次的任务是修复 Resume 这个 Bug，顺便看一下 #212 的 ⌘K search 要不要一起改，改完 cargo test 要全绿";
-        for (needle, must_contain) in [("bug", "Bug"), ("RESUME", "Resume"), ("总管", "总管"), ("cargo test", "cargo test"), ("#212", "#212")] {
+        let text = "产品说这次的任务是修复 Resume 这个 Bug，顺便看一下 #212 的 ⌘K search 要不要一起改，改完 cargo test 要全绿";
+        for (needle, must_contain) in [("bug", "Bug"), ("RESUME", "Resume"), ("产品", "产品"), ("cargo test", "cargo test"), ("#212", "#212")] {
             let s = snippet_around(text, &lower_chars(needle)).expect(needle);
             assert!(s.contains(must_contain), "query {needle:?} -> {s:?} should still contain {must_contain:?}");
             assert!(std::str::from_utf8(s.as_bytes()).is_ok(), "query {needle:?} produced invalid utf8: {s:?}");
@@ -237,10 +237,10 @@ mod tests {
     #[test]
     fn indexed_lowering_happens_once_and_every_later_query_still_sees_it() {
         // 片段里会有中文；确认预先小写的那份对后面每一次查询都仍然有效，而且不会因为反复查询而出问题
-        let m = Indexed::new("u1".into(), "总管说 Resume 这个 Bug 最急，先修".into());
+        let m = Indexed::new("u1".into(), "产品说 Resume 这个 Bug 最急，先修".into());
         assert_eq!(search_indexed(std::slice::from_ref(&m), "resume").len(), 1);
         assert_eq!(search_indexed(std::slice::from_ref(&m), "BUG").len(), 1);
-        assert_eq!(search_indexed(std::slice::from_ref(&m), "总管").len(), 1);
+        assert_eq!(search_indexed(std::slice::from_ref(&m), "产品").len(), 1);
         assert_eq!(search_indexed(std::slice::from_ref(&m), "没有的词").len(), 0);
     }
 
