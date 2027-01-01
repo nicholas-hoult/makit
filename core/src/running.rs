@@ -873,3 +873,61 @@ mod pty_id_cache_tests {
         assert_eq!(got["s9"].pty_id, "q");
     }
 }
+
+#[cfg(test)]
+mod derived_name_tests {
+    //! Why test this: Claude Code names every session nobody named "<folder>-<2 hex>" by itself (`"nameSource": "derived"`) and
+    //! writes it into the same `name` field a real rename uses. Taken as a rename, it outranks the session's real title, so tabs and
+    //! sidebar rows read "myproject-6c" / "notes-9c" instead of the title the user gave or the first message. Only a name the
+    //! user chose may win; files from older Claude Code versions have no `nameSource` and only ever held user renames.
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("makit-derived-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("1.json"), r#"{"pid":11,"sessionId":"aaaaaaaa-1111-1111-1111-111111111111","name":"myproject-6c","nameSource":"derived"}"#).unwrap();
+        fs::write(d.join("2.json"), r#"{"pid":12,"sessionId":"bbbbbbbb-2222-2222-2222-222222222222","name":"报税助手","nameSource":"user"}"#).unwrap();
+        fs::write(d.join("3.json"), r#"{"pid":13,"sessionId":"cccccccc-3333-3333-3333-333333333333","name":"old-rename"}"#).unwrap();
+        d
+    }
+
+    fn by_id<'a>(pairs: &'a [(String, String)], prefix: &str) -> &'a str {
+        pairs.iter().find(|(id, _)| id.starts_with(prefix)).map(|(_, n)| n.as_str()).expect(prefix)
+    }
+
+    #[test]
+    fn running_list_drops_a_derived_name_and_keeps_user_names() {
+        let d = dir("list");
+        let out = super::list_running_sessions_in(&d, &|_| true);
+        let pairs: Vec<(String, String)> = out.into_iter().map(|r| (r.session_id, r.name)).collect();
+        assert_eq!(by_id(&pairs, "aaaaaaaa"), "", "a name Claude Code made up must not count as a rename");
+        assert_eq!(by_id(&pairs, "bbbbbbbb"), "报税助手", "a name the user set stays");
+        assert_eq!(by_id(&pairs, "cccccccc"), "old-rename", "no nameSource (older Claude Code) = a user rename, as before");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn full_scan_drops_a_derived_name_too() {
+        let d = dir("scan");
+        let cache = super::PtyIdCache::default();
+        let map = super::load_running_info_with(&d, &|_| true, &cache, &|_| None);
+        assert_eq!(map["aaaaaaaa-1111-1111-1111-111111111111"].name, "");
+        assert_eq!(map["bbbbbbbb-2222-2222-2222-222222222222"].name, "报税助手");
+        assert_eq!(map["cccccccc-3333-3333-3333-333333333333"].name, "old-rename");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn binding_a_tab_does_not_carry_a_derived_name_as_its_label() {
+        let d = dir("bind");
+        let pty_of = |pid: u32| -> Option<String> { Some(format!("t_{pid}")) };
+        let want = vec!["t_11".to_string(), "t_12".to_string()];
+        let out = super::resolve_bindings_in(&d, &want, &pty_of);
+        let pairs: Vec<(String, String)> = out.into_iter().map(|b| (b.session_id, b.name)).collect();
+        assert_eq!(by_id(&pairs, "aaaaaaaa"), "");
+        assert_eq!(by_id(&pairs, "bbbbbbbb"), "报税助手");
+        let _ = fs::remove_dir_all(&d);
+    }
+}
