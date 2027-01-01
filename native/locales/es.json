@@ -467,6 +467,8 @@
   "settings.update.check": "Buscar actualizaciones",
   "settings.update.hint": "makit busca una versión nueva tras cada inicio y después cada hora. Solo se solicita la información de la versión; no se envía nada de tus sesiones.",
   "terminal.exited": "[el proceso terminó]",
+  "terminal.jump_latest": "↓ Ir a lo último",
+  "terminal.spawn_failed": "No se pudo iniciar el terminal: %{e}",
   "terminal.exited_code": "[el proceso terminó con código %{code}]",
   "terminal.press_enter_to_resume": "Pulsa Enter para ejecutarlo de nuevo",
   "terminal.exited_signal": "[proceso finalizado por la señal %{signal}]",

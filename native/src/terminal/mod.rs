@@ -34,7 +34,7 @@ use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt;
 use gpui::{
     actions, div, prelude::*, px, App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, MouseButton,
-    Pixels, SharedString, Window,
+    Pixels, Window,
 };
 
 pub mod active_region;
@@ -430,11 +430,11 @@ impl TerminalView {
             Err(e) => {
                 self.spawn_blocked = true;
                 if let Some(dir) = e.strip_prefix("cwd-missing:") {
-                    log::warn!(target: "pty", "启动目录不存在：{dir}");
+                    log::warn!(target: "pty", "start directory does not exist: {dir}");
                     cx.emit(TerminalSpawnEvent::CwdMissing(dir.to_string()));
                 } else {
-                    log::error!(target: "pty", "PTY 启动失败（规划阶段）：{e}");
-                    self.write_local(&format!("\x1b[31mPTY 启动失败: {e}\x1b[0m\r\n"));
+                    log::error!(target: "pty", "PTY failed to start (planning): {e}");
+                    self.write_local(&format!("\x1b[31m{}\x1b[0m\r\n", crate::ts!("terminal.spawn_failed", e = e)));
                 }
                 return;
             }
@@ -491,8 +491,8 @@ impl TerminalView {
             }
             Err(e) => {
                 self.spawn_blocked = true;
-                log::error!(target: "pty", "PTY 启动失败：{e}");
-                self.write_local(&format!("\x1b[31mPTY 启动失败: {e}\x1b[0m\r\n"));
+                log::error!(target: "pty", "PTY failed to start: {e}");
+                self.write_local(&format!("\x1b[31m{}\x1b[0m\r\n", crate::ts!("terminal.spawn_failed", e = e)));
             }
         }
     }
@@ -1029,7 +1029,7 @@ impl TerminalView {
                     _ => {
                         let stop = last.map(|t| t.saturating_duration_since(sent).as_millis()).unwrap_or(0);
                         eprintln!(
-                            "[term-flood] yes 刷 5 秒：应用 RSS {rss0:.1}MB → {rss1:.1}MB（涨 {:.1}MB），这段画了 {frames} 帧；Ctrl-C 后 {stop}ms 输出停下",
+                            "[term-flood] yes for 5 s: app RSS {rss0:.1}MB -> {rss1:.1}MB (+{:.1}MB), {frames} frames painted; output stopped {stop}ms after Ctrl-C",
                             rss1 - rss0
                         );
                         break;
@@ -1146,9 +1146,9 @@ impl TerminalView {
             "tab": self.spec.kind,
             "ms": ms(out),
             "stages": [
-                ["终端开始创建", ms(self.created_at)],
-                ["首次输出", ms(out)],
-                ["首次画出", ms(now)],
+                ["created", ms(self.created_at)],
+                ["first output", ms(out)],
+                ["first paint", ms(now)],
             ],
         }));
     }
@@ -1195,7 +1195,7 @@ impl Render for TerminalView {
             .cursor_pointer()
             .occlude()
             .hover(|s| s.opacity(1.0).bg(theme.bg_hover))
-            .child(SharedString::from("↓ 回到最新"))
+            .child(crate::tr!("terminal.jump_latest"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|v, _, _, cx| v.scroll_to_bottom(cx)));
         div()

@@ -467,6 +467,8 @@
   "settings.update.check": "Buscar atualizações",
   "settings.update.hint": "O makit procura uma nova versão a cada abertura e depois a cada hora. Só pede as informações de versão; nada sobre suas sessões é enviado.",
   "terminal.exited": "[processo encerrado]",
+  "terminal.jump_latest": "↓ Ir para o mais recente",
+  "terminal.spawn_failed": "Não foi possível iniciar o terminal: %{e}",
   "terminal.exited_code": "[processo encerrado com código %{code}]",
   "terminal.press_enter_to_resume": "Pressione Enter para executar de novo",
   "terminal.exited_signal": "[processo finalizado pelo sinal %{signal}]",

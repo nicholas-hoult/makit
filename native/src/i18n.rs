@@ -221,6 +221,94 @@ mod tests {
         }
     }
 
+    /// The source with every `#[cfg(test)]`-gated item blanked out, line numbers kept, so what is left is what ships.
+    /// It used to keep only the text before a file's **first** `#[cfg(test)]`: one test-only helper near the top of
+    /// `terminal/mod.rs` hid the 1,100 lines after it, and two untranslated labels shipped from there.
+    /// Line-based on rustfmt's layout (braces inside strings would fool a brace counter): a gated item ends at the
+    /// first line that starts with `}` at the item's own indentation; an item ending in `;` is one line.
+    fn strip_test_items(src: &str) -> String {
+        let lines: Vec<&str> = src.lines().collect();
+        let mut keep = vec![true; lines.len()];
+        let mut i = 0;
+        while i < lines.len() {
+            let t = lines[i].trim_start();
+            let gated = t.starts_with("#[cfg(test)]") || t.starts_with("#[cfg(all(test");
+            if !gated {
+                i += 1;
+                continue;
+            }
+            // The item: the rest of this line after the attribute, else the next line that is not another attribute
+            let after = t.split_once(']').map(|(_, r)| r.trim()).unwrap_or("");
+            let mut j = i;
+            if after.is_empty() {
+                j += 1;
+                while j < lines.len() && lines[j].trim_start().starts_with("#[") {
+                    j += 1;
+                }
+            }
+            let Some(item) = lines.get(j) else { break };
+            let indent = item.len() - item.trim_start().len();
+            let one_line = item.trim_end().ends_with(';') || item.trim_end().ends_with(',') || (item.contains('{') && item.matches('{').count() == item.matches('}').count());
+            let end = if one_line {
+                j
+            } else {
+                (j + 1..lines.len())
+                    .find(|&k| {
+                        let l = lines[k];
+                        l.len() - l.trim_start().len() == indent && l.trim_start().starts_with('}')
+                    })
+                    .unwrap_or(lines.len() - 1)
+            };
+            for k in keep.iter_mut().take(end + 1).skip(i) {
+                *k = false;
+            }
+            i = end + 1;
+        }
+        lines.iter().zip(&keep).map(|(l, k)| if *k { *l } else { "" }).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn code_after_an_early_test_helper_is_still_scanned() {
+        let src = concat!(
+            "#[cfg(test)]\n",
+            "fn helper() -> u32 {\n",
+            "    1\n",
+            "}\n",
+            "fn shipped() -> &'static str {\n",
+            "    \"LABEL\"\n",
+            "}\n",
+        );
+        let out = strip_test_items(src);
+        assert!(out.contains("LABEL"), "the shipped function after the gated helper must stay in the scan");
+        assert!(!out.contains("helper"), "the gated helper is blanked");
+        assert_eq!(out.lines().count(), src.lines().count(), "line numbers in the report stay right");
+    }
+
+    #[test]
+    fn a_test_module_with_braces_inside_strings_is_skipped_whole() {
+        let src = concat!(
+            "fn a() {}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    #[test]\n",
+            "    fn t() {\n",
+            "        assert_eq!(f(\"cmd-}\"), \"INSIDE\", \"{} msg\");\n",
+            "    }\n",
+            "}\n",
+            "fn b() -> &'static str { \"AFTER\" }\n",
+        );
+        let out = strip_test_items(src);
+        assert!(!out.contains("INSIDE"), "everything in the gated module is blanked, whatever braces its strings hold");
+        assert!(out.contains("AFTER"), "code after the module is scanned again");
+    }
+
+    #[test]
+    fn a_gated_one_line_item_blanks_only_itself() {
+        let src = "#[cfg(test)]\nuse std::fmt::Write;\nfn kept() {}\n";
+        let out = strip_test_items(src);
+        assert!(!out.contains("Write") && out.contains("kept"));
+    }
+
     /// No Chinese string literal may be left in production code (self-tests and `#[cfg(test)]` code are exempt,
     /// they assert on Chinese text): a leftover literal would show up untranslated in the English UI.
     /// Whitelist: stored / compared data values, not display text.
@@ -246,7 +334,7 @@ mod tests {
                     continue;
                 }
                 let src = std::fs::read_to_string(&path).unwrap();
-                let production = src.split("#[cfg(test)]").next().unwrap();
+                let production = strip_test_items(&src);
                 for (n, line) in production.lines().enumerate() {
                     let code = line.split("//").next().unwrap_or("");
                     if !has_cjk(code) {

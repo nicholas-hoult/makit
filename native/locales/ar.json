@@ -467,6 +467,8 @@
   "settings.update.check": "التحقق من وجود تحديثات",
   "settings.update.hint": "يتحقق makit من وجود إصدار جديد بعد كل تشغيل ثم كل ساعة. لا يُطلب سوى معلومات الإصدار؛ ولا يُرسل أي شيء عن جلساتك.",
   "terminal.exited": "[انتهت العملية]",
+  "terminal.jump_latest": "↓ الانتقال إلى الأحدث",
+  "terminal.spawn_failed": "تعذر تشغيل الطرفية: %{e}",
   "terminal.exited_code": "[انتهت العملية بالرمز %{code}]",
   "terminal.press_enter_to_resume": "اضغط Enter لتشغيلها من جديد",
   "terminal.exited_signal": "[أُنهيت العملية بالإشارة %{signal}]",
