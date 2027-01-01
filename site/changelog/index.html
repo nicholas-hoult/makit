@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.54">v0.2.54 — 2027-01-01</a>
     <a href="#v0.2.53">v0.2.53 — 2027-01-01</a>
     <a href="#v0.2.52">v0.2.52 — 2027-01-01</a>
     <a href="#v0.2.51">v0.2.51 — 2026-12-27</a>
@@ -88,7 +89,15 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.53"><h2>v0.2.53 — 2027-01-01</h2>
+    <section id="v0.2.54"><h2>v0.2.54 — 2027-01-01</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.54">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.54</a></p>
+<h3>Fixed</h3>
+<ul class="list"><li>The terminal&#x27;s 「↓ Jump to latest」 button and the message shown when a terminal fails to start appeared in Chinese whatever the interface language. Both are translated now, and the check that keeps untranslated text out of the app scans all of its code instead of stopping at the first test helper in a file.</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>修复</h3>
+<ul class="list"><li>终端右下角的「↓ 回到最新」按钮和终端启动失败时的提示，不管界面是什么语言都显示中文。现在两处都走翻译；防止界面留下未翻译文字的检查也改为扫描全部代码，不再在文件里第一个测试辅助函数处停下。</li></ul>
+</section>
+<section id="v0.2.53"><h2>v0.2.53 — 2027-01-01</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.53">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.53</a></p>
 <h3>Changed</h3>
 <ul class="list"><li>A pane&#x27;s tab strip now holds only as many tabs as it is wide. The active tab, pinned tabs and tabs waiting on you are always on it; the rest of the room goes to the most recently used. Tabs that don&#x27;t fit sit behind a 「⋯ N」 chip at the end of the strip, listed by state (running, idle, stopped); picking one switches to it. Nothing is closed and no process stops. The strip keeps your order, so tabs never reshuffle by how recently they were used (#366).</li><li>An inactive tab&#x27;s title is cut at a shorter width so the strip holds a predictable number of tabs; the active tab still shows its full title and folder (#366).</li></ul>
