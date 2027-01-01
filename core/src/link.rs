@@ -609,7 +609,9 @@ pub fn plan_open(tool: &str, cwd: &str) -> Result<(), String> {
     if cwd.chars().any(char::is_control) {
         return Err("control characters".into());
     }
-    if !cwd.starts_with('/') {
+    // Absolute by the platform's own rule (#380): on Windows that is `C:\...` or `\\server\share`, never a leading `/`,
+    // so the old "starts with /" check refused every `open` there
+    if !std::path::Path::new(cwd).is_absolute() {
         return Err("cwd must be absolute".into());
     }
     Ok(())
@@ -2524,13 +2526,30 @@ mod tests {
 
     #[test]
     fn open_takes_a_known_tool_and_an_absolute_directory() {
-        assert_eq!(plan_open("claude", "/Users/me/p"), Ok(()));
-        assert_eq!(plan_open("codex", "/"), Ok(()));
-        assert_eq!(plan_open("bash", "/Users/me/p").unwrap_err(), "unknown tool");
-        assert_eq!(plan_open("claude; rm -rf ~", "/Users/me/p").unwrap_err(), "unknown tool");
+        let abs = if cfg!(windows) { r"C:\Users\me\p" } else { "/Users/me/p" };
+        assert_eq!(plan_open("claude", abs), Ok(()));
+        assert_eq!(plan_open("bash", abs).unwrap_err(), "unknown tool");
+        assert_eq!(plan_open("claude; rm -rf ~", abs).unwrap_err(), "unknown tool");
         assert_eq!(plan_open("claude", "relative/dir").unwrap_err(), "cwd must be absolute");
         assert_eq!(plan_open("claude", "").unwrap_err(), "cwd must be absolute");
-        assert_eq!(plan_open("claude", "/a\nb").unwrap_err(), "control characters");
+        assert_eq!(plan_open("claude", &format!("{abs}\nb")).unwrap_err(), "control characters");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_on_unix_takes_the_root_too() {
+        assert_eq!(plan_open("codex", "/"), Ok(()));
+    }
+
+    /// #380: Windows absolute paths start with a drive letter or `\\server\share`, not `/`. The old check refused them all,
+    /// so `open` never worked on Windows; ten `open` tests failed there in CI since they were written.
+    #[cfg(windows)]
+    #[test]
+    fn open_on_windows_takes_drive_and_unc_paths() {
+        assert_eq!(plan_open("claude", r"C:\Users\me\p"), Ok(()));
+        assert_eq!(plan_open("claude", r"\\server\share\p"), Ok(()));
+        assert_eq!(plan_open("claude", r"p\q").unwrap_err(), "cwd must be absolute");
+        assert_eq!(plan_open("claude", "/Users/me/p").unwrap_err(), "cwd must be absolute", "no drive: relative to the current drive");
     }
 
     #[test]
