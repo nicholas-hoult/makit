@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "Retomar (Enter)",
   "workspace.stopped_chip": "Paradas %{n}",
   "workspace.tooltip.stopped_chip": "As sessões paradas não ocupam lugar na barra; clique para listá-las e mudar para uma",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "As abas que não cabem estão aqui (os processos continuam a correr); escolha uma para mudar para ela",
   "workspace.menu.move_right": "Mover para uma divisão lado a lado",
   "workspace.menu.move_down": "Mover para uma divisão em cima e embaixo",
   "common.copied": "Copiado",

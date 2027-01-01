@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "Fortsetzen (Enter)",
   "workspace.stopped_chip": "Gestoppt %{n}",
   "workspace.tooltip.stopped_chip": "Gestoppte Sitzungen belegen keinen Platz in der Leiste; klicken, um sie aufzulisten und zu einer zu wechseln",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "Tabs, die nicht passen, sind hier (ihre Prozesse laufen weiter); eins wählen, um dorthin zu wechseln",
   "workspace.menu.move_right": "In einen Bereich links / rechts verschieben",
   "workspace.menu.move_down": "In einen Bereich oben / unten verschieben",
   "common.copied": "Kopiert",

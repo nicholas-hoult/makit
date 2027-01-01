@@ -62,6 +62,13 @@ use model::{
 };
 use splitter::{drag_ratio, PaneResizing, HIT_PX};
 
+/// An inactive tab's title is cut at this width so a strip holds a predictable number of tabs (#366 §9.2); the active one keeps 220
+const INACTIVE_TITLE_MAX_PX: f32 = 120.0;
+/// Width one inactive tab takes on the strip: its title at most `INACTIVE_TITLE_MAX_PX` plus icon, status, close button and padding
+const TAB_SLOT_PX: f32 = 180.0;
+/// Strip width not available to tabs: the pane's action buttons, the 「⋯ N」 chip, and what the active tab takes beyond one slot
+/// (its longer title and its directory)
+const STRIP_RESERVED_PX: f32 = 110.0 + 70.0 + 200.0;
 /// Tab strip height. 32 = the titlebar height; the tab pills sit TAB_INSET inside it on every side (#348)
 pub const TAB_BAR_H: f32 = 32.0;
 /// Pane card texture: rim opacity (neutral / focused pane, accent) and the header strip's lift over the body colour.
@@ -979,9 +986,27 @@ impl WorkspaceView {
     }
 
     fn render_tab_bar(&mut self, c: &ContainerNode, is_active: bool, is_max: bool, focused: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        // Stopped tabs nobody is looking at are tucked behind a chip at the end of the strip (#366 §9.2 rule 4); drops and the
-        // scroll position are worked out among the tabs actually drawn
-        let (shown, tucked) = tab_strip::strip_tabs(&c.tabs, &c.active_tab_id);
+        // Sidebar collapsed: the top-left pane's tabs start after the corner block (traffic lights + titlebar buttons) that sits over
+        // the left end of its strip (#365). Both widths are window px; the card's own left edge is taken off
+        let corner_pad = {
+            let s = self.state.read(cx);
+            if s.prefs.sidebar.collapsed && model::corner_container(&s.workspace.state) == c.id {
+                let inset = cx.try_global::<titlebar::CornerInset>().map(|i| i.0).unwrap_or(0.0);
+                let left = self.pane_bounds.borrow().get(&c.id).map(|b| f32::from(b.origin.x)).unwrap_or(0.0);
+                (inset - left).max(0.0)
+            } else {
+                0.0
+            }
+        };
+        // The strip holds the pane's working set (#366 §9.2): as many tabs as its width fits (active, pinned and waiting ones always),
+        // the rest behind a chip at its end. Drops and the scroll position are worked out among the tabs actually drawn
+        let (shown, tucked) = {
+            let s = self.state.read(cx);
+            let width = self.pane_bounds.borrow().get(&c.id).map(|b| f32::from(b.size.width)).unwrap_or(f32::NAN);
+            let avail = width - corner_pad - STRIP_RESERVED_PX;
+            let waiting = |t: &model::PaneTab| tab_status(t, t.session_id.as_deref().and_then(|id| s.session(id))) == Some(crate::sidebar::groups::RunState::Waiting);
+            tab_strip::working_set(&c.tabs, &c.active_tab_id, &c.tab_history, &waiting, tab_strip::capacity(avail, TAB_SLOT_PX))
+        };
         let shown = std::rc::Rc::new(shown);
         let active_pos = shown.iter().position(|&i| c.tabs[i].id == c.active_tab_id);
         // The title is part of the key: it often changes right after a tab opens (the session name arrives), which
@@ -1001,18 +1026,6 @@ impl WorkspaceView {
         let handle = handle.clone();
         let drop_idx = self.tab_drop.as_ref().filter(|(cid, _)| *cid == c.id).map(|(_, i)| *i);
         let len = c.tabs.len();
-        // Sidebar collapsed: the top-left pane's tabs start after the corner block (traffic lights + titlebar buttons) that sits over
-        // the left end of its strip (#365). Both widths are window px; the card's own left edge is taken off
-        let corner_pad = {
-            let s = self.state.read(cx);
-            if s.prefs.sidebar.collapsed && model::corner_container(&s.workspace.state) == c.id {
-                let inset = cx.try_global::<titlebar::CornerInset>().map(|i| i.0).unwrap_or(0.0);
-                let left = self.pane_bounds.borrow().get(&c.id).map(|b| f32::from(b.origin.x)).unwrap_or(0.0);
-                (inset - left).max(0.0)
-            } else {
-                0.0
-            }
-        };
         let mut tabs: Vec<AnyElement> = shown
             .iter()
             .enumerate()
@@ -1100,7 +1113,7 @@ impl WorkspaceView {
                             .when(t.pinned, |d| {
                                 d.child(svg().path("icons/tab-pin.svg").size(px(11.0)).flex_none().text_color(theme.fg_muted))
                             })
-                            .child(div().min_w(px(20.0)).max_w(px(220.0)).truncate().child(title))
+                            .child(div().min_w(px(20.0)).max_w(px(if active { 220.0 } else { INACTIVE_TITLE_MAX_PX })).truncate().child(title))
                             .when_some(dir.filter(|d| !d.is_empty()), |d, dir| {
                                 d.child(
                                     div()
@@ -1186,10 +1199,38 @@ impl WorkspaceView {
                     .into_any_element()
             })
             .collect();
-        // The tucked stopped tabs: one quiet chip at the end of the strip; its menu lists them and switching to one brings it back
+        // The tucked tabs: one quiet chip at the end of the strip; its menu lists them by state and switching to one brings it back
         if !tucked.is_empty() {
-            let items: Vec<(String, SharedString)> = tucked.iter().map(|&i| (c.tabs[i].id.clone(), SharedString::from(self.title_of(&c.tabs[i], cx)))).collect();
+            use crate::sidebar::groups::{status_label, RunState};
+            // 0 running, 1 idle / no process yet, 2 stopped (waiting tabs are never tucked)
+            let mut items: Vec<(u8, String, SharedString)> = {
+                let s = self.state.read(cx);
+                tucked
+                    .iter()
+                    .map(|&i| {
+                        let t = &c.tabs[i];
+                        let section = if t.stopped {
+                            2
+                        } else if tab_status(t, t.session_id.as_deref().and_then(|id| s.session(id))) == Some(RunState::Busy) {
+                            0
+                        } else {
+                            1
+                        };
+                        (section, t.id.clone(), SharedString::default())
+                    })
+                    .collect()
+            };
+            for (k, &i) in tucked.iter().enumerate() {
+                items[k].2 = SharedString::from(self.title_of(&c.tabs[i], cx));
+            }
+            items.sort_by_key(|it| it.0);
             let n = items.len();
+            let only_stopped = items.iter().all(|it| it.0 == 2);
+            let (chip, tip) = if only_stopped {
+                (tr!("workspace.stopped_chip", n = n), tr!("workspace.tooltip.stopped_chip"))
+            } else {
+                (tr!("workspace.more_chip", n = n), tr!("workspace.tooltip.more_chip"))
+            };
             let (cid, weak) = (c.id.clone(), self.self_weak.clone());
             tabs.push(
                 div()
@@ -1201,7 +1242,7 @@ impl WorkspaceView {
                     .px(px(TAB_INSET / 2.0))
                     .py(px(TAB_INSET))
                     .cursor_pointer()
-                    .tooltip(crate::tooltip::tip(tr!("workspace.tooltip.stopped_chip")))
+                    .tooltip(crate::tooltip::tip(tip))
                     .child(
                         div()
                             .flex()
@@ -1213,27 +1254,36 @@ impl WorkspaceView {
                             .whitespace_nowrap()
                             .text_color(theme.fg_muted)
                             .hover(|s| s.bg(theme.fg.opacity(0.07)).text_color(theme.fg))
-                            .child(tr!("workspace.stopped_chip", n = n)),
+                            .child(chip),
                     )
                     // A press here must not arm the strip's window drag (#371), and opens the list instead
                     .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         let (items, cid, weak) = (items.clone(), cid.clone(), weak.clone());
                         crate::overlays::show_context_menu(ev.position, window, cx, move |_| {
-                            items
-                                .iter()
-                                .map(|(tid, title)| {
-                                    let (cid, tid, w) = (cid.clone(), tid.clone(), weak.clone());
-                                    crate::overlays::MenuItem::action(title.clone(), move |_, cx| {
-                                        let _ = w.update(cx, |v, cx| {
-                                            v.update_ws(cx, |ws| {
-                                                ws.tab_click(&cid, &tid);
-                                                vec![]
-                                            })
-                                        });
-                                    })
-                                })
-                                .collect()
+                            let mut out = Vec::new();
+                            let mut section = None;
+                            for (sec, tid, title) in items.iter() {
+                                if section != Some(*sec) {
+                                    section = Some(*sec);
+                                    let label = match sec {
+                                        0 => status_label::busy(),
+                                        1 => status_label::idle(),
+                                        _ => status_label::stopped(),
+                                    };
+                                    out.push(crate::overlays::MenuItem::Header(label.into()));
+                                }
+                                let (cid, tid, w) = (cid.clone(), tid.clone(), weak.clone());
+                                out.push(crate::overlays::MenuItem::action(title.clone(), move |_, cx| {
+                                    let _ = w.update(cx, |v, cx| {
+                                        v.update_ws(cx, |ws| {
+                                            ws.tab_click(&cid, &tid);
+                                            vec![]
+                                        })
+                                    });
+                                }));
+                            }
+                            out
                         });
                     })
                     .into_any_element(),

@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "استئناف (Enter)",
   "workspace.stopped_chip": "متوقفة %{n}",
   "workspace.tooltip.stopped_chip": "الجلسات المتوقفة لا تشغل مكانًا في الشريط؛ انقر لعرضها والانتقال إلى إحداها",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "التبويبات التي لا تتسع هنا (عملياتها ما زالت تعمل)؛ اختر واحدًا للانتقال إليه",
   "workspace.menu.move_right": "نقل إلى تقسيم يسار / يمين",
   "workspace.menu.move_down": "نقل إلى تقسيم أعلى / أسفل",
   "common.copied": "تم النسخ",

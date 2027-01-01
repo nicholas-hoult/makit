@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "재개(Enter)",
   "workspace.stopped_chip": "중지됨 %{n}",
   "workspace.tooltip.stopped_chip": "중지된 세션은 탭 막대에 자리를 차지하지 않습니다. 클릭하면 목록이 열리고 하나를 골라 전환할 수 있습니다",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "들어가지 않는 탭은 여기 있습니다(프로세스는 계속 실행 중). 하나를 고르면 전환됩니다",
   "workspace.menu.move_right": "좌우 분할로 이동",
   "workspace.menu.move_down": "상하 분할로 이동",
   "common.copied": "복사됨",

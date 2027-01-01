@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "恢复（回车）",
   "workspace.stopped_chip": "已停止 %{n}",
   "workspace.tooltip.stopped_chip": "已停止的会话不占标签位，点这里列出来，选一个切过去",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "放不下的标签在这里（进程都还在），选一个切过去",
   "workspace.menu.move_right": "移到左右分屏",
   "workspace.menu.move_down": "移到上下分屏",
   "common.copied": "已复制",

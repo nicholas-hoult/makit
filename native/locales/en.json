@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "Resume (Enter)",
   "workspace.stopped_chip": "Stopped %{n}",
   "workspace.tooltip.stopped_chip": "Stopped sessions don't take a place on the strip; click to list them and switch to one",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "Tabs that don't fit are here (their processes keep running); pick one to switch to it",
   "workspace.menu.move_right": "Move to a left / right split",
   "workspace.menu.move_down": "Move to a top / bottom split",
   "common.copied": "Copied",

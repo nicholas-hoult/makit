@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "Reanudar (Enter)",
   "workspace.stopped_chip": "Detenidas %{n}",
   "workspace.tooltip.stopped_chip": "Las sesiones detenidas no ocupan sitio en la barra; haz clic para verlas y cambiar a una",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "Aquí están las pestañas que no caben (sus procesos siguen en marcha); elige una para cambiar a ella",
   "workspace.menu.move_right": "Mover a una división izquierda / derecha",
   "workspace.menu.move_down": "Mover a una división superior / inferior",
   "common.copied": "Copiado",

@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "Reprendre (Entrée)",
   "workspace.stopped_chip": "Arrêtées %{n}",
   "workspace.tooltip.stopped_chip": "Les sessions arrêtées ne prennent pas de place dans la barre ; cliquez pour les lister et passer à l’une d’elles",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "Les onglets qui ne tiennent pas sont ici (leurs processus continuent) ; choisissez-en un pour y passer",
   "workspace.menu.move_right": "Déplacer vers une division gauche / droite",
   "workspace.menu.move_down": "Déplacer vers une division haut / bas",
   "common.copied": "Copié",

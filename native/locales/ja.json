@@ -237,6 +237,8 @@
   "workspace.stopped.resume": "再開 (Enter)",
   "workspace.stopped_chip": "停止中 %{n}",
   "workspace.tooltip.stopped_chip": "停止中のセッションはタブバーの場所を取りません。クリックで一覧を開き、選んで切り替えます",
+  "workspace.more_chip": "⋯ %{n}",
+  "workspace.tooltip.more_chip": "入りきらないタブはここにあります（プロセスは動いたまま）。選ぶと切り替わります",
   "workspace.menu.move_right": "左右の分割に移動",
   "workspace.menu.move_down": "上下の分割に移動",
   "common.copied": "コピーしました",

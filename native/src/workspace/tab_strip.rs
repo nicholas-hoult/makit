@@ -5,6 +5,11 @@
 //! unless it is the active tab (the user is looking at it) or pinned (the user asked for it to stay in front). It is still one click
 //! away: the chip's menu, the sidebar row, and ⌘K all switch to it, and switching makes it the active tab, which puts it back on the strip.
 //!
+//! The strip then holds only the pane's working set (#366 §9.2 rules 1–3): as many tabs as its width fits, chosen as the active tab,
+//! every pinned tab and every tab waiting on the user (these three are never hidden, even past the width), then the most recently
+//! used ones. The rest sit behind the same chip (「⋯ N」), processes untouched. The strip keeps the pane's own order, so the tabs the
+//! user sees never reshuffle by recency; only which ones are drawn changes, and it is always the least recently used that steps off.
+//!
 //! Why test it separately: drops are computed in the pane's full tab list while the user only sees the shown subset. If the two are
 //! mixed up the insert line is drawn in the wrong gap, or a tab dropped "after the last one" lands behind a hidden tab somewhere else.
 
@@ -21,6 +26,34 @@ pub fn strip_tabs(tabs: &[PaneTab], active_id: &str) -> (Vec<usize>, Vec<usize>)
             tucked.push(i);
         }
     }
+    (shown, tucked)
+}
+
+/// How many tabs fit in `avail_px` of strip at `slot_px` each; never fewer than one
+pub fn capacity(avail_px: f32, slot_px: f32) -> usize {
+    if slot_px <= 0.0 || !avail_px.is_finite() {
+        return usize::MAX;
+    }
+    ((avail_px / slot_px).floor().max(0.0) as usize).max(1)
+}
+
+/// (shown, tucked) for a strip with room for `capacity` tabs. `history` is the pane's activation history (most recent last);
+/// `needs_you` says whether a tab's session is waiting on the user
+pub fn working_set(tabs: &[PaneTab], active_id: &str, history: &[String], needs_you: &dyn Fn(&PaneTab) -> bool, capacity: usize) -> (Vec<usize>, Vec<usize>) {
+    let (eligible, mut tucked) = strip_tabs(tabs, active_id);
+    let (must, mut rest): (Vec<usize>, Vec<usize>) = eligible.into_iter().partition(|&i| {
+        let t = &tabs[i];
+        t.id == active_id || t.pinned || needs_you(t)
+    });
+    // Most recently used first: the last place a tab appears in the history; never-activated tabs after, the newest (rightmost) first
+    let recency = |i: usize| history.iter().rposition(|id| *id == tabs[i].id).map(|p| p as i64).unwrap_or(-1);
+    rest.sort_by(|&a, &b| recency(b).cmp(&recency(a)).then(b.cmp(&a)));
+    let room = capacity.saturating_sub(must.len());
+    let mut shown = must;
+    shown.extend(rest.iter().take(room).copied());
+    tucked.extend(rest.iter().skip(room).copied());
+    shown.sort_unstable();
+    tucked.sort_unstable();
     (shown, tucked)
 }
 
@@ -81,6 +114,72 @@ mod tests {
     fn a_pane_without_stopped_tabs_is_unchanged() {
         let tabs = vec![tab("a", false, false), tab("b", false, true)];
         assert_eq!(strip_tabs(&tabs, "a"), (vec![0, 1], vec![]));
+    }
+
+    fn ids(n: usize) -> Vec<PaneTab> {
+        (0..n).map(|i| tab(&format!("t{i}"), false, false)).collect()
+    }
+    fn hist(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|s| s.to_string()).collect()
+    }
+    const NOBODY: &dyn Fn(&PaneTab) -> bool = &|_| false;
+
+    #[test]
+    fn capacity_counts_whole_slots_and_never_zero() {
+        assert_eq!(capacity(1000.0, 180.0), 5);
+        assert_eq!(capacity(100.0, 180.0), 1, "a very narrow pane still shows the active tab");
+        assert_eq!(capacity(f32::NAN, 180.0), usize::MAX, "no width known yet (first frame): show everything");
+    }
+
+    #[test]
+    fn a_wide_enough_strip_shows_every_live_tab() {
+        let tabs = vec![tab("a", false, false), tab("b", true, false), tab("c", false, false)];
+        assert_eq!(working_set(&tabs, "a", &[], NOBODY, 10), strip_tabs(&tabs, "a"), "same as before when everything fits");
+    }
+
+    #[test]
+    fn the_most_recently_used_fill_the_room_in_the_panes_own_order() {
+        let tabs = ids(6);
+        // t4 was used last, then t2, then t0; t5 is active
+        let (shown, tucked) = working_set(&tabs, "t5", &hist(&["t0", "t2", "t4"]), NOBODY, 3);
+        assert_eq!(shown, vec![2, 4, 5], "active + the two most recently used, drawn in pane order, not recency order");
+        assert_eq!(tucked, vec![0, 1, 3]);
+    }
+
+    #[test]
+    fn a_tab_waiting_on_the_user_is_never_hidden_even_past_the_width() {
+        let tabs = ids(5);
+        let waiting = |t: &PaneTab| t.id == "t1" || t.id == "t3";
+        let (shown, _) = working_set(&tabs, "t0", &hist(&["t4"]), &waiting, 2);
+        assert_eq!(shown, vec![0, 1, 3], "active and both waiting tabs stay; the recently used t4 has no room left");
+    }
+
+    #[test]
+    fn pinned_tabs_always_stay() {
+        let mut tabs = ids(4);
+        tabs[3].pinned = true;
+        let (shown, _) = working_set(&tabs, "t0", &hist(&["t1", "t2"]), NOBODY, 2);
+        assert_eq!(shown, vec![0, 3], "active + pinned already fill two slots");
+    }
+
+    #[test]
+    fn never_activated_tabs_rank_after_used_ones_newest_first() {
+        let tabs = ids(5);
+        let (shown, _) = working_set(&tabs, "t0", &hist(&["t1"]), NOBODY, 3);
+        assert_eq!(shown, vec![0, 1, 4], "t1 was used; of the never-used ones the newest (t4) comes next");
+    }
+
+    #[test]
+    fn stopped_tabs_stay_tucked_however_wide_and_nothing_is_lost() {
+        let mut tabs = ids(8);
+        tabs[2].stopped = true;
+        tabs[6].stopped = true;
+        let (shown, tucked) = working_set(&tabs, "t0", &hist(&["t6", "t5"]), NOBODY, 4);
+        assert!(!shown.contains(&2) && !shown.contains(&6), "stopped tabs never take a slot");
+        let mut all: Vec<usize> = shown.iter().chain(tucked.iter()).copied().collect();
+        all.sort();
+        assert_eq!(all, (0..8).collect::<Vec<_>>(), "every tab is shown or in the chip, exactly once");
+        assert_eq!(shown.len(), 4);
     }
 
     #[test]
