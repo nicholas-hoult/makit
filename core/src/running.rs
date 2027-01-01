@@ -16,6 +16,17 @@ pub struct RunningInfo {
     pub pid: u32,
 }
 
+/// The session name the user chose, from one `~/.claude/sessions/<pid>.json` record. Claude Code also names every session nobody
+/// named ("<folder>-<2 hex>") and writes that into the same `name` field with `"nameSource": "derived"`; it is not a rename, and taking
+/// it as one hid the session's real title behind "myproject-6c" on tabs and sidebar rows (#377). No `nameSource` (older Claude Code,
+/// which wrote `name` only on a rename) still counts as the user's.
+pub fn user_chosen_name(v: &serde_json::Value) -> String {
+    if v.get("nameSource").and_then(|x| x.as_str()) == Some("derived") {
+        return String::new();
+    }
+    v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
 /// Claude Code writes `status: "waiting"`, `waitingFor: "input needed"` after every turn ends — it is
 /// just sitting at its prompt, not an actual permission dialog or question. Every consumer of a session's
 /// (status, waiting_for) must run the pair through this first, or "finished and idle" reads as "needs you":
@@ -146,11 +157,7 @@ pub fn load_running_info_with(
             Some(s) => s.to_string(),
             None => continue,
         };
-        let name = v
-            .get("name")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_string();
+        let name = user_chosen_name(&v);
         let status = v
             .get("status")
             .and_then(|x| x.as_str())
@@ -211,7 +218,7 @@ pub fn list_running_sessions_in(sessions_dir: &Path, alive: &dyn Fn(u32) -> bool
                     let pid = v.get("pid").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
                     // name must be included: a rename writes exactly this file, and writing it only triggers `running-changed`.
                     // Without this field that path **structurally** cannot carry the title, and a rename would only take effect after a manual refresh (#4 / #8).
-                    let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let name = user_chosen_name(&v);
                     if pid > 0 && !alive(pid) {
                         continue;
                     }
@@ -325,11 +332,7 @@ pub fn resolve_bindings_in(
             pty_id,
             short_id: session_id.split('-').next().unwrap_or("").to_string(),
             session_id,
-            name: v
-                .get("name")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string(),
+            name: user_chosen_name(&v),
         });
     }
     result
