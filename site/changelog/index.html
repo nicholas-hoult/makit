@@ -24,6 +24,7 @@
 </header>
 <div class="layout">
   <aside class="side"><h3>更新日志</h3>
+    <a href="#v0.2.52">v0.2.52 — 2027-01-01</a>
     <a href="#v0.2.51">v0.2.51 — 2026-12-27</a>
     <a href="#v0.2.50">v0.2.50 — 2026-12-26</a>
     <a href="#v0.2.49">v0.2.49 — 2026-12-25</a>
@@ -86,7 +87,23 @@
       <h1>更新日志</h1>
       <p class="fine">正文是已发布的 GitHub Release 说明，不含草稿、预发布和未发布条目。读取失败时构建会失败，不会改用仓库里的未发布内容。</p>
     </section>
-    <section id="v0.2.51"><h2>v0.2.51 — 2026-12-27</h2>
+    <section id="v0.2.52"><h2>v0.2.52 — 2027-01-01</h2>
+<p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.52">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.52</a></p>
+<h3>Changed</h3>
+<ul class="list"><li>Stopped tabs no longer take a place on a pane&#x27;s tab strip. Unless it is the active tab or pinned, a stopped tab is listed under a 「Stopped N」 chip at the end of the strip; picking one switches to it and puts it back on the strip (#366).</li></ul>
+<h3>Fixed</h3>
+<ul class="list"><li>Tabs and sidebar rows of running sessions nobody had named showed a name Claude Code made up by itself (folder name plus two characters, such as <code>myproject-6c</code>) instead of the session&#x27;s title or first message. Only a name you gave the session takes priority now (#377).</li></ul>
+<h3>Added</h3>
+<ul class="list"><li>perf.log records main-thread stalls (<code>frame-stall</code>): whenever the interface is held for 50 ms or more, it notes which views or updates took the time. This is the groundwork for finding and fixing stutter (#376).</li></ul>
+<p><strong>简体中文</strong></p>
+<h3>变更</h3>
+<ul class="list"><li>已停止的标签不再占用窗格的标签条：除了当前标签和置顶的标签，已停止的标签收进标签条末尾的「已停止 N」，点开选一个就切过去，它也回到标签条上（#366）。</li></ul>
+<h3>修复</h3>
+<ul class="list"><li>没起过名的运行中会话，标签和侧栏显示的是 Claude Code 自己起的名字（目录名加两位字符，比如 <code>myproject-6c</code>），而不是会话标题或首条消息。现在只有你起的名字才优先（#377）。</li></ul>
+<h3>新增</h3>
+<ul class="list"><li>perf.log 会记录主线程卡顿（<code>frame-stall</code>）：界面被占住 50ms 以上时，记下是哪些界面或更新花掉了这段时间，为接下来找出并修掉卡顿打基础（#376）。</li></ul>
+</section>
+<section id="v0.2.51"><h2>v0.2.51 — 2026-12-27</h2>
 <p class="fine"><a href="https://github.com/nicholas-hoult/makit/releases/tag/v0.2.51">https://github.com/nicholas-hoult/makit/releases/tag/v0.2.51</a></p>
 <h3>Fixed</h3>
 <ul class="list"><li>Opening a session in a split (⌘K &quot;split right / down&quot;, the sidebar&#x27;s right-click menu) or dragging it onto a pane&#x27;s edge no longer starts a second copy of a session that is already open or already running in another terminal: it now goes to the open tab, or shows who runs it. Two copies of one session each kept their own context and wrote into the same transcript (#374).</li><li>The 「Resume」 button, Enter on a stopped tab and the sidebar&#x27;s resume on an already-known tab now do the same check before starting a process (#374).</li><li>When saved layouts already bind one session to several tabs, only the first one starts on launch; the others are restored as stopped tabs (nothing is closed or lost, and 「Resume」 now checks first) (#374).</li></ul>
