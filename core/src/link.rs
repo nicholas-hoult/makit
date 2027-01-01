@@ -2802,15 +2802,16 @@ mod tests {
     fn open_and_resume_report_which_capacity_threshold_tripped() {
         let b = Fake { write_on: true, ..fake() };
         *b.capacity_block.lock().unwrap() = Some(CapacityLimitKind::LowMemory);
-        let r = ask(&b, r#"{"op":"open","cwd":"/","tool":"claude"}"#);
+        let open = json!({"op": "open", "cwd": tmp_dir(), "tool": "claude"}).to_string();
+        let r = ask(&b, &open);
         assert_eq!((r["ok"].as_bool(), r["capacity_limit"].as_str()), (Some(false), Some("low_memory")));
         assert!(r["error"].as_str().is_some_and(|e| !e.is_empty()));
         let r = ask(&b, r#"{"op":"resume","session_id":"s3"}"#);
         assert_eq!((r["ok"].as_bool(), r["capacity_limit"].as_str()), (Some(false), Some("low_memory")));
         *b.capacity_block.lock().unwrap() = Some(CapacityLimitKind::Count);
-        assert_eq!(ask(&b, r#"{"op":"open","cwd":"/","tool":"claude"}"#)["capacity_limit"], "count");
+        assert_eq!(ask(&b, &open)["capacity_limit"], "count");
         *b.capacity_block.lock().unwrap() = Some(CapacityLimitKind::HighLoad);
-        assert_eq!(ask(&b, r#"{"op":"open","cwd":"/","tool":"claude"}"#)["capacity_limit"], "high_load");
+        assert_eq!(ask(&b, &open)["capacity_limit"], "high_load");
         // A refusal that is not the capacity cap must not carry the field at all
         *b.capacity_block.lock().unwrap() = None;
         assert!(ask(&b, r#"{"op":"open","cwd":"/no/such/dir","tool":"claude"}"#).get("capacity_limit").is_none());
@@ -2905,8 +2906,18 @@ mod tests {
         assert_eq!(ask(&b, r#"{"op":"session_cwds"}"#)["error"], "session_id required");
     }
 
+    /// A directory that exists and is absolute on every platform: `/tmp` is not absolute on Windows (#380).
+    fn tmp_dir() -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+
+    /// A second such directory, different from `tmp_dir()`.
+    fn other_dir() -> String {
+        env!("CARGO_MANIFEST_DIR").to_string()
+    }
+
     fn open_req(extra: &str) -> String {
-        format!(r#"{{"op":"open","tool":"claude","cwd":"/tmp"{extra}}}"#)
+        format!(r#"{{"op":"open","tool":"claude","cwd":{}{extra}}}"#, json!(tmp_dir()))
     }
 
     /// C1 + C4: a brain's `open` gets the new session's id back at once, the first message is sent, and the session is tagged
@@ -2946,14 +2957,14 @@ mod tests {
     #[test]
     fn a_tool_that_cannot_be_told_its_id_answers_null_when_the_session_is_late() {
         let b = Fake { write_on: true, ..fake() };
-        let r = ask(&b, r#"{"op":"open","tool":"codex","cwd":"/tmp","request_id":"c3-late"}"#);
+        let r = ask(&b, &json!({"op": "open", "tool": "codex", "cwd": tmp_dir(), "request_id": "c3-late"}).to_string());
         assert_eq!(r["ok"], true);
         assert!(r["session_id"].is_null(), "{r}");
         assert!(b.pinned.lock().unwrap().is_empty(), "no pinning for codex");
         // when it shows up later it is matched to the open that started it
         let mut late = info("late-codex", "idle");
         late.tool = "codex".into();
-        late.cwd = "/tmp".into();
+        late.cwd = tmp_dir();
         late.mtime = (now_ms() / 1000) as i64 + 1;
         let claimed = crate::link_v2::claim_pending_shared(&[late], now_ms());
         assert_eq!(claimed, [("c3-late".to_string(), "late-codex".to_string())]);
@@ -2963,10 +2974,10 @@ mod tests {
     fn a_tool_that_cannot_be_told_its_id_gets_its_session_id_when_it_shows_up_in_time() {
         let mut found = info("found-codex", "idle");
         found.tool = "codex".into();
-        found.cwd = "/var".into(); // another directory than the test above: pending opens are shared by the whole process
+        found.cwd = other_dir(); // another directory than the test above: pending opens are shared by the whole process
         found.mtime = (now_ms() / 1000) as i64 + 5;
         let b = Fake { write_on: true, sessions: vec![found], ..fake() };
-        let r = ask(&b, r#"{"op":"open","tool":"codex","cwd":"/var","request_id":"c3-found"}"#);
+        let r = ask(&b, &json!({"op": "open", "tool": "codex", "cwd": other_dir(), "request_id": "c3-found"}).to_string());
         assert_eq!(r["session_id"], "found-codex", "{r}");
     }
 
@@ -3005,8 +3016,10 @@ mod tests {
         assert_eq!(ask(&off, &open_req(r#","request_id":"c6-r1""#))["error"], "write disabled");
         let b = Fake { write_on: true, ..fake() };
         assert_eq!(ask(&b, r#"{"op":"open","tool":"claude","cwd":"relative","request_id":"c6-r2"}"#)["error"], "cwd must be absolute");
-        assert_eq!(ask(&b, r#"{"op":"open","tool":"vim","cwd":"/tmp","request_id":"c6-r3"}"#)["error"], "unknown tool");
-        assert_eq!(ask(&b, r#"{"op":"open","tool":"claude","cwd":"/definitely/not/here","request_id":"c6-r4"}"#)["error"], "no such directory");
+        assert_eq!(ask(&b, &json!({"op": "open", "tool": "vim", "cwd": tmp_dir(), "request_id": "c6-r3"}).to_string())["error"], "unknown tool");
+        let missing = std::env::temp_dir().join("makit-definitely-not-here");
+        let r = ask(&b, &json!({"op": "open", "tool": "claude", "cwd": missing.to_string_lossy(), "request_id": "c6-r4"}).to_string());
+        assert_eq!(r["error"], "no such directory");
         let blocked = Fake { write_on: true, ..fake() };
         *blocked.capacity_block.lock().unwrap() = Some(CapacityLimitKind::Count);
         let r = ask(&blocked, &open_req(r#","request_id":"c6-r5""#));
@@ -3032,7 +3045,7 @@ mod tests {
                 3 => {
                     // later the session really shows up as running: the diff must stay quiet about it
                     let mut s = info(&sid, "idle");
-                    s.cwd = "/tmp".into();
+                    s.cwd = tmp_dir();
                     m.0.lock().unwrap().push(s);
                 }
                 6 => stop.store(true, Ordering::SeqCst),
