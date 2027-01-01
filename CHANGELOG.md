@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.53] - 2027-01-02
+
+### Changed
+- A pane's tab strip now holds only as many tabs as it is wide. The active tab, pinned tabs and tabs waiting on you are always on it; the rest of the room goes to the most recently used. Tabs that don't fit sit behind a 「⋯ N」 chip at the end of the strip, listed by state (running, idle, stopped); picking one switches to it. Nothing is closed and no process stops. The strip keeps your order, so tabs never reshuffle by how recently they were used (#366).
+- An inactive tab's title is cut at a shorter width so the strip holds a predictable number of tabs; the active tab still shows its full title and folder (#366).
+
 ## [0.2.52] - 2027-01-01
 
 ### Changed
