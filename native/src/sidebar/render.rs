@@ -497,6 +497,7 @@ impl SidebarView {
 
 impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("sidebar-render");
         if std::mem::take(&mut self.pending_focus_search) {
             self.search.update(cx, |s, cx| s.focus_and_select_all(window, cx));
         }

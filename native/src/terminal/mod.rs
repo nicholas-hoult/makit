@@ -1168,6 +1168,7 @@ impl Focusable for TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("terminal-render");
         let theme = cx.theme().clone();
         self.colors = TermColors::from_theme(&theme);
         let show_jump = {

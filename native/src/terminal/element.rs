@@ -233,6 +233,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Frame {
+        let _stall = crate::stall::section("terminal-prepaint");
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let font_size = self.view.read(cx).font_size;
         let (base_font, cell_w, line_h) = metrics(window, font_size);
@@ -562,6 +563,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let _stall = crate::stall::section("terminal-paint");
         let focus = self.view.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
         window.set_cursor_style(frame.cursor_style, &frame.hitbox);

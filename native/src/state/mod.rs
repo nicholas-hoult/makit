@@ -234,6 +234,7 @@ impl AppState {
     }
 
     fn apply_running(&mut self, list: Vec<makit_core::RunningMeta>, cx: &mut Context<Self>) {
+        let _stall = crate::stall::section("merge-running");
         let archiving = self.archiving.clone();
         // Archived sessions don't merge running state (same as `s.archived || archivingRef` in Tauri mergeRunning)
         if sessions::merge_running(&mut self.sessions, &list, |s| s.archived || archiving.contains(&s.session_id)) {
@@ -242,6 +243,7 @@ impl AppState {
     }
 
     fn apply_updated(&mut self, updated: Vec<SessionMeta>, cx: &mut Context<Self>) {
+        let _stall = crate::stall::section("merge-updated");
         let archiving = self.archiving.clone();
         if sessions::merge_updated(&mut self.sessions, updated, |id| archiving.contains(id)) {
             self.sessions_changed(cx);

@@ -658,6 +658,7 @@ impl OverlayHost {
 
 impl Render for OverlayHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("overlay-render");
         let toast = self.render_toast(cx);
         let menu = self.render_menu(window, cx);
         // A transparent layer filling the window; it has no mouse handlers itself and doesn't block clicks below -- only open overlays do.

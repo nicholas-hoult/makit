@@ -155,6 +155,7 @@ impl HybridView {
 
 impl Render for HybridView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("transcript-render");
         let theme = cx.theme().clone();
         let pane_h = self.pane_h.clone();
         // Measure the whole pane's height (measured this frame, used next frame; the PTY row count follows it)

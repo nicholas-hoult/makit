@@ -82,6 +82,7 @@ impl Root {
 
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("root-render");
         if !self.first_frame_marked {
             self.first_frame_marked = true;
             window.on_next_frame(|_, _| perf::mark("first frame"));
@@ -424,6 +425,7 @@ pub fn run() {
         log::info!(target: "theme", "startup theme: {startup_theme} ({}, system appearance {})", if prefs.theme.chosen { "chosen by the user" } else { "follows the system" }, if startup_dark { "dark" } else { "light" });
         cx.set_global(Theme::by_id(startup_theme, &prefs.theme.imported));
         crate::pulse::start(cx);
+        crate::stall::start(cx);
         crate::update::start(cx);
         crate::state::resources::start_fd_monitor(cx);
         let saver = persist::state_path().map(persist::Saver::new);

@@ -35,6 +35,7 @@ pub mod pulse;
 pub mod scrollbar;
 pub mod search_index;
 pub mod selftest;
+pub mod stall;
 pub mod sidebar;
 pub mod state;
 pub mod tooltip;

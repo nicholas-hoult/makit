@@ -1653,6 +1653,7 @@ impl Focusable for WorkspaceView {
 
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("workspace-render");
         if self.activation_sub.is_none() {
             // Window focus decides whether the active tab's top line is accent (TS's body.window-focused)
             self.activation_sub = Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));

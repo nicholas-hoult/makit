@@ -547,6 +547,7 @@ fn now() -> i64 {
 
 impl Render for PaletteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _stall = crate::stall::section("palette-render");
         let theme = cx.theme().clone();
         let items = self.items(cx);
         let filtered = filter_items(&items, &self.filter, &self.query, now());
