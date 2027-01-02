@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.56] - 2027-01-02
+
 ### Fixed
 - On Windows, opening a session through the local session link was refused for every folder, because only paths starting with `/` counted as absolute. Drive paths such as `C:\Users\me\project` and network paths now open; relative paths are still refused (#380).
 
